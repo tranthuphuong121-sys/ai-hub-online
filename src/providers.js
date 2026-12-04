@@ -1,0 +1,260 @@
+// Provider Adapter: kết nối thật tới từng AI qua phương thức chính thức.
+//  - CLI (Local Bridge): Claude Code, Codex (ChatGPT), Gemini CLI — đăng nhập bằng tài khoản gói thuê bao, không cần API key.
+//  - API (tùy chọn): Anthropic, OpenAI, Gemini — dùng API key người dùng nhập, có tính chi phí.
+//  - Manual (bán tự động): ví dụ Antigravity — Hub tạo phiếu bàn giao, người dùng thực hiện trong công cụ rồi dán kết quả.
+// Không bao giờ giả lập phản hồi khi không có kết nối thật.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import Anthropic from '@anthropic-ai/sdk';
+import { readSecrets, WORKSPACES_DIR, WORKTREES_DIR } from './config.js';
+
+if (process.platform === 'win32' && process.env.APPDATA) {
+  const npmBin = path.join(process.env.APPDATA, 'npm');
+  if (!(process.env.Path || process.env.PATH || '').includes(npmBin)) {
+    process.env.Path = `${process.env.Path || process.env.PATH};${npmBin}`;
+  }
+}
+
+const IS_WIN = process.platform === 'win32';
+const q = (a) => (IS_WIN && /[\s"&|<>^()%!,]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
+
+// Ngăn CLI dùng API key (để không tự phát sinh chi phí API) — CLI chạy bằng tài khoản đăng nhập.
+function cliEnv() {
+  const env = { ...process.env };
+  for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY']) delete env[k];
+  delete env.FORCE_COLOR;
+  env.NO_COLOR = '1';
+  return env;
+}
+
+// Gemini CLI tự hạ quyền về "default" (không sửa tệp) trong thư mục chưa được tin cậy.
+// Chỉ đánh dấu tin cậy đúng 2 thư mục sandbox của Hub (workspaces, worktrees) — không đụng thư mục khác.
+function trustHubFoldersForGemini() {
+  const file = path.join(os.homedir(), '.gemini', 'trustedFolders.json');
+  let cfg = {};
+  try { cfg = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  let changed = false;
+  for (const dir of [WORKSPACES_DIR, WORKTREES_DIR]) if (cfg[dir] !== 'TRUST_FOLDER') { cfg[dir] = 'TRUST_FOLDER'; changed = true; }
+  if (changed) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(cfg, null, 2)); }
+}
+
+export function spawnCapture(cmd, args, { cwd, stdin, timeoutMs = 600000, env, shell = false } = {}) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    let child;
+    const useShell = IS_WIN || shell;
+    try {
+      child = spawn(useShell ? [cmd, ...args.map(q)].join(' ') : cmd, useShell ? [] : args, {
+        cwd, env: env || process.env, shell: useShell, windowsHide: true,
+      });
+    } catch (e) {
+      return resolve({ code: -1, stdout: '', stderr: String(e.message), timedOut: false, ms: 0 });
+    }
+    let stdout = '', stderr = '', timedOut = false;
+    const cap = (s, d) => (s.length > 4_000_000 ? s : s + d);
+    child.stdout.on('data', (d) => { stdout = cap(stdout, d.toString('utf8')); });
+    child.stderr.on('data', (d) => { stderr = cap(stderr, d.toString('utf8')); });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (IS_WIN) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+      else child.kill('SIGKILL');
+    }, timeoutMs);
+    child.on('error', (e) => { stderr += e.message; });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code: timedOut ? -2 : code, stdout, stderr, timedOut, ms: Date.now() - started });
+    });
+    if (stdin != null) child.stdin.end(stdin, 'utf8'); else child.stdin.end();
+  });
+}
+
+function classify(text) {
+  if (/usage limit|rate.?limit|quota|exhausted|429|too many requests|limit reached/i.test(text)) return 'quota';
+  if (/not logged in|login|log in|unauthori[sz]ed|401|authenticat|credential|api key/i.test(text)) return 'auth';
+  return 'other';
+}
+
+function failure(res, label) {
+  if (res.timedOut) return { ok: false, error: `${label}: quá thời gian cho phép`, errorKind: 'timeout' };
+  const msg = (res.stderr || res.stdout || `exit ${res.code}`).trim().slice(-1500);
+  return { ok: false, error: `${label}: ${msg}`, errorKind: classify(msg) };
+}
+
+async function detectCli(cmd) {
+  const r = await spawnCapture(cmd, ['--version'], { timeoutMs: 30000, env: cliEnv() });
+  if (r.code === 0) return { status: 'installed', reason: `Đã cài ${r.stdout.trim().split('\n')[0]} — bấm "Kiểm tra kết nối" để xác minh đăng nhập` };
+  return { status: 'not_installed', reason: `Chưa cài hoặc không chạy được "${cmd}"` };
+}
+
+// ---------- CLI adapters ----------
+const claudeCli = {
+  kind: 'cli', label: 'Claude Code CLI (tài khoản Claude)',
+  detect: () => detectCli('claude'),
+  async run(agent, { prompt, cwd, mode, timeoutMs }) {
+    const args = ['-p', '--output-format', 'json'];
+    if (mode === 'write') args.push('--permission-mode', 'acceptEdits', '--allowedTools', 'Read,Glob,Grep,Edit,Write');
+    else args.push('--permission-mode', 'dontAsk', '--allowedTools', 'Read,Glob,Grep');
+    if (agent.model) args.push('--model', agent.model);
+    const res = await spawnCapture('claude', args, { cwd, stdin: prompt, timeoutMs, env: cliEnv() });
+    let parsed = null;
+    try { parsed = JSON.parse(res.stdout.trim().split('\n').filter(Boolean).pop()); } catch {}
+    if (!parsed) return failure(res, 'Claude CLI');
+    if (parsed.is_error) {
+      const m = String(parsed.result || parsed.subtype);
+      const hint = /not logged in/i.test(m) ? 'Chưa đăng nhập — chạy "claude" trong terminal rồi gõ /login. ' : '';
+      return { ok: false, error: `Claude CLI: ${hint}${m}`, errorKind: classify(m) };
+    }
+    return {
+      ok: true, text: String(parsed.result ?? ''),
+      usage: { input: parsed.usage?.input_tokens ?? null, output: parsed.usage?.output_tokens ?? null },
+      // Gói thuê bao: không phát sinh chi phí API; con số "tương đương" chỉ để tham khảo.
+      costUsd: 0, note: parsed.total_cost_usd ? `tương đương API ~$${parsed.total_cost_usd.toFixed(3)} (gói thuê bao, không tính phí)` : undefined,
+    };
+  },
+};
+
+const codexCli = {
+  kind: 'cli', label: 'Codex CLI (tài khoản ChatGPT)',
+  detect: () => detectCli('codex'),
+  async run(agent, { prompt, cwd, mode, timeoutMs }) {
+    const out = path.join(os.tmpdir(), `aihub-codex-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
+    const args = ['exec', '--skip-git-repo-check', '--color', 'never', '-s', mode === 'write' ? 'workspace-write' : 'read-only', '-o', out];
+    if (agent.model) args.push('-m', agent.model);
+    args.push('-');
+    const res = await spawnCapture('codex', args, { cwd, stdin: prompt, timeoutMs, env: cliEnv() });
+    let text = '';
+    try { text = fs.readFileSync(out, 'utf8'); fs.unlinkSync(out); } catch {}
+    if (res.code !== 0 || !text.trim()) return failure(res, 'Codex CLI');
+    const m = /tokens used[:\s]+([\d,]+)/i.exec(res.stderr + res.stdout);
+    return { ok: true, text, usage: { input: null, output: m ? Number(m[1].replace(/,/g, '')) : null }, costUsd: 0 };
+  },
+};
+
+const geminiCli = {
+  kind: 'cli', label: 'Gemini CLI (tài khoản Google)',
+  detect: () => detectCli('gemini'),
+  async run(agent, { prompt, cwd, mode, timeoutMs }) {
+    const args = ['-p', 'Follow the instructions given on stdin.', '-o', 'json', '--approval-mode', mode === 'write' ? 'auto_edit' : 'plan'];
+    if (agent.model) args.push('-m', agent.model);
+    try { trustHubFoldersForGemini(); } catch {}
+    const res = await spawnCapture('gemini', args, { cwd, stdin: prompt, timeoutMs, env: cliEnv() });
+    const parseFrom = (s) => { const i = s.indexOf('{\n') >= 0 ? s.indexOf('{\n') : s.indexOf('{'); if (i < 0) return null; try { return JSON.parse(s.slice(i)); } catch { return null; } };
+    const parsed = parseFrom(res.stdout) || parseFrom(res.stderr);
+    if (res.code !== 0 || !parsed || parsed.error) {
+      if (parsed?.error) {
+        const m = String(parsed.error.message || JSON.stringify(parsed.error));
+        const authHint = /auth method|GEMINI_API_KEY/i.test(m) ? 'Chưa đăng nhập — chạy "gemini" trong terminal và chọn Login with Google. ' : '';
+        return { ok: false, error: `Gemini CLI: ${authHint}${m}`, errorKind: authHint ? 'auth' : classify(m) };
+      }
+      return failure(res, 'Gemini CLI');
+    }
+    let input = 0, output = 0;
+    for (const m of Object.values(parsed.stats?.models || {})) { input += m.tokens?.prompt || 0; output += m.tokens?.candidates || 0; }
+    return { ok: true, text: String(parsed.response ?? ''), usage: { input, output }, costUsd: 0 };
+  },
+};
+
+// ---------- API adapters (tùy chọn, có chi phí) ----------
+function apiCost(agent, input, output) {
+  const c = agent.config || {};
+  if (c.priceIn == null || c.priceOut == null) return null; // chưa đặt giá -> không ước tính được
+  return ((input || 0) * c.priceIn + (output || 0) * c.priceOut) / 1e6;
+}
+
+const SYSTEM_API = 'You are a member of an autonomous AI software team. You cannot run tools; answer exactly in the requested output format.';
+
+const anthropicApi = {
+  kind: 'api', label: 'Anthropic API (API key)', secret: 'ANTHROPIC_API_KEY',
+  detect: () => (readSecrets().ANTHROPIC_API_KEY ? { status: 'installed', reason: 'Đã có API key' } : { status: 'missing_key', reason: 'Chưa nhập ANTHROPIC_API_KEY trong Cài đặt' }),
+  async run(agent, { prompt, timeoutMs }) {
+    const key = readSecrets().ANTHROPIC_API_KEY;
+    if (!key) return { ok: false, error: 'Chưa có ANTHROPIC_API_KEY', errorKind: 'auth' };
+    const client = new Anthropic({ apiKey: key, timeout: timeoutMs, maxRetries: 2 });
+    try {
+      const stream = client.beta.messages.stream({
+        model: agent.model || 'claude-opus-5-5',
+        max_tokens: 64000,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        output_config: { effort: agent.config?.effort || 'high' },
+        system: SYSTEM_API,
+        messages: [{ role: 'user', content: prompt }],
+      });
+      const msg = await stream.finalMessage();
+      if (msg.stop_reason === 'refusal') return { ok: false, error: `Anthropic API từ chối: ${msg.stop_details?.category || ''}`, errorKind: 'other' };
+      const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+      const u = msg.usage || {};
+      const input = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+      return { ok: true, text, usage: { input, output: u.output_tokens }, costUsd: apiCost(agent, input, u.output_tokens) };
+    } catch (e) {
+      if (e instanceof Anthropic.AuthenticationError) return { ok: false, error: 'Anthropic API: API key không hợp lệ', errorKind: 'auth' };
+      if (e instanceof Anthropic.RateLimitError) return { ok: false, error: 'Anthropic API: vượt hạn mức', errorKind: 'quota' };
+      if (e instanceof Anthropic.APIError) return { ok: false, error: `Anthropic API ${e.status}: ${e.message}`, errorKind: 'other' };
+      return { ok: false, error: `Anthropic API: ${e.message}`, errorKind: 'other' };
+    }
+  },
+};
+
+async function httpJson(url, headers, body, timeoutMs) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: ctrl.signal });
+    const data = await r.json().catch(() => ({}));
+    return { status: r.status, data };
+  } finally { clearTimeout(t); }
+}
+const httpKind = (s) => (s === 401 || s === 403 ? 'auth' : s === 429 ? 'quota' : 'other');
+
+const openaiApi = {
+  kind: 'api', label: 'OpenAI API (API key)', secret: 'OPENAI_API_KEY',
+  detect: () => (readSecrets().OPENAI_API_KEY ? { status: 'installed', reason: 'Đã có API key' } : { status: 'missing_key', reason: 'Chưa nhập OPENAI_API_KEY trong Cài đặt' }),
+  async run(agent, { prompt, timeoutMs }) {
+    const key = readSecrets().OPENAI_API_KEY;
+    if (!key) return { ok: false, error: 'Chưa có OPENAI_API_KEY', errorKind: 'auth' };
+    if (!agent.model) return { ok: false, error: 'Chưa đặt tên model cho OpenAI API', errorKind: 'other' };
+    try {
+      const { status, data } = await httpJson('https://api.openai.com/v1/responses', { authorization: `Bearer ${key}` },
+        { model: agent.model, instructions: SYSTEM_API, input: prompt }, timeoutMs);
+      if (status >= 400) return { ok: false, error: `OpenAI API ${status}: ${data.error?.message || ''}`, errorKind: httpKind(status) };
+      const text = (data.output || []).filter((o) => o.type === 'message').flatMap((o) => o.content || [])
+        .filter((c) => c.type === 'output_text').map((c) => c.text).join('\n');
+      const u = data.usage || {};
+      return { ok: true, text, usage: { input: u.input_tokens, output: u.output_tokens }, costUsd: apiCost(agent, u.input_tokens, u.output_tokens) };
+    } catch (e) { return { ok: false, error: `OpenAI API: ${e.message}`, errorKind: e.name === 'AbortError' ? 'timeout' : 'other' }; }
+  },
+};
+
+const geminiApi = {
+  kind: 'api', label: 'Gemini API (API key)', secret: 'GEMINI_API_KEY',
+  detect: () => (readSecrets().GEMINI_API_KEY ? { status: 'installed', reason: 'Đã có API key' } : { status: 'missing_key', reason: 'Chưa nhập GEMINI_API_KEY trong Cài đặt' }),
+  async run(agent, { prompt, timeoutMs }) {
+    const key = readSecrets().GEMINI_API_KEY;
+    if (!key) return { ok: false, error: 'Chưa có GEMINI_API_KEY', errorKind: 'auth' };
+    if (!agent.model) return { ok: false, error: 'Chưa đặt tên model cho Gemini API', errorKind: 'other' };
+    try {
+      const { status, data } = await httpJson(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(agent.model)}:generateContent`,
+        { 'x-goog-api-key': key },
+        { systemInstruction: { parts: [{ text: SYSTEM_API }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }] }, timeoutMs);
+      if (status >= 400) return { ok: false, error: `Gemini API ${status}: ${data.error?.message || ''}`, errorKind: httpKind(status) };
+      const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
+      const u = data.usageMetadata || {};
+      return { ok: true, text, usage: { input: u.promptTokenCount, output: u.candidatesTokenCount }, costUsd: apiCost(agent, u.promptTokenCount, u.candidatesTokenCount) };
+    } catch (e) { return { ok: false, error: `Gemini API: ${e.message}`, errorKind: e.name === 'AbortError' ? 'timeout' : 'other' }; }
+  },
+};
+
+// Bán tự động: không gọi AI nào cả — orchestrator tạo phiếu bàn giao và chờ người dùng.
+const manual = {
+  kind: 'manual', label: 'Bán tự động (người dùng chuyển tiếp)',
+  detect: () => ({ status: 'manual', reason: 'Không có tích hợp tự động chính thức — chạy bằng phiếu bàn giao' }),
+  async run() { throw new Error('manual provider is handled by the orchestrator'); },
+};
+
+export const PROVIDERS = {
+  'claude-cli': claudeCli, 'codex-cli': codexCli, 'gemini-cli': geminiCli,
+  'anthropic-api': anthropicApi, 'openai-api': openaiApi, 'gemini-api': geminiApi, manual,
+};

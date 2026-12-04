@@ -1,0 +1,108 @@
+// Shared Project Memory + lưu trữ trạng thái (SQLite tích hợp sẵn trong Node).
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
+import { DATA_DIR, DEFAULT_SETTINGS } from './config.js';
+
+export const db = new DatabaseSync(path.join(DATA_DIR, 'aihub.db'));
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS agents (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, provider TEXT NOT NULL, model TEXT,
+  enabled INTEGER DEFAULT 1, status TEXT DEFAULT 'unknown', status_reason TEXT,
+  cooldown_until INTEGER DEFAULT 0, config TEXT DEFAULT '{}', created_at INTEGER);
+CREATE TABLE IF NOT EXISTS capabilities (
+  agent_id TEXT, skill TEXT, score REAL DEFAULT 50, samples INTEGER DEFAULT 0,
+  PRIMARY KEY (agent_id, skill));
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY, title TEXT, goal TEXT, level INTEGER, status TEXT,
+  leader_id TEXT, supervisor_id TEXT, analysis TEXT, plan TEXT, test_command TEXT,
+  workspace TEXT, budget TEXT, final_round INTEGER DEFAULT 0, report TEXT,
+  created_at INTEGER, updated_at INTEGER, started_at INTEGER);
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY, project_id TEXT, key TEXT, kind TEXT DEFAULT 'work', parent_id TEXT,
+  title TEXT, goal TEXT, inputs TEXT, outputs TEXT, acceptance TEXT, priority INTEGER DEFAULT 3,
+  depends TEXT DEFAULT '[]', skills TEXT DEFAULT '{}', test_command TEXT, time_limit_min INTEGER,
+  executor_id TEXT, reviewer_id TEXT, pinned_executor INTEGER DEFAULT 0, pinned_reviewer INTEGER DEFAULT 0,
+  status TEXT DEFAULT 'queued', round INTEGER DEFAULT 0, branch TEXT, worktree TEXT,
+  result TEXT, note TEXT, created_at INTEGER, updated_at INTEGER, started_at INTEGER, finished_at INTEGER);
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, task_id TEXT, from_agent TEXT, to_agent TEXT,
+  type TEXT, content TEXT, created_at INTEGER);
+CREATE TABLE IF NOT EXISTS reviews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, task_id TEXT, reviewer_id TEXT, round INTEGER,
+  verdict TEXT, issues TEXT, summary TEXT, created_at INTEGER);
+CREATE TABLE IF NOT EXISTS tests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, task_id TEXT, command TEXT, exit_code INTEGER,
+  passed INTEGER, output TEXT, duration_ms INTEGER, created_at INTEGER);
+CREATE TABLE IF NOT EXISTS bugs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, task_id TEXT, severity TEXT, title TEXT,
+  description TEXT, status TEXT DEFAULT 'open', found_by TEXT, caused_by TEXT, fixed_by TEXT,
+  created_at INTEGER, updated_at INTEGER);
+CREATE TABLE IF NOT EXISTS approvals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, task_id TEXT, kind TEXT, title TEXT, detail TEXT,
+  status TEXT DEFAULT 'pending', note TEXT, created_at INTEGER, decided_at INTEGER);
+CREATE TABLE IF NOT EXISTS handoffs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, task_id TEXT, agent_id TEXT, role TEXT,
+  workdir TEXT, prompt TEXT, status TEXT DEFAULT 'pending', response TEXT, created_at INTEGER, resolved_at INTEGER);
+CREATE TABLE IF NOT EXISTS runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, task_id TEXT, agent_id TEXT, role TEXT,
+  ok INTEGER, error TEXT, input_tokens INTEGER, output_tokens INTEGER, cost_usd REAL,
+  duration_ms INTEGER, started_at INTEGER, ended_at INTEGER);
+CREATE TABLE IF NOT EXISTS memory (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, kind TEXT, title TEXT, content TEXT, created_at INTEGER);
+CREATE TABLE IF NOT EXISTS audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, task_id TEXT, actor TEXT, action TEXT,
+  detail TEXT, created_at INTEGER);
+CREATE TABLE IF NOT EXISTS chats (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT, author TEXT, content TEXT, meta TEXT, created_at INTEGER);
+CREATE INDEX IF NOT EXISTS ix_chats_channel ON chats(channel);
+CREATE INDEX IF NOT EXISTS ix_tasks_project ON tasks(project_id);
+CREATE INDEX IF NOT EXISTS ix_msg_project ON messages(project_id);
+CREATE INDEX IF NOT EXISTS ix_audit_project ON audit(project_id);
+`);
+
+export const now = () => Date.now();
+export const uid = (p = '') => p + crypto.randomBytes(5).toString('hex');
+export const J = (v, d = null) => { if (v == null || v === '') return d; try { return JSON.parse(v); } catch { return d; } };
+
+const nn = (a) => a.map((v) => (v === undefined ? null : typeof v === 'boolean' ? Number(v) : v));
+export const all = (sql, ...a) => db.prepare(sql).all(...nn(a));
+export const get = (sql, ...a) => db.prepare(sql).get(...nn(a));
+export const run = (sql, ...a) => db.prepare(sql).run(...nn(a));
+
+export function update(table, id, fields) {
+  const keys = Object.keys(fields);
+  if (!keys.length) return;
+  const vals = keys.map((k) => {
+    const v = fields[k];
+    return v !== null && typeof v === 'object' ? JSON.stringify(v) : v;
+  });
+  if (['projects', 'tasks'].includes(table)) { keys.push('updated_at'); vals.push(now()); }
+  run(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...vals.map((v) => (v === undefined ? null : v)), id);
+}
+
+// Event bus nội bộ -> đẩy ra giao diện qua SSE.
+export const events = new EventEmitter();
+events.setMaxListeners(100);
+export function emit(type, data = {}) { events.emit('event', { type, ...data, at: now() }); }
+
+// Audit Log: mọi hành động đều được ghi.
+export function audit(projectId, taskId, actor, action, detail = {}) {
+  run('INSERT INTO audit (project_id, task_id, actor, action, detail, created_at) VALUES (?,?,?,?,?,?)',
+    projectId, taskId, actor, action, JSON.stringify(detail), now());
+  emit('audit', { projectId, taskId, action });
+}
+
+export function getSettings() {
+  const row = get("SELECT value FROM settings WHERE key = 'main'");
+  return { ...DEFAULT_SETTINGS, ...J(row?.value, {}) };
+}
+export function saveSettings(s) {
+  const merged = { ...getSettings(), ...s };
+  run("INSERT INTO settings (key, value) VALUES ('main', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(merged));
+  return merged;
+}

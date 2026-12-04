@@ -1,0 +1,184 @@
+// Máy chủ AI Hub: REST API + luồng sự kiện thời gian thực (SSE) + giao diện web.
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { ROOT, PORT, HOST, SKILLS, accessToken, maskedSecrets, writeSecret } from './config.js';
+import { all, get, J, events, audit, getSettings, saveSettings, uid, update } from './db.js';
+import { PROVIDERS } from './providers.js';
+import * as R from './registry.js';
+import * as O from './orchestrator.js';
+import * as W from './workspace.js';
+import * as CHAT from './chat.js';
+import { snapshot as officeSnapshot } from './office.js';
+import * as INT from './integrations.js';
+
+const TOKEN = accessToken();
+const WEB = path.join(ROOT, 'web');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json' };
+
+function send(res, status, body) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+async function readBody(req) {
+  let s = '';
+  for await (const c of req) { s += c; if (s.length > 2_000_000) throw new Error('Body quá lớn'); }
+  return s ? JSON.parse(s) : {};
+}
+function authorized(req, url) {
+  const h = req.headers.authorization || '';
+  const t = h.startsWith('Bearer ') ? h.slice(7) : url.searchParams.get('token') || '';
+  const a = Buffer.from(t), b = Buffer.from(TOKEN);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+const agentView = (a) => ({ ...a, providerLabel: PROVIDERS[a.provider]?.label, usable: R.isUsable(a), metrics: R.metrics(a.id) });
+
+async function projectDetail(id) {
+  const p = O.loadProject(id);
+  if (!p) return null;
+  const tasks = all('SELECT id FROM tasks WHERE project_id = ? ORDER BY created_at', id).map((r) => O.loadTask(r.id));
+  let log = [], files = [], branches = [];
+  try {
+    log = await W.gitLog(p.workspace); files = await W.listFiles(p.workspace);
+    branches = (await W.git(p.workspace, ['branch', '--format=%(refname:short)%09%(objectname:short)%09%(committerdate:iso)%09%(subject)'], { allowFail: true })).stdout
+      .split('\n').filter(Boolean).map((l) => { const [name, hash, date, subject] = l.split('\t'); return { name, hash, date, subject }; });
+  } catch {}
+  return {
+    project: p, tasks, usage: O.usage(id),
+    messages: all('SELECT * FROM messages WHERE project_id = ? ORDER BY id DESC LIMIT 400', id).reverse(),
+    reviews: all('SELECT * FROM reviews WHERE project_id = ? ORDER BY id DESC', id).map((r) => ({ ...r, issues: J(r.issues, []) })),
+    tests: all('SELECT id, task_id, command, exit_code, passed, substr(output, -4000) output, duration_ms, created_at FROM tests WHERE project_id = ? ORDER BY id DESC', id),
+    bugs: all('SELECT * FROM bugs WHERE project_id = ? ORDER BY id DESC', id),
+    approvals: all('SELECT * FROM approvals WHERE project_id = ? ORDER BY id DESC', id),
+    handoffs: all('SELECT * FROM handoffs WHERE project_id = ? ORDER BY id DESC', id),
+    runs: all('SELECT * FROM runs WHERE project_id = ? ORDER BY id DESC LIMIT 200', id),
+    log, files, branches,
+  };
+}
+
+const routes = [
+  ['GET', /^\/api\/meta$/, () => ({ skills: SKILLS, providers: Object.fromEntries(Object.entries(PROVIDERS).map(([k, v]) => [k, { label: v.label, kind: v.kind, secret: v.secret }])) })],
+  ['GET', /^\/api\/agents$/, () => R.listAgents().map(agentView)],
+  ['POST', /^\/api\/agents$/, async (req, m, body) => {
+    const id = (body.id || uid('a_')).replace(/[^\w-]/g, '');
+    const a = R.addAgent({ id, name: body.name || id, provider: body.provider, model: body.model || '', config: body.config || {} });
+    audit(null, null, 'user', 'agent.add', { id, provider: body.provider });
+    return agentView(await R.detectAgent(a.id));
+  }],
+  ['PATCH', /^\/api\/agents\/([\w-]+)$/, async (req, m, body) => {
+    const f = {};
+    for (const k of ['name', 'model', 'enabled']) if (body[k] !== undefined) f[k] = k === 'enabled' ? (body[k] ? 1 : 0) : body[k];
+    if (body.config) f.config = { ...R.getAgent(m[1]).config, ...body.config };
+    if (body.clearCooldown) f.cooldown_until = 0;
+    update('agents', m[1], f);
+    audit(null, null, 'user', 'agent.update', { id: m[1], ...f });
+    return agentView(R.getAgent(m[1]));
+  }],
+  ['POST', /^\/api\/agents\/([\w-]+)\/detect$/, async (req, m) => agentView(await R.detectAgent(m[1]))],
+  ['POST', /^\/api\/agents\/([\w-]+)\/test$/, async (req, m) => agentView(await R.testAgent(m[1]))],
+  ['PUT', /^\/api\/agents\/([\w-]+)\/scores$/, (req, m, body) => { R.setScores(m[1], body.scores || {}); return agentView(R.getAgent(m[1])); }],
+
+  ['GET', /^\/api\/projects$/, () => all('SELECT id, title, status, level, leader_id, supervisor_id, created_at, updated_at FROM projects ORDER BY created_at DESC').map((p) => ({
+    ...p, counts: Object.fromEntries(all('SELECT status, COUNT(*) n FROM tasks WHERE project_id = ? GROUP BY status', p.id).map((r) => [r.status, r.n])),
+    pendingApprovals: get("SELECT COUNT(*) n FROM approvals WHERE project_id = ? AND status = 'pending'", p.id).n,
+    openBugs: get("SELECT COUNT(*) n FROM bugs WHERE project_id = ? AND status = 'open'", p.id).n,
+    tests: get('SELECT COUNT(*) n, COALESCE(SUM(passed),0) passed FROM tests WHERE project_id = ?', p.id),
+    usage: O.usage(p.id),
+  }))],
+  ['GET', /^\/api\/tasks$/, () => all(`SELECT t.id FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.status != 'cancelled' ORDER BY t.created_at`)
+    .map((r) => { const t = O.loadTask(r.id); t.project_title = get('SELECT title FROM projects WHERE id = ?', t.project_id).title; return t; })],
+  ['GET', /^\/api\/office$/, () => officeSnapshot()],
+  ['GET', /^\/api\/chat$/, () => CHAT.channels()],
+  ['GET', /^\/api\/chat\/([\w:-]+)$/, (req, m) => CHAT.history(m[1])],
+  ['POST', /^\/api\/chat$/, (req, m, body) => CHAT.send(body.channel, body.text)],
+  ['POST', /^\/api\/projects$/, async (req, m, body) => {
+    if (!body.goal?.trim()) throw new Error('Cần nhập mục tiêu');
+    return O.createProject({ title: body.title?.trim() || body.goal.trim().slice(0, 60), goal: body.goal.trim(), level: body.level, testCommand: body.testCommand, budget: body.budget });
+  }],
+  ['GET', /^\/api\/projects\/([\w-]+)$/, (req, m) => projectDetail(m[1])],
+  ['POST', /^\/api\/projects\/([\w-]+)\/(pause|resume|cancel)$/, (req, m) => { O.setProjectState(m[1], m[2]); return { ok: true }; }],
+  ['POST', /^\/api\/projects\/([\w-]+)\/replan$/, (req, m) => { O.replan(m[1]); return { ok: true }; }],
+  ['GET', /^\/api\/projects\/([\w-]+)\/file$/, (req, m, body, url) => {
+    const full = O.workspacePath(m[1], url.searchParams.get('path') || '');
+    const st = fs.statSync(full);
+    if (st.size > 500000) return { path: url.searchParams.get('path'), content: `(Tệp lớn ${st.size} bytes — mở trực tiếp: ${full})` };
+    return { path: url.searchParams.get('path'), content: fs.readFileSync(full, 'utf8') };
+  }],
+  ['POST', /^\/api\/tasks\/([\w-]+)\/cancel$/, (req, m) => { O.cancelTask(m[1]); return { ok: true }; }],
+  ['POST', /^\/api\/tasks\/([\w-]+)\/retry$/, (req, m) => { O.retryTask(m[1]); return { ok: true }; }],
+  ['POST', /^\/api\/tasks\/([\w-]+)\/reassign$/, (req, m, body) => { O.reassignTask(m[1], body); return { ok: true }; }],
+  ['GET', /^\/api\/approvals$/, () => all("SELECT a.*, p.title project_title FROM approvals a LEFT JOIN projects p ON p.id = a.project_id WHERE a.status = 'pending' ORDER BY a.id DESC")],
+  ['POST', /^\/api\/approvals\/(\d+)$/, (req, m, body) => O.decideApproval(Number(m[1]), body.decision, body.note)],
+  ['GET', /^\/api\/handoffs$/, () => all("SELECT h.*, p.title project_title FROM handoffs h LEFT JOIN projects p ON p.id = h.project_id WHERE h.status = 'pending' ORDER BY h.id DESC")],
+  ['POST', /^\/api\/handoffs\/(\d+)$/, (req, m, body) => { if (!body.response?.trim()) throw new Error('Cần dán kết quả'); O.resolveHandoff(Number(m[1]), body.response); return { ok: true }; }],
+  ['GET', /^\/api\/audit$/, (req, m, body, url) => {
+    const p = url.searchParams.get('project');
+    return p ? all('SELECT * FROM audit WHERE project_id = ? ORDER BY id DESC LIMIT 500', p) : all('SELECT * FROM audit ORDER BY id DESC LIMIT 500');
+  }],
+  ['GET', /^\/api\/connectors$/, () => INT.status()],
+  ['PUT', /^\/api\/connectors\/(zalo|composio)$/, (req, m, body) => INT.configure(m[1], body)],
+  ['POST', /^\/api\/connectors\/zalo\/owner$/, (req, m, body) => INT.setOwner(String(body.chatId), !!body.owner)],
+  ['POST', /^\/api\/connectors\/zalo\/send$/, (req, m, body) => {
+    if (!body.chatId || !String(body.text || '').trim()) throw new Error('Cần chatId và nội dung');
+    return INT.zaloSend(String(body.chatId), String(body.text).trim(), 'Người dùng gửi Zalo');
+  }],
+  ['POST', /^\/api\/connectors\/composio\/link$/, (req, m, body) => INT.composioLink(String(body.toolkit || ''))],
+  ['POST', /^\/api\/connectors\/composio\/execute$/, (req, m, body) => INT.composioExecute(String(body.slug || ''), body.args || {}, body.summary)],
+  ['POST', /^\/api\/connectors\/gmail\/send$/, (req, m, body) => INT.gmailSend(body)],
+  ['GET', /^\/api\/memory$/, () => all('SELECT * FROM memory ORDER BY id DESC LIMIT 200')],
+  ['GET', /^\/api\/settings$/, () => ({ settings: getSettings(), secrets: maskedSecrets() })],
+  ['PUT', /^\/api\/settings$/, (req, m, body) => {
+    if (body.settings) saveSettings(body.settings);
+    for (const [k, v] of Object.entries(body.secrets || {})) if (['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY'].includes(k)) writeSecret(k, v);
+    audit(null, null, 'user', 'settings.update', { settings: body.settings, secretsChanged: Object.keys(body.secrets || {}) });
+    return { settings: getSettings(), secrets: maskedSecrets() };
+  }],
+];
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname.startsWith('/api/')) {
+      if (!authorized(req, url)) return send(res, 401, { error: 'Sai hoặc thiếu mã truy cập' });
+      if (url.pathname === '/api/events') {
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+        res.write('retry: 3000\n\n');
+        const fn = (e) => res.write(`data: ${JSON.stringify(e)}\n\n`);
+        events.on('event', fn);
+        const ping = setInterval(() => res.write(': ping\n\n'), 20000);
+        req.on('close', () => { events.off('event', fn); clearInterval(ping); });
+        return;
+      }
+      for (const [method, re, fn] of routes) {
+        const m = re.exec(url.pathname);
+        if (m && req.method === method) {
+          const body = ['POST', 'PUT', 'PATCH'].includes(method) ? await readBody(req) : {};
+          const out = await fn(req, m, body, url);
+          return send(res, out == null ? 404 : 200, out ?? { error: 'Không tìm thấy' });
+        }
+      }
+      return send(res, 404, { error: 'Không tìm thấy' });
+    }
+    const rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
+    const file = path.resolve(WEB, rel);
+    if (!file.startsWith(WEB) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('Not found'); }
+    res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
+    fs.createReadStream(file).pipe(res);
+  } catch (e) {
+    send(res, 400, { error: e.message });
+  }
+});
+
+R.seedAgents();
+O.recover();
+server.listen(PORT, HOST, () => {
+  const lan = HOST === '0.0.0.0' ? Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => `http://${i.address}:${PORT}`) : [];
+  console.log(`\nAI Hub đang chạy: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+  if (lan.length) console.log(`Truy cập từ điện thoại (cùng mạng): ${lan.join('  ')}`);
+  console.log(`Mã truy cập: ${TOKEN}\n`);
+  for (const a of R.listAgents()) R.detectAgent(a.id).catch(() => {});
+  INT.start();
+});

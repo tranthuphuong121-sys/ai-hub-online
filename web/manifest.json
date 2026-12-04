@@ -1,0 +1,12 @@
+{
+  "name": "AI Hub — Văn phòng AI",
+  "short_name": "AI Hub",
+  "lang": "vi",
+  "start_url": "/#/office",
+  "display": "standalone",
+  "background_color": "#f2e8d7",
+  "theme_color": "#a7744c",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
