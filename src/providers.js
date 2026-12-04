@@ -88,10 +88,37 @@ async function detectCli(cmd) {
   return { status: 'not_installed', reason: `Chưa cài hoặc không chạy được "${cmd}"` };
 }
 
+// ---------- Tài khoản đang đăng nhập của từng CLI ----------
+// Chỉ đọc thông tin nhận dạng (email, gói) từ tệp cấu hình của chính CLI; KHÔNG BAO GIỜ đọc ra/gửi đi token.
+const readJson = (...p) => { try { return JSON.parse(fs.readFileSync(path.join(os.homedir(), ...p), 'utf8')); } catch { return null; } };
+const ACCOUNTS = {
+  claude() {
+    const a = readJson('.claude.json')?.oauthAccount;
+    if (!a?.emailAddress) return { loggedIn: false, note: 'Chưa thấy tài khoản Claude đăng nhập (chạy "claude.cmd" rồi gõ /login)' };
+    return { loggedIn: true, email: a.emailAddress, name: a.displayName || a.fullName || '', plan: [a.organizationType, a.seatTier, a.billingType].filter(Boolean).join(' · '), org: a.organizationName || '' };
+  },
+  codex() {
+    const j = readJson('.codex', 'auth.json');
+    if (!j) return { loggedIn: false, note: 'Chưa đăng nhập ChatGPT (chạy "codex.cmd login")' };
+    if (j.OPENAI_API_KEY && !j.tokens) return { loggedIn: true, apiKey: true, note: 'Codex đang dùng API key (có tính phí) — nên đăng nhập bằng tài khoản ChatGPT' };
+    let c = {};
+    try { c = JSON.parse(Buffer.from(j.tokens.id_token.split('.')[1], 'base64url').toString('utf8')); } catch {}
+    const plan = c['https://api.openai.com/auth']?.chatgpt_plan_type;
+    return { loggedIn: !!j.tokens, email: c.email || '', plan: plan ? `ChatGPT ${plan[0].toUpperCase()}${plan.slice(1)}` : '' };
+  },
+  gemini() {
+    const g = readJson('.gemini', 'google_accounts.json');
+    const creds = fs.existsSync(path.join(os.homedir(), '.gemini', 'oauth_creds.json'));
+    if (!g?.active && !creds) return { loggedIn: false, note: 'Chưa đăng nhập Google (chạy "gemini.cmd" và chọn Login with Google)' };
+    return { loggedIn: true, email: g?.active || '', plan: 'Google' };
+  },
+};
+
 // ---------- CLI adapters ----------
 const claudeCli = {
   kind: 'cli', label: 'Claude Code CLI (tài khoản Claude)',
   detect: () => detectCli('claude'),
+  account: ACCOUNTS.claude,
   async run(agent, { prompt, cwd, mode, timeoutMs }) {
     const args = ['-p', '--output-format', 'json'];
     if (mode === 'write') args.push('--permission-mode', 'acceptEdits', '--allowedTools', 'Read,Glob,Grep,Edit,Write');
@@ -118,6 +145,7 @@ const claudeCli = {
 const codexCli = {
   kind: 'cli', label: 'Codex CLI (tài khoản ChatGPT)',
   detect: () => detectCli('codex'),
+  account: ACCOUNTS.codex,
   async run(agent, { prompt, cwd, mode, timeoutMs }) {
     const out = path.join(os.tmpdir(), `aihub-codex-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
     const args = ['exec', '--skip-git-repo-check', '--color', 'never', '-s', mode === 'write' ? 'workspace-write' : 'read-only', '-o', out];
@@ -135,6 +163,7 @@ const codexCli = {
 const geminiCli = {
   kind: 'cli', label: 'Gemini CLI (tài khoản Google)',
   detect: () => detectCli('gemini'),
+  account: ACCOUNTS.gemini,
   async run(agent, { prompt, cwd, mode, timeoutMs }) {
     const args = ['-p', 'Follow the instructions given on stdin.', '-o', 'json', '--approval-mode', mode === 'write' ? 'auto_edit' : 'plan'];
     if (agent.model) args.push('-m', agent.model);

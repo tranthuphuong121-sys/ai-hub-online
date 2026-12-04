@@ -149,6 +149,7 @@ const officeHtml = async () => `${setupCard()}
   <div class="office-top"><div><h1>Văn phòng AI</h1><p class="sub" id="ophase" style="margin:0">Đang tải…</p></div>
     <div class="office-tools">
       <label class="small" style="margin:0">Thời tiết <select id="o-weather">${[['sun', 'Nắng'], ['cloud', 'Mây'], ['rain', 'Mưa']].map(([k, t]) => `<option value="${k}" ${OFF.prefs.weather === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label class="small" style="margin:0">Ánh sáng <select id="o-light">${[['auto', 'Theo giờ'], ['day', 'Luôn sáng']].map(([k, t]) => `<option value="${k}" ${(OFF.prefs.light || 'auto') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="small" style="margin:0">Âm thanh <select id="o-sound">${[['off', 'Tắt'], ['rain', 'Mưa'], ['nature', 'Thiên nhiên'], ['office', 'Văn phòng']].map(([k, t]) => `<option value="${k}" ${OFF.sound === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="small" style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="o-effects" style="width:auto" ${OFF.prefs.effects ? 'checked' : ''}> Hiệu ứng</label>
     </div></div>
@@ -167,6 +168,7 @@ function officeAfter() {
   });
   Office.setPrefs(OFF.prefs);
   $('#o-weather').onchange = (e) => { OFF.prefs.weather = e.target.value; store.set('aihub_office', OFF.prefs); Office.setPrefs(OFF.prefs); };
+  $('#o-light').onchange = (e) => { OFF.prefs.light = e.target.value; store.set('aihub_office', OFF.prefs); Office.setPrefs(OFF.prefs); officeLive(); };
   $('#o-effects').onchange = (e) => { OFF.prefs.effects = e.target.checked; store.set('aihub_office', OFF.prefs); Office.setPrefs(OFF.prefs); };
   $('#o-sound').onchange = (e) => { OFF.sound = e.target.value; Ambience.set(OFF.sound, 0.45); };
   window.onresize = () => { clearTimeout(window.onresize.t); window.onresize.t = setTimeout(() => route[0] === 'office' || !route[0] ? Office.relayout() : null, 250); };
@@ -218,7 +220,7 @@ function detailHtml() {
     if (!a) return '';
     const m = full?.metrics;
     const tasks = s.activeTasks.filter((t) => t.executor_id === a.id || t.reviewer_id === a.id);
-    return `<h2>${av(a.id, 40)} ${esc(a.name)}</h2><div class="row">${pill(a.state)}${pill(a.status)}</div>
+    return `<h2>${av(a.id, 40)} ${esc(a.name)}</h2><div class="row">${pill(a.state)}${pill(a.status)}</div>${full ? accountLine(full) : ''}
       <p class="small" style="margin:8px 0">${esc(a.label)}${a.since ? ` · từ ${fmtShort(a.since)}` : ''}</p>
       ${a.task ? `<div class="small">Nhiệm vụ: <b>${esc(a.task.key)}</b> ${esc(a.task.title)}</div>` : ''}${a.project ? `<div class="small">Dự án: <a href="#/project/${a.project.id}">${esc(a.project.title)}</a></div>` : ''}
       ${m ? `<div class="kpis" style="grid-template-columns:repeat(3,1fr);margin-top:10px"><div class="kpi"><span>Hoàn thành</span><b>${pct(m.completionRate)}</b></div><div class="kpi"><span>Đạt lần đầu</span><b>${pct(m.firstPassRate)}</b></div><div class="kpi"><span>Lượt gọi</span><b>${m.runs}</b></div></div>` : ''}
@@ -476,11 +478,22 @@ async function viewReports() {
 }
 
 // ---------- Đội AI ----------
+// Tài khoản đang đăng nhập (đọc từ cấu hình của CLI trên máy chủ; chỉ email/gói, không có token).
+function accountLine(a) {
+  const ac = a.account;
+  if (!ac) return a.kind === 'api' ? '<div class="small muted">Tài khoản: API key trong Cài đặt</div>' : a.kind === 'manual' ? '<div class="small muted">Tài khoản: bạn tự đăng nhập trong công cụ</div>' : '';
+  if (!ac.loggedIn) return `<div class="small" style="color:var(--warn);margin-top:6px">Tài khoản: ${esc(ac.note || 'chưa đăng nhập')}</div>`;
+  // Hồ sơ tài khoản còn lưu trên máy nhưng lời gọi thật báo chưa đăng nhập → phiên đã hết hạn, không coi là đã kết nối.
+  if (a.status === 'error' && /đăng nhập|log ?in|authenticat/i.test(a.status_reason || ''))
+    return `<div class="small" style="color:var(--warn);margin-top:6px">Tài khoản lưu trên máy: <b>${esc(ac.email || '?')}</b> — nhưng phiên đăng nhập không còn hiệu lực. Chạy lại đăng nhập rồi bấm Kiểm tra kết nối.</div>`;
+  return `<div class="small" style="margin-top:6px">Tài khoản: <b>${esc(ac.email || '(không rõ email)')}</b>${ac.plan ? ` · ${esc(ac.plan)}` : ''}${ac.org && ac.org !== ac.email ? ` · ${esc(ac.org)}` : ''}</div>${ac.note ? `<div class="small" style="color:var(--warn)">${esc(ac.note)}</div>` : ''}`;
+}
 function viewAgents() {
   const skills = Object.entries(META.skills);
   const color = (s) => `background:hsla(${Math.round((s / 100) * 130)},55%,48%,${0.12 + Math.abs(s - 50) / 130})`;
   return `<h1>Đội AI</h1><p class="sub">Hồ sơ năng lực theo từng mô hình/công cụ. Điểm khởi đầu trung tính (50) và chỉ thay đổi theo kết quả thực tế: nghiệm thu, kiểm thử, phản biện.</p>
   <div class="grid">${AGENTS.map((a) => { const m = a.metrics; return `<div class="card"><div class="row spread"><div class="row" style="flex-wrap:nowrap">${av(a.id, 44)}<div><b>${esc(a.name)}</b><div class="small muted">${esc(a.providerLabel)}${a.model ? ` · <span class="mono">${esc(a.model)}</span>` : ''}</div></div></div>${pill(a.status)}</div>
+    ${accountLine(a)}
     <div class="small" style="margin:6px 0;min-height:36px">${esc(a.status_reason || '')}${a.cooldown_until > Date.now() ? `<br><span class="pill warn">Tạm nghỉ đến ${fmtTime(a.cooldown_until)}</span>` : ''}</div>
     <div class="kpis" style="grid-template-columns:repeat(3,1fr)"><div class="kpi"><span>Hoàn thành</span><b>${pct(m.completionRate)}</b></div><div class="kpi"><span>Đạt lần đầu</span><b>${pct(m.firstPassRate)}</b></div><div class="kpi"><span>Kiểm thử đạt</span><b>${pct(m.testPassRate)}</b></div>
       <div class="kpi"><span>Lỗi gây ra</span><b>${m.bugsCaused}</b></div><div class="kpi"><span>Lỗi phát hiện</span><b>${m.bugsFound}</b></div><div class="kpi"><span>Chi phí</span><b>$${m.costUsd.toFixed(2)}</b></div></div>

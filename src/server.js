@@ -34,7 +34,7 @@ function authorized(req, url) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-const agentView = (a) => ({ ...a, providerLabel: PROVIDERS[a.provider]?.label, usable: R.isUsable(a), metrics: R.metrics(a.id) });
+const agentView = (a) => ({ ...a, providerLabel: PROVIDERS[a.provider]?.label, usable: R.isUsable(a), metrics: R.metrics(a.id), account: PROVIDERS[a.provider]?.account?.() ?? null });
 
 async function projectDetail(id) {
   const p = O.loadProject(id);

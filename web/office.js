@@ -274,10 +274,11 @@ window.Office = (() => {
   const PHASES = {
     morning: { sky: ['#bfe3f0', '#fff1d6'], tint: 'rgba(255,236,200,.18)', label: 'Buổi sáng' },
     afternoon: { sky: ['#9fd0ea', '#eaf5f4'], tint: 'transparent', label: 'Buổi chiều' },
-    evening: { sky: ['#f0a26c', '#6f6a9c'], tint: 'rgba(255,150,90,.20)', label: 'Buổi tối' },
-    night: { sky: ['#1f2752', '#3d4275'], tint: 'rgba(40,50,110,.40)', label: 'Ban đêm' },
+    evening: { sky: ['#f4b27e', '#8d84b8'], tint: 'rgba(255,170,110,.08)', label: 'Buổi tối' },
+    // Ban đêm: trời tối nhưng trong nhà vẫn đủ sáng để đọc rõ (chỉ phủ màu rất nhẹ).
+    night: { sky: ['#3a4478', '#6a6fa3'], tint: 'rgba(90,100,170,.10)', label: 'Ban đêm' },
   };
-  function phaseNow() { const h = new Date().getHours(); return h >= 5 && h < 11 ? 'morning' : h >= 11 && h < 17 ? 'afternoon' : h >= 17 && h < 21 ? 'evening' : 'night'; }
+  function phaseNow() { if (prefs.light === 'day') return 'afternoon'; const h = new Date().getHours(); return h >= 5 && h < 11 ? 'morning' : h >= 11 && h < 17 ? 'afternoon' : h >= 17 && h < 21 ? 'evening' : 'night'; }
   function applyClock() {
     if (!svg) return;
     const p = phaseNow(), P = PHASES[p];
@@ -292,6 +293,7 @@ window.Office = (() => {
     svg.classList.toggle('still', !prefs.effects);
     svg.classList.remove('w-sun', 'w-cloud', 'w-rain');
     svg.classList.add(`w-${prefs.weather}`);
+    applyClock();
   }
 
   // ---------------- đồng bộ nhân vật theo trạng thái thật ----------------
