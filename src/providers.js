@@ -168,7 +168,8 @@ const geminiCli = {
     const args = ['-p', 'Follow the instructions given on stdin.', '-o', 'json', '--approval-mode', mode === 'write' ? 'auto_edit' : 'plan'];
     if (agent.model) args.push('-m', agent.model);
     try { trustHubFoldersForGemini(); } catch {}
-    const res = await spawnCapture('gemini', args, { cwd, stdin: prompt, timeoutMs, env: cliEnv() });
+    // Hub chỉ chạy Gemini trong thư mục của chính nó (data/...), nên đánh dấu tin cậy cho phiên chạy này.
+    const res = await spawnCapture('gemini', args, { cwd, stdin: prompt, timeoutMs, env: { ...cliEnv(), GEMINI_CLI_TRUST_WORKSPACE: 'true' } });
     const parseFrom = (s) => { const i = s.indexOf('{\n') >= 0 ? s.indexOf('{\n') : s.indexOf('{'); if (i < 0) return null; try { return JSON.parse(s.slice(i)); } catch { return null; } };
     const parsed = parseFrom(res.stdout) || parseFrom(res.stderr);
     if (res.code !== 0 || !parsed || parsed.error) {
@@ -177,6 +178,11 @@ const geminiCli = {
         const authHint = /auth method|GEMINI_API_KEY/i.test(m) ? 'Chưa đăng nhập — chạy "gemini" trong terminal và chọn Login with Google. ' : '';
         return { ok: false, error: `Gemini CLI: ${authHint}${m}`, errorKind: authHint ? 'auth' : classify(m) };
       }
+      const all = `${res.stderr}\n${res.stdout}`;
+      if (/no longer supported for Gemini Code Assist for individuals/i.test(all))
+        return { ok: false, error: 'Gemini CLI: Google đã ngừng cho tài khoản cá nhân đăng nhập Google dùng Gemini CLI (Google yêu cầu chuyển sang Antigravity). Dùng Gemini qua API key (Cài đặt → GEMINI_API_KEY) hoặc dùng Antigravity bán tự động.', errorKind: 'auth' };
+      if (/Authentication cancelled/i.test(all))
+        return { ok: false, error: 'Gemini CLI: chưa có phiên đăng nhập Google hợp lệ.', errorKind: 'auth' };
       return failure(res, 'Gemini CLI');
     }
     let input = 0, output = 0;
