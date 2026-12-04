@@ -3,18 +3,33 @@
 //  - API (tùy chọn): Anthropic, OpenAI, Gemini — dùng API key người dùng nhập, có tính chi phí.
 //  - Manual (bán tự động): ví dụ Antigravity — Hub tạo phiếu bàn giao, người dùng thực hiện trong công cụ rồi dán kết quả.
 // Không bao giờ giả lập phản hồi khi không có kết nối thật.
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { readSecrets, WORKSPACES_DIR, WORKTREES_DIR } from './config.js';
 
-if (process.platform === 'win32' && process.env.APPDATA) {
-  const npmBin = path.join(process.env.APPDATA, 'npm');
-  if (!(process.env.Path || process.env.PATH || '').includes(npmBin)) {
-    process.env.Path = `${process.env.Path || process.env.PATH};${npmBin}`;
-  }
+// Windows: tiến trình Hub có thể kế thừa PATH cũ (mở từ ứng dụng đã chạy trước khi cài Python/CLI).
+// Bổ sung các mục PATH hiện hành của User + Machine trong registry để CLI con thấy python, npm...
+function readRegistryPath(key) {
+  try {
+    const out = execFileSync('reg', ['query', key, '/v', 'Path'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    const m = /^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.*)$/im.exec(out);
+    if (!m) return [];
+    return m[1].split(';').map((p) => p.trim().replace(/%([^%]+)%/g, (s, v) => process.env[v] ?? s)).filter(Boolean);
+  } catch { return []; }
+}
+if (process.platform === 'win32') {
+  const cur = process.env.Path || process.env.PATH || '';
+  const norm = (p) => p.toLowerCase().replace(/[\\/]+$/, '');
+  const have = new Set(cur.split(';').filter(Boolean).map(norm));
+  const extra = [
+    ...readRegistryPath('HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment'),
+    ...readRegistryPath('HKCU\\Environment'),
+    ...(process.env.APPDATA ? [path.join(process.env.APPDATA, 'npm')] : []),
+  ].filter((p) => { const k = norm(p); if (have.has(k)) return false; have.add(k); return true; });
+  if (extra.length) process.env.Path = [cur, ...extra].filter(Boolean).join(';');
 }
 
 const IS_WIN = process.platform === 'win32';
@@ -115,13 +130,18 @@ const ACCOUNTS = {
 };
 
 // ---------- CLI adapters ----------
+const CLAUDE_TEST_CMDS = [
+  'python --version', 'python -m unittest', 'python -m pytest', 'python -m py_compile',
+  'py -m unittest', 'py -m pytest', 'py -m py_compile', 'node --test', 'npm test',
+].flatMap((c) => [`Bash(${c}:*)`, `PowerShell(${c}:*)`]); // Claude Code trên Windows dùng công cụ PowerShell
 const claudeCli = {
   kind: 'cli', label: 'Claude Code CLI (tài khoản Claude)',
   detect: () => detectCli('claude'),
   account: ACCOUNTS.claude,
   async run(agent, { prompt, cwd, mode, timeoutMs }) {
     const args = ['-p', '--output-format', 'json'];
-    if (mode === 'write') args.push('--permission-mode', 'acceptEdits', '--allowedTools', 'Read,Glob,Grep,Edit,Write');
+    // Chế độ ghi: cho phép thêm đúng các lệnh tự kiểm tra (chạy test/biên dịch thử), không mở Bash tùy ý.
+    if (mode === 'write') args.push('--permission-mode', 'acceptEdits', '--allowedTools', ['Read', 'Glob', 'Grep', 'Edit', 'Write', ...CLAUDE_TEST_CMDS].join(','));
     else args.push('--permission-mode', 'dontAsk', '--allowedTools', 'Read,Glob,Grep');
     if (agent.model) args.push('--model', agent.model);
     const res = await spawnCapture('claude', args, { cwd, stdin: prompt, timeoutMs, env: cliEnv() });
