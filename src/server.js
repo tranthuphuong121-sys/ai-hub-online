@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { ROOT, PORT, HOST, SKILLS, accessToken, maskedSecrets, writeSecret } from './config.js';
 import { all, get, J, events, audit, getSettings, saveSettings, uid, update } from './db.js';
-import { PROVIDERS } from './providers.js';
+import { PROVIDERS, supportsProfiles, startLogin, loginStatus, cancelLogin, sendLoginCode } from './providers.js';
 import * as R from './registry.js';
 import * as O from './orchestrator.js';
 import * as W from './workspace.js';
@@ -34,7 +34,16 @@ function authorized(req, url) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-const agentView = (a) => ({ ...a, providerLabel: PROVIDERS[a.provider]?.label, usable: R.isUsable(a), metrics: R.metrics(a.id), account: PROVIDERS[a.provider]?.account?.() ?? null });
+const agentView = (a) => ({ ...a, providerLabel: PROVIDERS[a.provider]?.label, usable: R.isUsable(a), metrics: R.metrics(a.id), account: PROVIDERS[a.provider]?.account?.(a) ?? null, multiAccount: supportsProfiles(a.provider), login: loginStatus(a.id) });
+const listAgentViews = () => {
+  const list = R.listAgents().map(agentView);
+  // Hai AI cùng loại đăng nhập cùng một email thì thực chất chung hạn mức — cảnh báo để người dùng đăng nhập tài khoản khác.
+  for (const a of list) {
+    const e = a.account?.email?.toLowerCase();
+    if (e && list.some((b) => b !== a && b.provider === a.provider && b.account?.email?.toLowerCase() === e)) a.account.duplicate = true;
+  }
+  return list;
+};
 
 async function projectDetail(id) {
   const p = O.loadProject(id);
@@ -61,7 +70,30 @@ async function projectDetail(id) {
 
 const routes = [
   ['GET', /^\/api\/meta$/, () => ({ skills: SKILLS, providers: Object.fromEntries(Object.entries(PROVIDERS).map(([k, v]) => [k, { label: v.label, kind: v.kind, secret: v.secret }])) })],
-  ['GET', /^\/api\/agents$/, () => R.listAgents().map(agentView)],
+  ['GET', /^\/api\/agents$/, () => listAgentViews()],
+  // Thêm tài khoản thứ 2, 3… cho cùng một CLI: tạo AI mới dùng hồ sơ đăng nhập riêng.
+  ['POST', /^\/api\/agents\/([\w-]+)\/add-account$/, async (req, m) => {
+    const base = R.getAgent(m[1]);
+    if (!base || !supportsProfiles(base.provider)) throw new Error('Chỉ Claude CLI và Codex CLI (ChatGPT) hỗ trợ nhiều tài khoản');
+    const same = R.listAgents().filter((a) => a.provider === base.provider);
+    const n = same.length + 1;
+    const root = base.name.replace(/(\s*\([^)]*\))+\s*$/, '') || base.name;
+    let id = `${base.provider.replace(/-cli$/, '')}-${n}`;
+    while (R.getAgent(id)) id += 'x';
+    const a = R.addAgent({ id, name: `${root} (tài khoản ${n})`, provider: base.provider, model: base.model || '', config: { profile: true } });
+    update('agents', a.id, { status: 'installed', status_reason: 'Hồ sơ đăng nhập riêng — chưa đăng nhập. Bấm "Đăng nhập tài khoản này".' });
+    audit(null, null, 'user', 'agent.add_account', { id: a.id, provider: base.provider });
+    return agentView(R.getAgent(a.id));
+  }],
+  ['POST', /^\/api\/agents\/([\w-]+)\/login$/, (req, m) => {
+    const a = R.getAgent(m[1]);
+    if (!a?.config?.profile) throw new Error('Tài khoản mặc định đăng nhập bằng tệp Dang-nhap-*.cmd; nút này dành cho tài khoản thêm');
+    audit(null, null, 'user', 'agent.login', { id: a.id });
+    return startLogin(a, async (status) => { if (status === 'done') { await R.detectAgent(a.id); await R.testAgent(a.id); } });
+  }],
+  ['GET', /^\/api\/agents\/([\w-]+)\/login$/, (req, m) => loginStatus(m[1])],
+  ['POST', /^\/api\/agents\/([\w-]+)\/login\/code$/, (req, m, body) => sendLoginCode(m[1], body.code)],
+  ['DELETE', /^\/api\/agents\/([\w-]+)\/login$/, (req, m) => cancelLogin(m[1])],
   ['POST', /^\/api\/agents$/, async (req, m, body) => {
     const id = (body.id || uid('a_')).replace(/[^\w-]/g, '');
     const a = R.addAgent({ id, name: body.name || id, provider: body.provider, model: body.model || '', config: body.config || {} });

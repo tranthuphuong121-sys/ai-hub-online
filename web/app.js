@@ -486,9 +486,35 @@ function accountLine(a) {
   // Hồ sơ tài khoản còn lưu trên máy nhưng lời gọi thật báo chưa đăng nhập → phiên đã hết hạn, không coi là đã kết nối.
   if (a.status === 'error' && /đăng nhập|log ?in|authenticat/i.test(a.status_reason || ''))
     return `<div class="small" style="color:var(--warn);margin-top:6px">Tài khoản lưu trên máy: <b>${esc(ac.email || '?')}</b> — nhưng phiên đăng nhập không còn hiệu lực. Chạy lại đăng nhập rồi bấm Kiểm tra kết nối.</div>`;
-  return `<div class="small" style="margin-top:6px">Tài khoản: <b>${esc(ac.email || '(không rõ email)')}</b>${ac.plan ? ` · ${esc(ac.plan)}` : ''}${ac.org && ac.org !== ac.email ? ` · ${esc(ac.org)}` : ''}</div>${ac.note ? `<div class="small" style="color:var(--warn)">${esc(ac.note)}</div>` : ''}`;
+  return `<div class="small" style="margin-top:6px">Tài khoản: <b>${esc(ac.email || '(không rõ email)')}</b>${ac.plan ? ` · ${esc(ac.plan)}` : ''}${ac.org && ac.org !== ac.email ? ` · ${esc(ac.org)}` : ''}${a.config?.profile ? ' · <span class="muted">hồ sơ riêng</span>' : ''}</div>${ac.note ? `<div class="small" style="color:var(--warn)">${esc(ac.note)}</div>` : ''}
+    ${ac.duplicate ? '<div class="small" style="color:var(--warn)">Trùng email với một AI khác cùng loại — hai AI này dùng chung hạn mức. Hãy đăng nhập lại bằng tài khoản khác.</div>' : ''}`;
+}
+// Nhiều tài khoản: nút thêm tài khoản (trên AI mặc định) và khung đăng nhập (trên tài khoản thêm).
+function accountTools(a) {
+  if (!a.multiAccount) return '';
+  if (!a.config?.profile) return `<button data-act="add-account" data-id="${a.id}" title="Thêm một tài khoản ${esc(a.name)} khác để chạy song song và dự phòng khi hết hạn mức">+ Thêm tài khoản</button>`;
+  const l = a.login || {};
+  if (l.status === 'running') return `<div class="card" style="margin-top:8px;padding:10px;width:100%"><b class="small">Đang chờ bạn đăng nhập…</b>
+    <ol class="small" style="margin:6px 0 6px 18px;padding:0"><li>Trình duyệt sẽ tự mở trang đăng nhập. Nếu nó tự vào <b>tài khoản cũ</b>: chép đường link dưới đây, mở <b>cửa sổ ẩn danh</b> (Ctrl+Shift+N) rồi dán vào.</li><li>Đăng nhập bằng <b>tài khoản khác</b> và bấm cho phép (Authorize/Continue).</li><li>Xong thì quay lại đây — Hub tự kiểm tra kết nối.</li></ol>
+    ${l.url ? `<div class="row" style="flex-wrap:nowrap"><input class="mono" readonly value="${esc(l.url)}" style="flex:1"><button data-act="copy-login" data-url="${esc(l.url)}">Chép link</button></div>` : '<div class="small muted">Đang lấy đường link…</div>'}
+    <div class="row" style="margin-top:6px;flex-wrap:nowrap"><input data-code="${a.id}" placeholder="Nếu trang web hiện mã, dán mã vào đây" style="flex:1"><button data-act="login-code" data-id="${a.id}">Gửi mã</button></div>
+    <div class="row" style="margin-top:6px"><button data-act="cancel-login" data-id="${a.id}">Hủy</button></div></div>`;
+  const msg = l.status === 'failed' ? '<span class="small" style="color:var(--warn)">Lần đăng nhập trước không thành công.</span>' : l.status === 'done' ? '<span class="small">Đã đăng nhập xong.</span>' : '';
+  return `<button data-act="login" data-id="${a.id}">${a.account?.loggedIn ? 'Đăng nhập lại' : 'Đăng nhập tài khoản này'}</button>${msg}`;
+}
+let loginPoll = null;
+function watchLogins() {
+  clearInterval(loginPoll);
+  loginPoll = setInterval(async () => {
+    if (!AGENTS.some((a) => a.login?.status === 'running')) { clearInterval(loginPoll); return; }
+    const list = await api('GET', '/api/agents').catch(() => null);
+    if (!list) return;
+    const changed = list.some((a) => (AGENTS.find((b) => b.id === a.id)?.login?.status !== a.login?.status) || (a.login?.url && !AGENTS.find((b) => b.id === a.id)?.login?.url));
+    if (changed && location.hash.startsWith('#/agents')) render();
+  }, 3000);
 }
 function viewAgents() {
+  if (AGENTS.some((a) => a.login?.status === 'running')) setTimeout(watchLogins, 0);
   const skills = Object.entries(META.skills);
   const color = (s) => `background:hsla(${Math.round((s / 100) * 130)},55%,48%,${0.12 + Math.abs(s - 50) / 130})`;
   return `<h1>Đội AI</h1><p class="sub">Hồ sơ năng lực theo từng mô hình/công cụ. Điểm khởi đầu trung tính (50) và chỉ thay đổi theo kết quả thực tế: nghiệm thu, kiểm thử, phản biện.</p>
@@ -501,7 +527,7 @@ function viewAgents() {
     <div class="row" style="margin-top:10px"><label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" style="width:auto" data-act="enable" data-id="${a.id}" ${a.enabled ? 'checked' : ''}> Tham gia</label>
       ${a.kind !== 'manual' ? `<button data-act="test" data-id="${a.id}">Kiểm tra kết nối</button>` : ''}<button data-act="model" data-id="${a.id}">Model</button>
       ${a.usable && a.kind !== 'api' ? `<a class="btn" href="#/chat/agent:${esc(a.id)}">Chat</a>` : ''}
-      ${a.cooldown_until > Date.now() ? `<button data-act="uncool" data-id="${a.id}">Bỏ tạm nghỉ</button>` : ''}</div></div>`; }).join('')}</div>
+      ${a.cooldown_until > Date.now() ? `<button data-act="uncool" data-id="${a.id}">Bỏ tạm nghỉ</button>` : ''}${accountTools(a)}</div></div>`; }).join('')}</div>
   <div class="card tablewrap" style="margin-top:14px"><h2>Điểm năng lực theo lĩnh vực</h2><p class="small muted">Bấm vào ô để chỉnh tay (được ghi nhật ký). Số nhỏ = số mẫu thực tế.</p>
     <table class="heat"><tr><th>Năng lực</th>${AGENTS.map((a) => `<th>${esc(a.name)}</th>`).join('')}</tr>
     ${skills.map(([k, label]) => `<tr><td>${esc(label)}</td>${AGENTS.map((a) => { const c = a.scores[k] || { score: 50, samples: 0 }; return `<td class="s" style="${color(c.score)}" data-act="score" data-id="${a.id}" data-skill="${k}">${Math.round(c.score)}<sub class="muted"> ${c.samples}</sub></td>`; }).join('')}</tr>`).join('')}</table></div>
@@ -684,6 +710,11 @@ function bindCommon() {
     if (a === 'handoff-withdraw') act(el, () => api('POST', `/api/handoffs/${id}/withdraw`, {}), 'Đã chuyển sang AI khác');
     if (a === 'handoff') act(el, () => api('POST', `/api/handoffs/${id}`, { response: $(`[data-resp="${id}"]`).value }), 'Đã gửi kết quả');
     if (a === 'test') { toast('Đang gửi một lời gọi thử thật tới AI…'); act(el, () => api('POST', `/api/agents/${id}/test`)); }
+    if (a === 'add-account') act(el, () => api('POST', `/api/agents/${id}/add-account`), 'Đã thêm chỗ cho tài khoản mới — bấm "Đăng nhập tài khoản này"');
+    if (a === 'login') act(el, async () => { await api('POST', `/api/agents/${id}/login`); setTimeout(watchLogins, 500); }, 'Đang mở trang đăng nhập…');
+    if (a === 'login-code') act(el, () => api('POST', `/api/agents/${id}/login/code`, { code: $(`[data-code="${id}"]`).value }), 'Đã gửi mã — chờ xác nhận…');
+    if (a === 'cancel-login') act(el, () => api('DELETE', `/api/agents/${id}/login`), 'Đã hủy đăng nhập');
+    if (a === 'copy-login') navigator.clipboard?.writeText(el.dataset.url).then(() => toast('Đã chép link — dán vào cửa sổ ẩn danh'), () => toast('Không chép được, hãy bôi đen và chép tay'));
     if (a === 'enable') act(null, () => api('PATCH', `/api/agents/${id}`, { enabled: el.checked }));
     if (a === 'uncool') act(el, () => api('PATCH', `/api/agents/${id}`, { clearCooldown: true }));
     if (a === 'model') { const ag = AGENTS.find((x) => x.id === id); const m = prompt('Tên model (để trống = mặc định của công cụ):', ag.model || ''); if (m !== null) act(null, () => api('PATCH', `/api/agents/${id}`, { model: m.trim() })); }

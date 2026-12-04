@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
-import { readSecrets, WORKSPACES_DIR, WORKTREES_DIR } from './config.js';
+import { readSecrets, DATA_DIR, WORKSPACES_DIR, WORKTREES_DIR } from './config.js';
 
 // Windows: tiến trình Hub có thể kế thừa PATH cũ (mở từ ứng dụng đã chạy trước khi cài Python/CLI).
 // Bổ sung các mục PATH hiện hành của User + Machine trong registry để CLI con thấy python, npm...
@@ -36,12 +36,68 @@ const IS_WIN = process.platform === 'win32';
 const q = (a) => (IS_WIN && /[\s"&|<>^()%!,]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
 
 // Ngăn CLI dùng API key (để không tự phát sinh chi phí API) — CLI chạy bằng tài khoản đăng nhập.
-function cliEnv() {
+function cliEnv(agent) {
   const env = { ...process.env };
-  for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY']) delete env[k];
+  for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']) delete env[k];
   delete env.FORCE_COLOR;
   env.NO_COLOR = '1';
+  const dir = profileDir(agent);
+  if (dir) { fs.mkdirSync(dir, { recursive: true }); env[PROFILE_ENV[agent.provider]] = dir; }
   return env;
+}
+
+// ---------- Nhiều tài khoản cho cùng một CLI ----------
+// AI có config.profile = true dùng thư mục cấu hình CLI riêng (data/profiles/<id>), nên đăng nhập tài khoản khác
+// mà không đụng tới tài khoản mặc định trong thư mục người dùng. Token nằm trong data/ (không commit).
+export const PROFILES_DIR = path.join(DATA_DIR, 'profiles');
+const PROFILE_ENV = { 'claude-cli': 'CLAUDE_CONFIG_DIR', 'codex-cli': 'CODEX_HOME' };
+export const supportsProfiles = (provider) => !!PROFILE_ENV[provider];
+export function profileDir(agent) {
+  if (!agent?.config?.profile || !PROFILE_ENV[agent.provider]) return null;
+  return path.join(PROFILES_DIR, String(agent.id).replace(/[^\w-]/g, ''));
+}
+
+// Đăng nhập cho một hồ sơ: chạy lệnh đăng nhập chính thức của CLI; CLI tự mở trình duyệt, Hub chỉ hiện đường link.
+const LOGIN_CMD = { 'claude-cli': ['claude', ['auth', 'login', '--claudeai']], 'codex-cli': ['codex', ['login']] };
+const LOGINS = new Map();
+export function loginStatus(agentId) { const l = LOGINS.get(agentId); return l ? { status: l.status, url: l.url, output: l.output.slice(-1500), startedAt: l.startedAt } : { status: 'idle' }; }
+export function startLogin(agent, onDone) {
+  const spec = LOGIN_CMD[agent.provider];
+  if (!spec) throw new Error('Loại AI này không hỗ trợ đăng nhập từ Hub');
+  const prev = LOGINS.get(agent.id);
+  if (prev?.status === 'running') return loginStatus(agent.id);
+  const l = { status: 'running', url: '', output: '', startedAt: Date.now(), child: null };
+  LOGINS.set(agent.id, l);
+  const child = spawn([spec[0], ...spec[1]].join(' '), [], { env: cliEnv(agent), shell: true, windowsHide: true, cwd: os.homedir() });
+  l.child = child;
+  const onData = (d) => {
+    l.output += d.toString('utf8');
+    const m = /https:\/\/[^\s"'<>]+/.exec(l.output.replace(/\x1b\[[0-9;]*m/g, ''));
+    if (m && !l.url) l.url = m[0];
+  };
+  child.stdout.on('data', onData); child.stderr.on('data', onData);
+  const timer = setTimeout(() => { if (l.status === 'running') { l.status = 'failed'; l.output += '\n[Hết 10 phút chờ đăng nhập]'; spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }); } }, 10 * 60000);
+  child.on('close', (code) => {
+    clearTimeout(timer);
+    if (l.status === 'running') l.status = code === 0 ? 'done' : 'failed';
+    Promise.resolve().then(() => onDone?.(l.status)).catch(() => {});
+  });
+  child.stdin.on('error', () => {});
+  return loginStatus(agent.id);
+}
+// Một số luồng đăng nhập hiện mã trên trang web và yêu cầu dán vào CLI.
+export function sendLoginCode(agentId, code) {
+  const l = LOGINS.get(agentId);
+  if (l?.status !== 'running' || !l.child) throw new Error('Không có phiên đăng nhập đang chờ');
+  const c = String(code || '').trim();
+  if (!c || c.length > 2000 || /[\r\n]/.test(c)) throw new Error('Mã không hợp lệ');
+  l.child.stdin.write(`${c}\n`);
+  return loginStatus(agentId);
+}
+export function cancelLogin(agentId) {
+  const l = LOGINS.get(agentId);
+  if (l?.status === 'running' && l.child) { l.status = 'cancelled'; spawn('taskkill', ['/pid', String(l.child.pid), '/T', '/F'], { windowsHide: true }); }
+  return loginStatus(agentId);
 }
 
 // Gemini CLI tự hạ quyền về "default" (không sửa tệp) trong thư mục chưa được tin cậy.
@@ -105,16 +161,19 @@ async function detectCli(cmd) {
 
 // ---------- Tài khoản đang đăng nhập của từng CLI ----------
 // Chỉ đọc thông tin nhận dạng (email, gói) từ tệp cấu hình của chính CLI; KHÔNG BAO GIỜ đọc ra/gửi đi token.
-const readJson = (...p) => { try { return JSON.parse(fs.readFileSync(path.join(os.homedir(), ...p), 'utf8')); } catch { return null; } };
+const readJsonAt = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+const readJson = (...p) => readJsonAt(path.join(os.homedir(), ...p));
 const ACCOUNTS = {
-  claude() {
-    const a = readJson('.claude.json')?.oauthAccount;
-    if (!a?.emailAddress) return { loggedIn: false, note: 'Chưa thấy tài khoản Claude đăng nhập (chạy "claude.cmd" rồi gõ /login)' };
+  claude(agent) {
+    const dir = profileDir(agent);
+    const a = (dir ? readJsonAt(path.join(dir, '.claude.json')) : readJson('.claude.json'))?.oauthAccount;
+    if (!a?.emailAddress) return { loggedIn: false, profile: !!dir, note: dir ? 'Hồ sơ riêng chưa đăng nhập — bấm "Đăng nhập tài khoản này"' : 'Chưa thấy tài khoản Claude đăng nhập (chạy "claude.cmd" rồi gõ /login)' };
     return { loggedIn: true, email: a.emailAddress, name: a.displayName || a.fullName || '', plan: [a.organizationType, a.seatTier, a.billingType].filter(Boolean).join(' · '), org: a.organizationName || '' };
   },
-  codex() {
-    const j = readJson('.codex', 'auth.json');
-    if (!j) return { loggedIn: false, note: 'Chưa đăng nhập ChatGPT (chạy "codex.cmd login")' };
+  codex(agent) {
+    const dir = profileDir(agent);
+    const j = dir ? readJsonAt(path.join(dir, 'auth.json')) : readJson('.codex', 'auth.json');
+    if (!j) return { loggedIn: false, profile: !!dir, note: dir ? 'Hồ sơ riêng chưa đăng nhập — bấm "Đăng nhập tài khoản này"' : 'Chưa đăng nhập ChatGPT (chạy "codex.cmd login")' };
     if (j.OPENAI_API_KEY && !j.tokens) return { loggedIn: true, apiKey: true, note: 'Codex đang dùng API key (có tính phí) — nên đăng nhập bằng tài khoản ChatGPT' };
     let c = {};
     try { c = JSON.parse(Buffer.from(j.tokens.id_token.split('.')[1], 'base64url').toString('utf8')); } catch {}
@@ -144,7 +203,7 @@ const claudeCli = {
     if (mode === 'write') args.push('--permission-mode', 'acceptEdits', '--allowedTools', ['Read', 'Glob', 'Grep', 'Edit', 'Write', ...CLAUDE_TEST_CMDS].join(','));
     else args.push('--permission-mode', 'dontAsk', '--allowedTools', 'Read,Glob,Grep');
     if (agent.model) args.push('--model', agent.model);
-    const res = await spawnCapture('claude', args, { cwd, stdin: prompt, timeoutMs, env: cliEnv() });
+    const res = await spawnCapture('claude', args, { cwd, stdin: prompt, timeoutMs, env: cliEnv(agent) });
     let parsed = null;
     try { parsed = JSON.parse(res.stdout.trim().split('\n').filter(Boolean).pop()); } catch {}
     if (!parsed) return failure(res, 'Claude CLI');
@@ -171,7 +230,7 @@ const codexCli = {
     const args = ['exec', '--skip-git-repo-check', '--color', 'never', '-s', mode === 'write' ? 'workspace-write' : 'read-only', '-o', out];
     if (agent.model) args.push('-m', agent.model);
     args.push('-');
-    const res = await spawnCapture('codex', args, { cwd, stdin: prompt, timeoutMs, env: cliEnv() });
+    const res = await spawnCapture('codex', args, { cwd, stdin: prompt, timeoutMs, env: cliEnv(agent) });
     let text = '';
     try { text = fs.readFileSync(out, 'utf8'); fs.unlinkSync(out); } catch {}
     if (res.code !== 0 || !text.trim()) return failure(res, 'Codex CLI');

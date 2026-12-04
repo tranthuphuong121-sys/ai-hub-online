@@ -69,6 +69,8 @@ export function isUsable(a) {
   if (!a || !a.enabled) return false;
   if (a.cooldown_until && a.cooldown_until > now()) return false;
   if (a.kind === 'manual') return true;
+  // Tài khoản thêm (hồ sơ đăng nhập riêng) chỉ được giao việc sau khi kiểm tra kết nối thật thành công.
+  if (a.config?.profile) return a.status === 'connected';
   return ['connected', 'installed'].includes(a.status);
 }
 
