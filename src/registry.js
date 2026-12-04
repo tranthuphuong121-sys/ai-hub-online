@@ -45,7 +45,9 @@ export async function detectAgent(id) {
   const r = await PROVIDERS[a.provider].detect(a);
   // Không ghi đè kết quả kiểm tra thật ("connected"/"error") bằng kết quả phát hiện cài đặt ("installed").
   // Sau khi đăng nhập, người dùng bấm "Kiểm tra kết nối" để xác minh lại.
-  if (!(['connected', 'error'].includes(a.status) && r.status === 'installed')) update('agents', id, { status: r.status, status_reason: r.reason });
+  // Ngoại lệ: lỗi cũ do "không tìm thấy lệnh" thì nay đã tìm thấy → cập nhật lại.
+  const staleNotFound = a.status === 'error' && /not recognized|not found|ENOENT|Chưa cài/i.test(a.status_reason || '');
+  if (staleNotFound || !(['connected', 'error'].includes(a.status) && r.status === 'installed')) update('agents', id, { status: r.status, status_reason: r.reason });
   emit('agents');
   return getAgent(id);
 }
