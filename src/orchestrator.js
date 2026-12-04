@@ -117,6 +117,24 @@ async function manualHandoff(project, task, agent, role, prompt, cwd) {
   if (task) setTask(task.id, { status: role === 'review' ? 'reviewing' : 'running' });
   return response;
 }
+// Rút phiếu bàn giao: nhiệm vụ quay lại vòng chọn AI và được giao cho AI khác (không tính là lỗi của AI bán tự động).
+export function withdrawHandoff(id, reason = 'Người dùng chuyển phiếu sang AI khác') {
+  const h = get('SELECT * FROM handoffs WHERE id = ?', id);
+  if (!h || h.status !== 'pending') throw new Error('Phiếu bàn giao không tồn tại hoặc đã xử lý');
+  update('handoffs', id, { status: 'cancelled', response: reason, resolved_at: now() });
+  if (h.task_id) {
+    const t = loadTask(h.task_id);
+    if (t && t.executor_id === h.agent_id && t.pinned_executor) setTask(h.task_id, { pinned_executor: 0 });
+    if (t && t.reviewer_id === h.agent_id && t.pinned_reviewer) setTask(h.task_id, { pinned_reviewer: 0 });
+  }
+  audit(h.project_id, h.task_id, 'user', 'handoff.withdraw', { id, agent: h.agent_id });
+  emit('handoff', { projectId: h.project_id });
+  const w = waiters.get(`handoff:${id}`);
+  if (w) { waiters.delete(`handoff:${id}`); w.resolve({ withdrawn: true, reason: `${name(h.agent_id)}: ${reason}` }); }
+  else if (h.task_id) { const t = loadTask(h.task_id); if (t && t.status === 'waiting_manual') setTask(h.task_id, { status: 'queued', executor_id: null, note: reason }); }
+  tick();
+  return get('SELECT * FROM handoffs WHERE id = ?', id);
+}
 export function resolveHandoff(id, responseText) {
   const h = get('SELECT * FROM handoffs WHERE id = ?', id);
   if (!h || h.status !== 'pending') throw new Error('Phiếu bàn giao không tồn tại hoặc đã xử lý');
@@ -160,6 +178,7 @@ async function invoke({ project, task, agent, role, prompt, mode, cwd }) {
   }
   if (agent.kind === 'manual') {
     const text = await manualHandoff(project, task, agent, role, prompt, cwd);
+    if (text && typeof text === 'object' && text.withdrawn) return { ok: false, error: text.reason, errorKind: 'withdrawn' };
     run('INSERT INTO runs (project_id, task_id, agent_id, role, ok, cost_usd, duration_ms, started_at, ended_at) VALUES (?,?,?,?,1,0,0,?,?)', project.id, task?.id ?? null, agent.id, role, now(), now());
     return { ok: true, text };
   }

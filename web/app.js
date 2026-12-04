@@ -432,7 +432,7 @@ function handoffItem(h) {
   ${h.project_title ? `<div class="small muted">Dự án: <a href="#/project/${h.project_id}">${esc(h.project_title)}</a></div>` : ''}
   <ol class="small"><li>Mở thư mục làm việc trong ${esc(agentName(h.agent_id))}: <span class="mono">${esc(h.workdir)}</span></li><li>Sao chép yêu cầu bên dưới và giao cho AI đó; để AI sửa tệp trực tiếp trong thư mục trên.</li><li>Dán câu trả lời cuối (gồm khối JSON báo cáo nếu có) vào ô kết quả rồi gửi.</li></ol>
   <pre id="hp${h.id}">${esc(h.prompt)}</pre><div class="row" style="margin:6px 0"><button data-act="copy" data-id="${h.id}">Sao chép yêu cầu</button></div>
-  <label>Kết quả từ AI</label><textarea data-resp="${h.id}"></textarea><div class="row" style="margin-top:8px"><button class="primary" data-act="handoff" data-id="${h.id}">Gửi kết quả</button></div></div>`;
+  <label>Kết quả từ AI</label><textarea data-resp="${h.id}"></textarea><div class="row" style="margin-top:8px"><button class="primary" data-act="handoff" data-id="${h.id}">Gửi kết quả</button><button data-act="handoff-withdraw" data-id="${h.id}" title="Rút phiếu; hệ thống tự giao cho AI đang kết nối (Claude/ChatGPT…)">Giao cho AI khác</button></div></div>`;
 }
 const viewInbox = ({ ap, ho }) => `<h1>Phê duyệt & bàn giao</h1><p class="sub">Mốc quan trọng, hành động rủi ro, gửi ra ngoài (email/Zalo) và việc của AI bán tự động. Không có gì được tự động duyệt thay bạn.</p>
   ${ap.map(approvalItem).join('')}${ho.map(handoffItem).join('')}${ap.length + ho.length ? '' : '<div class="card empty">Không có việc nào chờ bạn.</div>'}`;
@@ -681,6 +681,7 @@ function bindCommon() {
     if (a === 'canceltask') { if (!confirm('Hủy nhiệm vụ này?')) return; act(el, () => api('POST', `/api/tasks/${id}/cancel`).then(() => el.closest('dialog').close())); }
     if (a === 'approve' || a === 'reject') act(el, () => api('POST', `/api/approvals/${id}`, { decision: a, note: $(`[data-note="${id}"]`)?.value || '' }), a === 'approve' ? 'Đã phê duyệt' : 'Đã từ chối');
     if (a === 'copy') { await navigator.clipboard.writeText($(`#hp${id}`).textContent); toast('Đã sao chép'); }
+    if (a === 'handoff-withdraw') act(el, () => api('POST', `/api/handoffs/${id}/withdraw`, {}), 'Đã chuyển sang AI khác');
     if (a === 'handoff') act(el, () => api('POST', `/api/handoffs/${id}`, { response: $(`[data-resp="${id}"]`).value }), 'Đã gửi kết quả');
     if (a === 'test') { toast('Đang gửi một lời gọi thử thật tới AI…'); act(el, () => api('POST', `/api/agents/${id}/test`)); }
     if (a === 'enable') act(null, () => api('PATCH', `/api/agents/${id}`, { enabled: el.checked }));

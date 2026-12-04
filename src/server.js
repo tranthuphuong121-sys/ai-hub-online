@@ -113,6 +113,7 @@ const routes = [
   ['GET', /^\/api\/approvals$/, () => all("SELECT a.*, p.title project_title FROM approvals a LEFT JOIN projects p ON p.id = a.project_id WHERE a.status = 'pending' ORDER BY a.id DESC")],
   ['POST', /^\/api\/approvals\/(\d+)$/, (req, m, body) => O.decideApproval(Number(m[1]), body.decision, body.note)],
   ['GET', /^\/api\/handoffs$/, () => all("SELECT h.*, p.title project_title FROM handoffs h LEFT JOIN projects p ON p.id = h.project_id WHERE h.status = 'pending' ORDER BY h.id DESC")],
+  ['POST', /^\/api\/handoffs\/(\d+)\/withdraw$/, (req, m, body) => O.withdrawHandoff(Number(m[1]), body.reason || undefined)],
   ['POST', /^\/api\/handoffs\/(\d+)$/, (req, m, body) => { if (!body.response?.trim()) throw new Error('Cần dán kết quả'); O.resolveHandoff(Number(m[1]), body.response); return { ok: true }; }],
   ['GET', /^\/api\/audit$/, (req, m, body, url) => {
     const p = url.searchParams.get('project');
