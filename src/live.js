@@ -23,3 +23,5 @@ export function current(agentId) {
   const list = LIVE.get(agentId);
   return list?.length ? list[list.length - 1] : null;
 }
+// Toàn bộ lượt gọi đang chạy (để menu biết mục nào đang có việc thật).
+export const entries = () => [...LIVE.entries()].flatMap(([agentId, list]) => list.map((x) => ({ agentId, ...x })));

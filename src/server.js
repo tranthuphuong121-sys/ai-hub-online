@@ -19,6 +19,7 @@ import * as INT from './integrations.js';
 import * as ZP from './zalo-personal.js';
 import * as SK from './skills.js';
 import * as DEBATE from './debate.js';
+import * as LIVE from './live.js';
 
 const TOKEN = accessToken();
 const WEB = path.join(ROOT, 'web');
@@ -178,6 +179,7 @@ const routes = [
   ['GET', /^\/api\/tasks$/, () => all(`SELECT t.id FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.status != 'cancelled' ORDER BY t.created_at`)
     .map((r) => { const t = O.loadTask(r.id); t.project_title = get('SELECT title FROM projects WHERE id = ?', t.project_id).title; return t; })],
   ['GET', /^\/api\/office$/, () => officeSnapshot()],
+  ['GET', /^\/api\/activity$/, () => activity()],
   ['GET', /^\/api\/chat$/, () => CHAT.channels()],
   ['POST', /^\/api\/chat\/([\w:-]+)\/(\d+)\/work-order$/, (req, m, body) => {
     if (body.workspaceId || body.file) CW.localOnly(req);
@@ -340,6 +342,27 @@ const server = http.createServer(async (req, res) => {
     send(res, 400, { error: e.message });
   }
 });
+
+// Mục nào trên menu đang có việc THẬT (lượt gọi AI đang chạy, dự án đang chạy, việc chờ duyệt) → menu sáng mục đó.
+export function activity() {
+  const live = LIVE.entries();
+  const agents = (pred) => new Set(live.filter(pred).map((x) => x.agentId)).size;
+  const chatting = agents((x) => /^(general|agent:|thread:)/.test(x.channel || ''));
+  const council = agents((x) => x.channel === 'council') || (DEBATE.active() ? 1 : 0);
+  const projects = get("SELECT COUNT(*) AS n FROM projects WHERE status IN ('running','planning','final_review')").n;
+  const projectWork = agents((x) => !!x.projectId);
+  const pending = get("SELECT COUNT(*) AS n FROM approvals WHERE status = 'pending'").n + get("SELECT COUNT(*) AS n FROM handoffs WHERE status = 'pending'").n;
+  const working = new Set(live.map((x) => x.agentId)).size;
+  return {
+    office: working ? `${working} AI đang làm việc` : '',
+    agents: working ? `${working} AI đang làm việc` : '',
+    chat: chatting ? `${chatting} AI đang trả lời Chat` : '',
+    council: council ? 'Đang họp hội đồng' : '',
+    projects: projects ? `${projects} dự án đang chạy${projectWork ? ` · ${projectWork} AI đang làm` : ''}` : '',
+    kanban: projectWork ? `${projectWork} AI đang làm nhiệm vụ` : '',
+    inbox: pending ? `${pending} việc chờ bạn duyệt` : '',
+  };
+}
 
 R.seedAgents();
 O.recover();

@@ -328,3 +328,12 @@ dialog::backdrop { background: rgba(50, 35, 20, .45); }
 .speak-btn { margin-top: 6px; }
 #mic-btn[aria-pressed="true"] { border-color: var(--bad, #c44); color: var(--bad, #c44); }
 @media (max-width: 760px) { #voice-bar { bottom: 70px; flex-wrap: wrap; } }
+
+/* Menu trái: mục đang có việc thật thì sáng */
+#nav a.act { position: relative; box-shadow: inset 3px 0 0 #ffcf4d; }
+#nav a.act:not(.on) { background: rgba(255, 207, 77, .16); }
+#nav a.act::after { content: ""; position: absolute; right: 12px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%;
+  background: #ffcf4d; box-shadow: 0 0 0 3px rgba(255, 207, 77, .28), 0 0 10px #ffcf4d; }
+#nav a.act.on { box-shadow: inset 3px 0 0 #ffcf4d; }
+#nav a.act #badge { margin-right: 14px; }
+@media (max-width: 900px) { #nav a.act::after { top: 4px; right: 4px; margin-top: 0; width: 7px; height: 7px; } #nav a.act #badge { margin-right: 0; } }

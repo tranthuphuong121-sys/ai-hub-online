@@ -116,11 +116,13 @@ function connectEvents() {
   es.onopen = () => {
     const l = $('#live');
     if (l) { l.classList.add('on'); l.textContent = 'Đang kết nối thời gian thực'; }
+    refreshActivity();
     if (pageDisconnected) render();
   };
   es.onerror = () => { const l = $('#live'); if (l) { l.classList.remove('on'); l.textContent = 'Mất kết nối — đang thử lại'; } };
   es.onmessage = (m) => {
     let ev = {}; try { ev = JSON.parse(m.data); } catch {}
+    if (ev.type !== 'audit') scheduleActivity();
     const v = VIEWS[route[0]];
     if (v?.live) { clearTimeout(liveTimer); liveTimer = setTimeout(() => v.live(ev), 350); refreshBadge(); return; }
     if (ev.type === 'audit') return;
@@ -129,6 +131,23 @@ function connectEvents() {
   };
 }
 const isTyping = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+
+// Menu trái: mục nào đang có việc THẬT (AI đang chạy, dự án đang chạy, việc chờ duyệt) thì sáng lên.
+let activityTimer = null;
+async function refreshActivity() {
+  if (!TOKEN || $('#nav')?.hidden) return;
+  const act = await api('GET', '/api/activity').catch(() => null);
+  if (!act) return;
+  let extra = false;
+  document.querySelectorAll('#nav a[data-nav]').forEach((a) => {
+    const t = act[a.dataset.nav] || '';
+    a.classList.toggle('act', !!t);
+    a.title = t;
+    if (t && a.closest('.extras')) extra = true;
+  });
+  $('#nav [data-more]')?.classList.toggle('act', extra);
+}
+function scheduleActivity() { clearTimeout(activityTimer); activityTimer = setTimeout(refreshActivity, 500); }
 
 async function refreshBadge() {
   try {

@@ -428,7 +428,7 @@ window.Office = (() => {
           ${isoBlock(at, 0, 0, tile, tile, 0, 0, [color], 'iso-room-hit')}
           ${isoBlock(at, 0, 0, tile, 6, 0, 24, ['#fff7e6', '#f1e9d7', '#c7beaf'])}
           ${isoBlock(at, 0, 6, 6, tile - 6, 0, 24, ['#fff7e6', '#f1e9d7', '#c7beaf'])}
-          ${isWorking ? `<g class="iso-light" pointer-events="none">${isoBlock(at, 6, 6, tile - 6, tile - 6, 0, 0, ['rgba(255,222,110,.58)'])}</g>` : ''}
+          ${team.length ? `<g class="iso-light" pointer-events="none">${isoBlock(at, 6, 6, tile - 6, tile - 6, 0, 0, ['rgba(255,222,110,.58)'])}</g>` : ''}
           ${isoFurniture(at, room, isWorking)}
         </g>
         ${team.slice(0, 6).map((a, j) => {
@@ -550,7 +550,7 @@ window.Office = (() => {
         <g class="iso-target" tabindex="0" role="button" data-map-room="${room}" aria-label="${esc(ROOM_LABEL[room])}">
           <rect class="iso-room-hit" width="${RW}" height="${RH_A}" rx="10" fill="${wallMap[room]}" stroke="${hasWork ? '#ffcf4d' : '#4a4568'}" stroke-width="${hasWork ? 3.2 : 1.6}"/>
           <path d="M1 142 H${RW - 1} v48 q0 9 -9 9 H10 q-9 0 -9 -9 Z" fill="url(#anime-floor)"/>
-          ${hasWork ? `<g class="anime-light" pointer-events="none"><rect width="${RW}" height="${RH_A}" rx="10" fill="#ffe7a0" opacity=".24"/><path d="M${RW / 2 - 12} 14 L${RW / 2 - 70} ${RH_A - 4} H${RW / 2 + 70} L${RW / 2 + 12} 14 Z" fill="#fff3b0" opacity=".22"/><path d="M${RW / 2 - 12} 14 Q${RW / 2} 4 ${RW / 2 + 12} 14 Z" fill="#ffd25e" stroke="#4a4568" stroke-width="1"/></g>` : ''}
+          ${team.length ? `<g class="anime-light" pointer-events="none"><rect width="${RW}" height="${RH_A}" rx="10" fill="#ffe7a0" opacity=".24"/><path d="M${RW / 2 - 12} 14 L${RW / 2 - 70} ${RH_A - 4} H${RW / 2 + 70} L${RW / 2 + 12} 14 Z" fill="#fff3b0" opacity=".22"/><path d="M${RW / 2 - 12} 14 Q${RW / 2} 4 ${RW / 2 + 12} 14 Z" fill="#ffd25e" stroke="#4a4568" stroke-width="1"/></g>` : ''}
           <svg x="108" y="34" width="136" height="72" viewBox="0 0 240 120" overflow="hidden">
             <rect width="240" height="120" fill="url(#anime-window)"/>
             <circle class="sun" cx="195" cy="30" r="14" fill="#ffe082"/>
@@ -652,10 +652,11 @@ window.Office = (() => {
       place(c);
     }
     for (const [id, c] of chars) if (!present.find((a) => a.id === id)) { c.el.remove(); chars.delete(id); }
-    // Phòng có AI đang làm việc THẬT thì bật đèn trần, các phòng khác dịu đi.
+    // Phòng có người thì bật đèn trần (kể cả phòng nghỉ); phòng có AI đang làm việc THẬT thêm viền vàng. Phòng trống dịu đi.
+    const occupied = new Set(present.map((a) => a.room));
     const busy = new Set(present.filter((a) => a.state === 'working').map((a) => a.room));
-    svg.querySelectorAll('.room[data-room]').forEach((g) => g.classList.toggle('lit', busy.has(g.dataset.room)));
-    svg.classList.toggle('has-lit', busy.size > 0);
+    svg.querySelectorAll('.room[data-room]').forEach((g) => { g.classList.toggle('lit', occupied.has(g.dataset.room)); g.classList.toggle('busy', busy.has(g.dataset.room)); });
+    svg.classList.toggle('has-lit', occupied.size > 0);
     // Đèn bàn: bật khi người ngồi ở ghế đó đang làm việc thật.
     svg.querySelectorAll('.lamp').forEach((l) => l.classList.remove('on'));
     for (const a of present) {
@@ -771,7 +772,7 @@ window.Office = (() => {
   .officesvg .room .roomlight,.officesvg .room .roomdim{opacity:0;transition:opacity .6s}
   .officesvg .room.lit .roomlight{opacity:1}
   .officesvg .room .roomframe{stroke:#ffcf4d;stroke-width:4;opacity:0;transition:opacity .6s}
-  .officesvg .room.lit .roomframe{opacity:.95}
+  .officesvg .room.busy .roomframe{opacity:.95}
   .officesvg .room.lit .ceil-shade{fill:#ffd25e}.officesvg .room.lit .ceil-bulb{fill:#fff6c8}
   .officesvg.has-lit .room:not(.lit) .roomdim{opacity:.12}
   .officesvg.t-evening .room:not(.lit) .roomdim{opacity:.22}.officesvg.t-night .room:not(.lit) .roomdim{opacity:.34}
