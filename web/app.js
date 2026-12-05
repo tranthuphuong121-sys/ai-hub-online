@@ -1117,115 +1117,172 @@ function connectorsAfter() {
 }
 
 // =====================================================================================
-// AI HUB STORE — Tự up, quản lý và bật/tắt Skill cho đội AI
+// AI HUB STORE — Kho gợi ý, cài từ .zip/.md/GitHub, tự tạo và bật/tắt Skill cho đội AI
 // =====================================================================================
-let STORE_SKILLS = [];
+let STORE = { installed: [], catalog: [], tab: 'all', cat: 'Tất cả', q: '' };
 async function viewStore() {
-  STORE_SKILLS = await api('GET', '/api/skills');
-  const activeCount = STORE_SKILLS.filter((s) => s.enabled).length;
-  return `<h1>AI Hub Store</h1><p class="sub">Kho kỹ năng (Skill) cho đội AI — tự tải lên tệp <span class="mono">SKILL.md</span>, cài từ link GitHub, hoặc tạo trực tiếp. Skill đang bật sẽ tự động nạp vào Chat khi khớp từ khóa kích hoạt.</p>
-  <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">
-    <div class="card leafy"><h2>Tải Skill lên nhanh</h2>
-      <p class="small muted">Chọn tệp <span class="mono">.md</span> / <span class="mono">SKILL.md</span> từ máy tính (hỗ trợ chuẩn YAML frontmatter của Claude / Codex / Antigravity).</p>
-      <div class="row"><input type="file" id="sk-file" accept=".md,.txt" style="flex:1"><button type="button" class="primary" id="sk-upload">Tải lên</button></div>
-      <h3 style="margin-top:14px">Hoặc cài từ link GitHub / HTTPS</h3>
-      <form id="sk-url-form" class="row" style="flex-wrap:nowrap"><input name="url" type="url" required placeholder="https://github.com/.../SKILL.md"><button class="primary">Cài từ link</button></form>
+  const data = await api('GET', '/api/skills/store');
+  STORE.installed = data.installed || [];
+  STORE.catalog = data.catalog || [];
+  const installedSlugs = new Set(STORE.installed.map((s) => s.slug));
+  const combined = [
+    ...STORE.installed.map((s) => ({ ...s, installed: true })),
+    ...STORE.catalog.filter((c) => !installedSlugs.has(c.slug)).map((c) => ({ ...c, installed: false })),
+  ];
+  const cats = ['Tất cả', ...new Set(combined.map((x) => x.category || 'Chung'))];
+  return `<h1>AI Hub Store</h1><p class="sub">Trợ lý kỹ năng làm sẵn & tự tải lên (<span class="mono">.zip</span>, <span class="mono">SKILL.md</span>, link GitHub). Skill đang bật sẽ tự động nạp vào Chat khi khớp từ khóa.</p>
+  <div class="row spread" style="margin-bottom:12px">
+    <div class="tabs" style="margin:0">
+      <a href="#" data-st-tab="all" class="${STORE.tab === 'all' ? 'on' : ''}">Tất cả <span class="pill">${combined.length}</span></a>
+      <a href="#" data-st-tab="installed" class="${STORE.tab === 'installed' ? 'on' : ''}">Đã cài <span class="pill ok">${STORE.installed.length}</span></a>
+      <a href="#" data-st-tab="catalog" class="${STORE.tab === 'catalog' ? 'on' : ''}">Kho gợi ý <span class="pill acc">${STORE.catalog.length}</span></a>
+      <a href="#" data-st-tab="create" class="${STORE.tab === 'create' ? 'on' : ''}">Tự tạo / Cài từ link</a>
     </div>
-    <div class="card leafy"><h2>Tạo hoặc sửa Skill</h2>
-      <form id="sk-form">
-        <input type="hidden" name="slug">
-        <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-          <div><label>Tên Skill</label><input name="name" required placeholder="vd: Báo cáo công nợ"></div>
-          <div><label>Danh mục</label><input name="category" placeholder="Kế toán, Văn phòng, Lập trình…"></div>
-        </div>
-        <label>Từ khóa kích hoạt (cách nhau bằng dấu phẩy)</label>
-        <input name="triggers" placeholder="vd: công nợ, chuyển tiền, đối chiếu">
-        <label>Mô tả ngắn</label>
-        <input name="description" placeholder="Khi nào AI nên dùng kỹ năng này">
-        <label>Nội dung hướng dẫn (Markdown)</label>
-        <textarea name="body" required placeholder="Các bước và quy chuẩn AI cần làm theo…"></textarea>
-        <div class="row" style="margin-top:10px"><button class="primary">Lưu Skill</button><button type="button" id="sk-reset">Tạo mới</button></div>
-      </form>
+    <div class="row">
+      <button type="button" id="sk-refresh">Làm mới</button>
+      <button type="button" class="primary" id="sk-pick-file">Cài từ tệp .zip / .md</button>
+      <input type="file" id="sk-file" accept=".zip,.md,.txt" hidden>
     </div>
   </div>
-  <div class="card" style="margin-top:16px"><div class="row spread"><h2 style="margin:0">Kho Skill đã cài (${activeCount}/${STORE_SKILLS.length} đang bật)</h2>
-    <input id="sk-search" type="search" placeholder="Tìm tên, danh mục, từ khóa…" style="width:240px"></div>
-    <div id="sk-list" class="grid" style="margin-top:12px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr))">${renderSkillCards(STORE_SKILLS)}</div>
+  <div id="sk-create-wrap" ${STORE.tab === 'create' ? '' : 'hidden'}>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr));margin-bottom:16px">
+      <div class="card leafy"><h2>Cài từ link GitHub / HTTPS</h2>
+        <p class="small muted">Dán đường dẫn tệp <span class="mono">SKILL.md</span> bất kỳ trên GitHub hoặc HTTPS để cài ngay 1 chạm.</p>
+        <form id="sk-url-form" class="row" style="flex-wrap:nowrap"><input name="url" type="url" required placeholder="https://github.com/.../SKILL.md"><button class="primary">Cài từ link</button></form>
+      </div>
+      <div class="card leafy"><h2>Tạo hoặc sửa Skill</h2>
+        <form id="sk-form">
+          <input type="hidden" name="slug">
+          <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+            <div><label>Tên Skill</label><input name="name" required placeholder="vd: Báo cáo công nợ"></div>
+            <div><label>Danh mục</label><input name="category" placeholder="Kế toán, Văn phòng, Lập trình…"></div>
+          </div>
+          <label>Từ khóa kích hoạt (cách nhau bằng dấu phẩy)</label>
+          <input name="triggers" placeholder="vd: công nợ, chuyển tiền, đối chiếu">
+          <label>Mô tả ngắn</label>
+          <input name="description" placeholder="Khi nào AI nên dùng kỹ năng này">
+          <label>Nội dung hướng dẫn (Markdown)</label>
+          <textarea name="body" required placeholder="Các bước và quy chuẩn AI cần làm theo…"></textarea>
+          <div class="row" style="margin-top:10px"><button class="primary">Lưu Skill</button><button type="button" id="sk-reset">Làm trống</button></div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div id="sk-browse-wrap" ${STORE.tab === 'create' ? 'hidden' : ''}>
+    <div class="row spread" style="margin-bottom:10px">
+      <input id="sk-search" type="search" value="${esc(STORE.q)}" placeholder="Tìm trong AI Hub Store…" style="max-width:340px">
+      <div class="row">${cats.map((c) => `<button type="button" class="${STORE.cat === c ? 'primary' : ''}" data-st-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+    </div>
+    <div id="sk-list" class="grid" style="grid-template-columns:repeat(auto-fill,minmax(310px,1fr))">${renderStoreCards()}</div>
   </div>`;
 }
-function renderSkillCards(list) {
-  if (!list.length) return '<div class="empty">Chưa có Skill nào. Hãy tải tệp SKILL.md lên hoặc tạo mới ở trên.</div>';
-  return list.map((s) => `<div class="card" style="margin:0;padding:12px 14px">
-    <div class="row spread"><b>${esc(s.name)}</b><span class="pill ${s.enabled ? 'ok' : ''}">${esc(s.category || 'Chung')}</span></div>
-    ${s.description ? `<p class="small muted" style="margin:4px 0 6px">${esc(s.description)}</p>` : ''}
-    ${s.triggers?.length ? `<div class="small" style="margin-bottom:6px">${s.triggers.map((t) => `<span class="pill info" style="margin:0 4px 4px 0">${esc(t)}</span>`).join('')}</div>` : ''}
-    <details><summary class="small muted">Xem hướng dẫn (<span class="mono">skills/${esc(s.slug)}/SKILL.md</span>)</summary><pre>${esc(s.body)}</pre></details>
-    <div class="row spread" style="margin-top:10px">
-      <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" style="width:auto" data-sk-toggle="${esc(s.slug)}" ${s.enabled ? 'checked' : ''}> Bật</label>
-      <div class="row"><button type="button" data-sk-edit="${esc(s.slug)}">Sửa</button><button type="button" data-sk-dl="${esc(s.slug)}">Tải .md</button><button type="button" class="danger" data-sk-del="${esc(s.slug)}">Xóa</button></div>
-    </div>
-  </div>`).join('');
+function renderStoreCards() {
+  const installedSlugs = new Set(STORE.installed.map((s) => s.slug));
+  let items = STORE.tab === 'installed'
+    ? STORE.installed.map((s) => ({ ...s, installed: true }))
+    : STORE.tab === 'catalog'
+      ? STORE.catalog.map((c) => ({ ...c, installed: installedSlugs.has(c.slug), enabled: STORE.installed.find((x) => x.slug === c.slug)?.enabled ?? false }))
+      : [...STORE.installed.map((s) => ({ ...s, installed: true })), ...STORE.catalog.filter((c) => !installedSlugs.has(c.slug)).map((c) => ({ ...c, installed: false }))];
+  if (STORE.cat && STORE.cat !== 'Tất cả') items = items.filter((s) => (s.category || 'Chung') === STORE.cat);
+  const q = STORE.q.trim().toLowerCase();
+  if (q) items = items.filter((s) => `${s.name} ${s.category} ${s.description} ${s.repo || ''} ${(Array.isArray(s.triggers) ? s.triggers.join(' ') : s.triggers || '')}`.toLowerCase().includes(q));
+  if (!items.length) return '<div class="card empty" style="grid-column:1/-1">Không có Skill nào khớp bộ lọc.</div>';
+  return items.map((s) => {
+    const trigs = Array.isArray(s.triggers) ? s.triggers : String(s.triggers || '').split(',').map((x) => x.trim()).filter(Boolean);
+    return `<div class="card" style="margin:0;display:flex;flex-direction:column;gap:8px">
+      <div class="row spread"><b style="font-size:15.5px">${esc(s.name)}</b><span class="pill ${s.installed ? 'ok' : 'info'}">${esc(s.category || 'Chung')}</span></div>
+      ${s.description ? `<div class="small muted">${esc(s.description)}</div>` : ''}
+      ${s.author || s.version || s.repo ? `<div class="small muted">${[s.slug, s.version ? `v${s.version}` : '', s.author].filter(Boolean).map(esc).join(' · ')}${s.repo ? `<div>Nguồn: <a href="https://github.com/${esc(s.repo)}" target="_blank" rel="noopener">${esc(s.repo)}</a></div>` : ''}</div>` : ''}
+      ${trigs.length ? `<div class="small">${trigs.slice(0, 5).map((t) => `<span class="pill" style="margin:0 4px 4px 0">${esc(t)}</span>`).join('')}</div>` : ''}
+      <details><summary class="small muted">Xem hướng dẫn</summary><pre>${esc(s.body || '')}</pre></details>
+      <div style="margin-top:auto;padding-top:6px">
+        ${s.installed ? `<div class="row spread">
+          <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" style="width:auto" data-sk-toggle="${esc(s.slug)}" ${s.enabled ? 'checked' : ''}> <b>${s.enabled ? 'Đang bật' : 'Đang tắt'}</b></label>
+          <div class="row"><button type="button" data-sk-edit="${esc(s.slug)}">Sửa</button><button type="button" data-sk-dl="${esc(s.slug)}">Tải .md</button><button type="button" class="danger" data-sk-del="${esc(s.slug)}">Gỡ</button></div>
+        </div>` : `<button type="button" class="primary" style="width:100%;justify-content:center" data-sk-install="${esc(s.slug)}">Cài đặt</button>`}
+      </div>
+    </div>`;
+  }).join('');
 }
 function storeAfter() {
   const form = $('#sk-form');
+  const redraw = () => { const el = $('#sk-list'); if (el) el.innerHTML = renderStoreCards(); };
+  $('#sk-refresh')?.addEventListener('click', () => render());
+  $('#sk-pick-file')?.addEventListener('click', () => $('#sk-file')?.click());
+  $('#sk-file')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (/\.zip$/i.test(file.name)) {
+      const buf = await file.arrayBuffer();
+      let bin = ''; const bytes = new Uint8Array(buf);
+      for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      await act($('#sk-pick-file'), () => api('POST', '/api/skills/import-zip', { base64: btoa(bin), filename: file.name }), (r) => `Đã cài ${r.count} Skill từ ${file.name}`);
+    } else {
+      const raw = await file.text();
+      await act($('#sk-pick-file'), () => api('POST', '/api/skills', { raw, filename: file.name }), `Đã tải lên Skill "${file.name}"`);
+    }
+    e.target.value = '';
+  });
+  document.querySelectorAll('[data-st-tab]').forEach((a) => {
+    a.onclick = (e) => { e.preventDefault(); STORE.tab = a.dataset.stTab; render(); };
+  });
+  document.querySelectorAll('[data-st-cat]').forEach((b) => {
+    b.onclick = () => { STORE.cat = b.dataset.stCat; render(); };
+  });
   if (form) form.onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(form);
-    act(e.submitter, () => api('POST', '/api/skills', {
-      slug: String(f.get('slug') || '').trim() || undefined,
-      name: String(f.get('name') || '').trim(),
-      category: String(f.get('category') || '').trim() || 'Chung',
-      triggers: String(f.get('triggers') || '').trim(),
-      description: String(f.get('description') || '').trim(),
-      body: String(f.get('body') || '').trim(),
-    }), 'Đã lưu Skill vào AI Hub Store');
+    act(e.submitter, async () => {
+      await api('POST', '/api/skills', {
+        slug: String(f.get('slug') || '').trim() || undefined,
+        name: String(f.get('name') || '').trim(),
+        category: String(f.get('category') || '').trim() || 'Chung',
+        triggers: String(f.get('triggers') || '').trim(),
+        description: String(f.get('description') || '').trim(),
+        body: String(f.get('body') || '').trim(),
+      });
+      STORE.tab = 'installed';
+    }, 'Đã lưu Skill vào AI Hub Store');
   };
   $('#sk-reset')?.addEventListener('click', () => { form?.reset(); if (form) form.elements.slug.value = ''; });
-  $('#sk-upload')?.addEventListener('click', async (e) => {
-    const file = $('#sk-file')?.files?.[0];
-    if (!file) return toast('Hãy chọn một tệp .md / SKILL.md trước');
-    const raw = await file.text();
-    act(e.currentTarget, () => api('POST', '/api/skills', { raw, filename: file.name }), `Đã tải lên Skill "${file.name}"`);
-  });
   $('#sk-url-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const url = new FormData(e.target).get('url');
-    act(e.submitter, () => api('POST', '/api/skills/import-url', { url }), 'Đã cài Skill từ link');
+    act(e.submitter, async () => { await api('POST', '/api/skills/import-url', { url }); STORE.tab = 'installed'; }, 'Đã cài Skill từ link');
   });
-  $('#sk-search')?.addEventListener('input', (e) => {
-    const q = e.target.value.trim().toLowerCase();
-    const filtered = !q ? STORE_SKILLS : STORE_SKILLS.filter((s) => `${s.name} ${s.category} ${s.description} ${(s.triggers || []).join(' ')}`.toLowerCase().includes(q));
-    $('#sk-list').innerHTML = renderSkillCards(filtered);
-  });
+  $('#sk-search')?.addEventListener('input', (e) => { STORE.q = e.target.value; redraw(); });
   $('#sk-list')?.addEventListener('change', (e) => {
     const slug = e.target.dataset?.skToggle;
     if (slug) act(null, () => api('PATCH', `/api/skills/${encodeURIComponent(slug)}`, { enabled: e.target.checked }), e.target.checked ? 'Đã bật Skill' : 'Đã tắt Skill');
   });
   $('#sk-list')?.addEventListener('click', (e) => {
+    const instBtn = e.target.closest('[data-sk-install]');
+    if (instBtn) return act(instBtn, () => api('POST', `/api/skills/catalog/${encodeURIComponent(instBtn.dataset.skInstall)}`), 'Đã cài đặt Skill');
     const editBtn = e.target.closest('[data-sk-edit]');
-    if (editBtn && form) {
-      const s = STORE_SKILLS.find((x) => x.slug === editBtn.dataset.skEdit);
+    if (editBtn) {
+      const s = STORE.installed.find((x) => x.slug === editBtn.dataset.skEdit);
       if (!s) return;
-      form.elements.slug.value = s.slug;
-      form.elements.name.value = s.name;
-      form.elements.category.value = s.category || '';
-      form.elements.triggers.value = (s.triggers || []).join(', ');
-      form.elements.description.value = s.description || '';
-      form.elements.body.value = s.body || '';
-      form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      STORE.tab = 'create';
+      render().then(() => {
+        const f = $('#sk-form');
+        if (!f) return;
+        f.elements.slug.value = s.slug; f.elements.name.value = s.name; f.elements.category.value = s.category || '';
+        f.elements.triggers.value = (s.triggers || []).join(', '); f.elements.description.value = s.description || ''; f.elements.body.value = s.body || '';
+        f.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
       return;
     }
     const dlBtn = e.target.closest('[data-sk-dl]');
     if (dlBtn) {
-      const s = STORE_SKILLS.find((x) => x.slug === dlBtn.dataset.skDl);
+      const s = STORE.installed.find((x) => x.slug === dlBtn.dataset.skDl);
       if (!s) return;
       const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([s.raw || s.body], { type: 'text/markdown' })), download: `${s.slug}-SKILL.md` });
       a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       return;
     }
     const delBtn = e.target.closest('[data-sk-del]');
-    if (delBtn && confirm(`Xóa Skill "${delBtn.dataset.skDel}" khỏi AI Hub Store?`)) {
-      act(delBtn, () => api('DELETE', `/api/skills/${encodeURIComponent(delBtn.dataset.skDel)}`), 'Đã xóa Skill');
+    if (delBtn && confirm(`Gỡ Skill "${delBtn.dataset.skDel}" khỏi AI Hub Store?`)) {
+      act(delBtn, () => api('DELETE', `/api/skills/${encodeURIComponent(delBtn.dataset.skDel)}`), 'Đã gỡ Skill');
     }
   });
 }

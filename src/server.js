@@ -30,7 +30,7 @@ function send(res, status, body) {
 }
 async function readBody(req) {
   let s = '';
-  for await (const c of req) { s += c; if (s.length > 2_000_000) throw new Error('Body quá lớn'); }
+  for await (const c of req) { s += c; if (s.length > 8_000_000) throw new Error('Body quá lớn'); }
   return s ? JSON.parse(s) : {};
 }
 function authorized(req, url) {
@@ -268,7 +268,10 @@ const routes = [
   ['GET', /^\/api\/connectors\/github\/repo$/, (req, m, body, url) => INT.githubRepoOverview(url.searchParams.get('repo') || '')],
   ['POST', /^\/api\/connectors\/github\/issue$/, (req, m, body) => INT.githubCreateIssue(body)],
   ['GET', /^\/api\/skills$/, () => SK.listSkills()],
+  ['GET', /^\/api\/skills\/store$/, () => SK.storeData()],
   ['POST', /^\/api\/skills$/, (req, m, body) => SK.saveSkill(body || {})],
+  ['POST', /^\/api\/skills\/catalog\/([^/]+)$/, (req, m) => SK.installCatalogSkill(decodeURIComponent(m[1]))],
+  ['POST', /^\/api\/skills\/import-zip$/, (req, m, body) => SK.importFromZip(body?.base64, body?.filename)],
   ['POST', /^\/api\/skills\/import-url$/, (req, m, body) => SK.importFromUrl(body?.url)],
   ['PATCH', /^\/api\/skills\/([^/]+)$/, (req, m, body) => SK.toggleSkill(decodeURIComponent(m[1]), !!body?.enabled)],
   ['DELETE', /^\/api\/skills\/([^/]+)$/, (req, m) => SK.deleteSkill(decodeURIComponent(m[1]))],
