@@ -41,7 +41,7 @@ function authorized(req, url) {
 }
 
 const runCmd = (cmd, args, timeout = 15000) => new Promise((resolve, reject) => {
-  execFile(cmd, args, { cwd: ROOT, timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+  execFile(cmd, args, { cwd: ROOT, timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true, encoding: 'utf8' }, (err, stdout, stderr) => {
     if (err) return reject(new Error((stderr || err.message || `Lỗi ${cmd}`).trim()));
     resolve(String(stdout || ''));
   });

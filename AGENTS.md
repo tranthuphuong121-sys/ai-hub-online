@@ -5,7 +5,7 @@
   1. Chạy bộ kiểm thử bằng Node trực tiếp (không dùng `npm test` vì PowerShell chặn script):
      `node --no-warnings=ExperimentalWarning --test test/*.test.js`
   2. Kiểm tra `git status` để chắc chắn không có tệp bí mật, token, hay dữ liệu trong `data/` bị đưa vào commit.
-  3. Khi toàn bộ bài test đạt, **tự động `git add -A`, `git commit` (ghi rõ nội dung sửa), và `git push origin main`** lên GitHub mà không cần hỏi lại.
+  3. Khi toàn bộ bài test đạt, **tự động `git add -A`, `git commit` (ghi rõ nội dung sửa bằng tiếng Việt có dấu, chuẩn UTF-8 để hiển thị đẹp ở mục Cập nhật phiên bản), và `git push origin main`** lên GitHub mà không cần hỏi lại.
 
 ## 2. Nguyên tắc điều phối đội AI & tiết kiệm token
 - **Claude giữ vai trò Quản lý / Trưởng nhóm**: ưu tiên Claude lập kế hoạch, phân công và kiểm tra/nghiệm thu; hạn chế giao phần thực thi nặng cho Claude.
