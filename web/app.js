@@ -25,10 +25,11 @@ const ICONS = {
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   pin: '<path d="M9 3h6l-1 6 3 3H7l3-3z"/><path d="M12 12v9"/>',
+  memory: '<path d="M6 3h12v18l-6-4-6 4z"/><path d="M9.5 9.5l1.8 1.8 3.4-3.6"/>',
 };
 const icon = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ''}</svg>`;
 const NAV_MAIN = [['office', 'Văn phòng'], ['chat', 'Chat'], ['projects', 'Dự án'], ['inbox', 'Phê duyệt']];
-const NAV_EXTRA = [['council', 'Hội đồng AI'], ['kanban', 'Kanban'], ['agents', 'Đội AI'], ['code', 'Mã nguồn'], ['reports', 'Báo cáo'], ['audit', 'Nhật ký'], ['connectors', 'Kết nối'], ['store', 'AI Hub Store'], ['settings', 'Cài đặt']];
+const NAV_EXTRA = [['council', 'Hội đồng AI'], ['memory', 'Ghi nhớ'], ['kanban', 'Kanban'], ['agents', 'Đội AI'], ['code', 'Mã nguồn'], ['reports', 'Báo cáo'], ['audit', 'Nhật ký'], ['connectors', 'Kết nối'], ['store', 'AI Hub Store'], ['settings', 'Cài đặt']];
 const BRAND = `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 14 16 5l11 9v13H5z" fill="#fff4df" stroke="#5a3d26" stroke-width="2" stroke-linejoin="round"/><rect x="13" y="18" width="6" height="9" rx="1" fill="#c0643c"/><circle cx="24" cy="9" r="4" fill="#7fb06c"/></svg>`;
 
 function buildNav() {
@@ -428,12 +429,12 @@ function formatChatText(raw, isCouncil = false) {
 }
 function bubbleHtml(m, channel) {
   {
-    if (m.author === 'user') return `<div class="bubble me">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : m.meta?.phase === 'director' ? '<div class="by">Giám đốc can thiệp · đưa vào vòng kế tiếp</div>' : m.meta?.phase === 'topic' ? '<div class="by">Chủ đề tranh luận</div>' : ''}<span data-order-text>${esc(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)}</div>
+    if (m.author === 'user') return `<div class="bubble me" data-mid="${m.id}">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : m.meta?.phase === 'director' ? '<div class="by">Giám đốc can thiệp · đưa vào vòng kế tiếp</div>' : m.meta?.phase === 'topic' ? '<div class="by">Chủ đề tranh luận</div>' : ''}<span data-order-text>${esc(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}${memoryNoteHtml(m.meta?.userMemoryIds, true)}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)} · <button type="button" class="linkbtn" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button></div>
       ${channel === 'council' ? '' : m.projectId ? `<a href="#/project/${esc(m.projectId)}/tasks">Xem việc đã giao</a>` : `<button type="button" class="ghost small" data-work-order="${m.id}" data-order-agent="${esc(m.meta?.agentId || '')}">Giao việc</button>`}</div>`;
     if (m.author === 'system') return m.meta?.phase === 'round' ? `<div class="daysep debate-round"><span>${esc(m.content)}</span></div>` : `<div class="bubble sys">${esc(m.content)}</div>`;
     const verdict = m.meta?.phase === 'verdict';
     const conf = m.meta?.confidence ? ` · tin cậy: ${{ high: 'cao', medium: 'trung bình', low: 'thấp' }[m.meta.confidence] || m.meta.confidence}` : '';
-    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}</div>`;
+    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${memoryNoteHtml(m.meta?.memoryIds, false)}<div class="row bubble-tools">${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}<button type="button" class="ghost small" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button></div></div>`;
   }
 }
 
@@ -596,7 +597,81 @@ function setupVoice(log, input) {
   }
 }
 
+// =====================================================================================
+// GHI NHỚ: điều cả đội AI nhớ qua các cuộc trò chuyện (AI đề xuất, bạn chọn có nhớ hay không)
+// =====================================================================================
+let MEMS = new Map();
+let MEMORY_STATE = null;
+async function loadMemories() {
+  MEMORY_STATE = await api('GET', '/api/memories').catch(() => MEMORY_STATE);
+  MEMS = new Map((MEMORY_STATE?.items || []).map((x) => [x.id, x]));
+  return MEMORY_STATE;
+}
+// Thẻ dưới tin nhắn: AI đề xuất (chờ chọn) hoặc đã ghi nhớ.
+function memoryNoteHtml(ids, mine) {
+  const rows = (ids || []).map((id) => MEMS.get(id)).filter((x) => x && x.status !== 'dismissed');
+  if (!rows.length) return '';
+  return `<div class="memnote ${mine ? 'me' : ''}">${rows.map((x) => x.status === 'pending'
+    ? `<div class="memrow"><span>${icon('memory')} <b>Đề xuất ghi nhớ:</b> ${esc(x.content)}</span><span class="row" style="gap:4px"><button type="button" class="small primary" data-mem="${x.id}" data-mem-set="active">Nhớ</button><button type="button" class="small" data-mem="${x.id}" data-mem-set="dismissed">Bỏ qua</button></span></div>`
+    : `<div class="memrow done">${icon('memory')} ${x.status === 'active' ? 'Đã ghi nhớ' : 'Ghi nhớ (đang tắt)'}: ${esc(x.content)}</div>`).join('')}</div>`;
+}
+// Bấm "Ghi nhớ" / "Nhớ" / "Bỏ qua" ở bất kỳ đâu.
+function setupMemoryClicks(rootEl) {
+  rootEl?.addEventListener('click', (e) => {
+    const set = e.target.closest('[data-mem-set]');
+    if (set) { act(set, () => api('PATCH', `/api/memories/${set.dataset.mem}`, { status: set.dataset.memSet }), set.dataset.memSet === 'active' ? 'Đã ghi nhớ' : 'Đã bỏ qua', false); return; }
+    const b = e.target.closest('[data-remember]'); if (!b) return;
+    const m = CHAT_MSGS.get(Number(b.dataset.remember));
+    const draft = (m?.content || '').replace(/\n*```[\s\S]*?```/g, ' ').replace(/[*#>`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    const text = prompt('Điều cả đội AI cần ghi nhớ (sửa cho gọn, tối đa 300 ký tự):', draft);
+    if (!text || !text.trim()) return;
+    act(b, () => api('POST', '/api/memories', { content: text.trim(), sourceChannel: $('#chatlog')?.dataset.channel || null, sourceMessageId: m?.id || null }), 'Đã ghi nhớ — các AI sẽ dùng điều này từ lượt sau', false);
+  });
+}
+const MEM_MODES = [['ask', 'Hỏi tôi trước', 'AI đề xuất điều đáng nhớ, bạn chọn Nhớ hoặc Bỏ qua'], ['auto', 'Tự ghi nhớ', 'AI tự lưu điều đáng nhớ; bạn xem, sửa, tắt hoặc xóa ở đây'], ['off', 'Không tự ghi nhớ', 'AI không đề xuất; chỉ lưu khi bạn bấm Ghi nhớ hoặc nói “hãy nhớ…”']];
+const MEM_ORIGIN = { user: 'Bạn lưu', ai: 'AI đề xuất' };
+async function viewMemory() {
+  const st = await loadMemories();
+  const q = MEMORY_Q;
+  const items = (st.items || []).filter((x) => !q || x.content.toLowerCase().includes(q.toLowerCase()));
+  const group = (status) => items.filter((x) => x.status === status);
+  const row = (x) => `<div class="memitem ${x.status}" data-id="${x.id}">
+      <div class="memtext" data-mem-text="${x.id}">${esc(x.content)}</div>
+      <div class="small muted">${MEM_ORIGIN[x.origin] || x.origin}${x.agent_id ? ` (${esc(agentName(x.agent_id))})` : ''} · ${fmtShort(x.updated_at)}${x.source_channel ? ` · <a href="#/${x.source_channel === 'council' ? 'council' : `chat/${encodeURIComponent(x.source_channel)}`}">từ cuộc trò chuyện</a>` : ''}</div>
+      <div class="row" style="gap:6px;margin-top:6px">
+        ${x.status === 'pending' ? `<button class="primary small" data-mem="${x.id}" data-mem-set="active">Nhớ</button><button class="small" data-mem="${x.id}" data-mem-set="dismissed">Bỏ qua</button>` : ''}
+        ${x.status === 'active' ? `<button class="small" data-mem="${x.id}" data-mem-set="disabled" title="Giữ lại nhưng AI không dùng">Tắt</button>` : ''}
+        ${x.status === 'disabled' ? `<button class="small" data-mem="${x.id}" data-mem-set="active">Bật lại</button>` : ''}
+        <button class="small" data-mem-edit="${x.id}">Sửa</button><button class="small danger" data-mem-del="${x.id}">Xóa</button></div></div>`;
+  const section = (title, list, hint) => list.length ? `<div class="card"><h2>${title} <span class="small muted">(${list.length})</span></h2>${hint ? `<p class="small muted">${hint}</p>` : ''}<div class="memlist">${list.map(row).join('')}</div></div>` : '';
+  return `<h1>Ghi nhớ</h1><p class="sub">Những điều cả đội AI nhớ qua các cuộc trò chuyện — đưa vào Chat và Hội đồng AI ở mọi lượt sau. Không lưu mật khẩu, API key hay số tài khoản.</p>
+  <div class="card"><h2>Cách ghi nhớ</h2><div class="memmodes">${MEM_MODES.map(([k, t, d]) => `<label class="memmode ${st.mode === k ? 'on' : ''}"><input type="radio" name="memmode" value="${k}" ${st.mode === k ? 'checked' : ''}><b>${t}</b><span class="small muted">${d}</span></label>`).join('')}</div>
+    <p class="small muted" style="margin-top:8px">Trong Chat, nói “hãy nhớ …”, “từ nay …” hoặc bấm <b>Ghi nhớ</b> dưới một tin để lưu ngay.</p></div>
+  <div class="card"><h2>Thêm ghi nhớ</h2><form id="memadd" class="row" style="gap:8px;flex-wrap:nowrap"><input name="content" maxlength="300" required placeholder="Vd: Báo cáo gửi tôi luôn viết tiếng Việt, có bảng tổng hợp ở đầu"><button class="primary">Lưu</button></form>
+    <input type="search" id="memq" value="${esc(q)}" placeholder="Tìm trong ghi nhớ…" style="margin-top:10px"></div>
+  ${section('AI đề xuất — chờ bạn chọn', group('pending'), 'Chọn Nhớ để cả đội dùng từ lượt sau, hoặc Bỏ qua.')}
+  ${section('Đang ghi nhớ', group('active'), `Đang đưa ${group('active').length} điều vào lời nhắc của AI (tối đa 30 điều mới nhất).`)}
+  ${section('Đã tắt', group('disabled'), 'Giữ lại để xem, AI không dùng.')}
+  ${items.length ? '' : `<div class="card empty">${q ? 'Không tìm thấy ghi nhớ.' : 'Chưa có ghi nhớ nào. Trò chuyện trong Chat — AI sẽ đề xuất điều đáng nhớ, hoặc bạn tự thêm ở trên.'}</div>`}`;
+}
+let MEMORY_Q = '';
+function memoryAfter() {
+  const main = $('#main');
+  setupMemoryClicks(main);
+  main.querySelectorAll('input[name="memmode"]').forEach((r) => r.addEventListener('change', () => act(r, () => api('PUT', '/api/memory-mode', { mode: r.value }), 'Đã đổi cách ghi nhớ')));
+  $('#memadd')?.addEventListener('submit', (e) => { e.preventDefault(); const c = new FormData(e.target).get('content'); act(e.submitter, () => api('POST', '/api/memories', { content: c }), 'Đã ghi nhớ'); });
+  $('#memq')?.addEventListener('input', (e) => { MEMORY_Q = e.target.value; clearTimeout(memoryAfter.t); memoryAfter.t = setTimeout(async () => { await render(); const i = $('#memq'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 300); });
+  main.addEventListener('click', (e) => {
+    const ed = e.target.closest('[data-mem-edit]');
+    if (ed) { const x = MEMS.get(Number(ed.dataset.memEdit)); const t = prompt('Sửa ghi nhớ:', x?.content || ''); if (t && t.trim()) act(ed, () => api('PATCH', `/api/memories/${ed.dataset.memEdit}`, { content: t.trim() }), 'Đã sửa'); return; }
+    const del = e.target.closest('[data-mem-del]');
+    if (del && confirm('Xóa hẳn ghi nhớ này? Không khôi phục được.')) act(del, () => api('DELETE', `/api/memories/${del.dataset.memDel}`), 'Đã xóa');
+  });
+}
+async function memoryLive(ev) { if (ev.type === 'memory' && !isTyping()) render(); }
+
 async function chatHtml(channel, topic = '', debateSel = '') {
+  await loadMemories();
   if (channel !== 'general') topic = '';
   const isCouncil = channel === 'council';
   if (isCouncil) {
@@ -675,6 +750,7 @@ function chatAfter() {
   if (channel === 'council') setupDebatePanel();
   setupVoice(log, input);
   setupChatExport(channel);
+  setupMemoryClicks(log);
   $('#new-thread')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
     const t = await api('POST', '/api/chat-threads', {});
     location.hash = `#/chat/thread:${t.id}`;
@@ -1046,7 +1122,9 @@ async function chatLive(ev) {
   const log = $('#chatlog'); if (!log) return;
   const ch = log.dataset.channel;
   if (ev.type === 'debate' || ev.type === 'approval') { if (ch === 'council') refreshDebatePanel(); return; }
+  if (ev.type === 'chat') await loadMemories();
   if (ch === 'council' && ev.type === 'chat') refreshCouncilSide();
+  if (ev.type === 'memory') { await loadMemories(); log.innerHTML = chatLogHtml([...CHAT_MSGS.values()].sort((a, b) => a.id - b.id), ch); return; }
   if (ev.type && ev.type !== 'chat' && ev.type !== 'handoff') return;
   if (ev.channel && ev.channel !== ch) return;
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
@@ -1714,6 +1792,7 @@ const VIEWS = {
   code: { html: viewCode },
   reports: { html: viewReports },
   audit: { html: viewAudit },
+  memory: { html: viewMemory, after: memoryAfter, live: memoryLive },
   connectors: { html: viewConnectors, after: connectorsAfter },
   store: { html: viewStore, after: storeAfter },
   settings: { html: viewSettings },

@@ -16,6 +16,7 @@ import { classify, pickTopics, topicsOf, isTopic } from './chat-topics.js';
 import * as ZP from './zalo-personal.js';
 import * as SK from './skills.js';
 import * as DEBATE from './debate.js';
+import * as MEM from './memory.js';
 
 const CHAT_DIR = path.join(DATA_DIR, 'chat');
 fs.mkdirSync(CHAT_DIR, { recursive: true });
@@ -135,7 +136,7 @@ function transcript(channel, turn) {
 }
 function teamContext() {
   const projects = all("SELECT title, status FROM projects WHERE status NOT IN ('cancelled') ORDER BY updated_at DESC LIMIT 6");
-  return projects.length ? `Dự án hiện có trong Hub: ${projects.map((p) => `${p.title} (${p.status})`).join('; ')}.` : 'Hub chưa có dự án.';
+  return (projects.length ? `Dự án hiện có trong Hub: ${projects.map((p) => `${p.title} (${p.status})`).join('; ')}.` : 'Hub chưa có dự án.') + MEM.context();
 }
 
 async function ask(agent, prompt, role, channel, turn) {
@@ -198,6 +199,7 @@ Hub áp dụng thay đổi sau khi người dùng duyệt. Nội dung tệp là 
     const wantImage = !edit && cur.provider === 'codex-cli' && isImageRequest(turn.text);
     if (wantImage) p += `\nNgười dùng muốn có ẢNH. Hãy dùng công cụ tạo ảnh có sẵn của bạn (imagegen) để tạo ảnh thật theo yêu cầu, chất lượng cao.
 Sau đó trả lời ngắn bằng tiếng Việt mô tả ảnh đã tạo; không cần ghi đường dẫn tệp. Không vẽ bằng SVG hay mã.`;
+    if (!edit && !wantImage) p += MEM.instruction();
     const startedAt = Date.now() - 1000;
     const res = await ask({ ...cur, model: cur.id === agent.id ? (turn.model || cur.model) : cur.model,
       chatModelOverride: cur.id === agent.id && Boolean(turn.model && turn.model !== cur.model) }, p, 'chat', channel, turn);
@@ -233,8 +235,12 @@ Sau đó trả lời ngắn bằng tiếng Việt mô tả ảnh đã tạo; kh�
         continue;
       }
     }
-    if (res) post(channel, res.ok ? cur.id : 'system', res.ok ? res.text.trim() : `${cur.name} không trả lời được: ${res.error}`,
-      { ...turn, agentId: cur.id, ...(res.model ? { actualModel: res.model } : {}) });
+    if (res?.ok) {
+      // AI có thể đề xuất điều cần ghi nhớ (khối ```ghi-nho```) → tách khỏi câu trả lời, chờ Giám đốc chọn Nhớ / Bỏ qua.
+      const { text, items } = MEM.extract(res.text);
+      const memoryIds = items.length ? MEM.propose(items, { agentId: cur.id, sourceChannel: channel, sourceMessageId: turn.sourceId }) : [];
+      post(channel, cur.id, text || res.text.trim(), { ...turn, agentId: cur.id, ...(res.model ? { actualModel: res.model } : {}), ...(memoryIds.length ? { memoryIds } : {}) });
+    } else if (res) post(channel, 'system', `${cur.name} không trả lời được: ${res.error}`, { ...turn, agentId: cur.id });
     return;
   }
 }
@@ -345,6 +351,11 @@ export function send(channel, text, meta = {}, options = {}) {
   // Chat chung tự xếp theo lĩnh vực: câu trả lời mang cùng "topics" (qua meta của lượt) nên nằm chung mục.
   if (channel === 'general') turn.topics = pickTopics(t, topic);
   turn.sourceId = post(channel, 'user', t, turn);
+  // "Hãy nhớ …", "từ nay …" → ghi nhớ ngay theo lời người dùng.
+  try {
+    const remembered = MEM.rememberExplicit(t, { sourceChannel: channel, sourceMessageId: turn.sourceId });
+    if (remembered.length) run('UPDATE chats SET meta = ? WHERE id = ?', JSON.stringify({ ...turn, userMemoryIds: remembered }), turn.sourceId);
+  } catch (e) { console.error('Ghi nhớ:', e.message); }
   try { classify(turn.sourceId, t, turn.topics || topicsOf(t)); } catch (error) { console.error('Phân loại Chat:', error.message); }
   audit(null, null, 'user', 'chat.send', { channel });
   const job = (channel === 'general' || threadId) ? generalChat(t, turn, context, edit, channel)

@@ -12,6 +12,7 @@ import { listAgents, isUsable, rankAgents, markFailure } from './registry.js';
 import { extractJson } from './prompts.js';
 import * as LIVE from './live.js';
 import * as O from './orchestrator.js';
+import * as MEM from './memory.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS debates (
@@ -197,7 +198,7 @@ function ownText(id, round, agentId) { return entries(id, round).find((e) => e.k
 
 function memberPrompt(d, round, agent, members) {
   const head = `Bạn là ${agent.name} (${modelFamily(agent)}), thành viên PHÒNG TRANH LUẬN AI trong AI Hub. Trả lời bằng tiếng Việt, trung thực, có căn cứ; không bịa nguồn; điều chưa chắc phải ghi "chưa xác minh".
-Chủ đề: ${d.topic}${directorNotes(d.id)}`;
+Chủ đề: ${d.topic}${directorNotes(d.id)}${MEM.context()}`;
   const prev = (r) => roundText(d.id, r, members, agent.id);
   if (round === 1) return `${head}
 
@@ -235,7 +236,7 @@ VÒNG 4 – HOÀN THIỆN PHƯƠNG ÁN. Điều chỉnh phương án của bạn
 function chairPrompt(d, members, chair) {
   const final = (MODES[d.mode].includes(4) ? [1, 4] : [1, 2]).map((r) => `=== ${ROUNDS[r].name} ===\n${roundText(d.id, r, members)}`).join('\n\n');
   const middle = MODES[d.mode].filter((r) => r === 2 || r === 3).map((r) => `=== ${ROUNDS[r].name} ===\n${roundText(d.id, r, members)}`).join('\n\n');
-  return `Bạn là ${chair.name} (${modelFamily(chair)}), CHỦ TỌA phòng tranh luận AI. Chủ đề: ${d.topic}${directorNotes(d.id)}
+  return `Bạn là ${chair.name} (${modelFamily(chair)}), CHỦ TỌA phòng tranh luận AI. Chủ đề: ${d.topic}${directorNotes(d.id)}${MEM.context()}
 
 ${final}
 

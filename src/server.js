@@ -20,6 +20,7 @@ import * as ZP from './zalo-personal.js';
 import * as SK from './skills.js';
 import * as DEBATE from './debate.js';
 import * as LIVE from './live.js';
+import * as MEM from './memory.js';
 
 const TOKEN = accessToken();
 const WEB = path.join(ROOT, 'web');
@@ -180,6 +181,11 @@ const routes = [
     .map((r) => { const t = O.loadTask(r.id); t.project_title = get('SELECT title FROM projects WHERE id = ?', t.project_id).title; return t; })],
   ['GET', /^\/api\/office$/, () => officeSnapshot()],
   ['GET', /^\/api\/activity$/, () => activity()],
+  ['GET', /^\/api\/memories$/, (req, m, body, url) => ({ mode: MEM.mode(), counts: MEM.counts(), items: MEM.list({ status: url.searchParams.get('status') || '', q: url.searchParams.get('q') || '' }) })],
+  ['POST', /^\/api\/memories$/, (req, m, body) => MEM.add(body.content, { origin: 'user', status: 'active', sourceChannel: body.sourceChannel || null, sourceMessageId: Number(body.sourceMessageId) || null })],
+  ['PATCH', /^\/api\/memories\/(\d+)$/, (req, m, body) => MEM.update(Number(m[1]), { content: body.content, status: body.status })],
+  ['DELETE', /^\/api\/memories\/(\d+)$/, (req, m) => MEM.remove(Number(m[1]))],
+  ['PUT', /^\/api\/memory-mode$/, (req, m, body) => { if (!MEM.MODES.includes(body.mode)) throw new Error('Chế độ ghi nhớ không hợp lệ'); saveSettings({ memoryMode: body.mode }); audit(null, null, 'user', 'memory.mode', { mode: body.mode }); return { mode: MEM.mode() }; }],
   ['GET', /^\/api\/chat$/, () => CHAT.channels()],
   ['POST', /^\/api\/chat\/([\w:-]+)\/(\d+)\/work-order$/, (req, m, body) => {
     if (body.workspaceId || body.file) CW.localOnly(req);
@@ -375,6 +381,7 @@ export function activity() {
     projects: projects ? `${projects} dự án đang chạy${projectWork ? ` · ${projectWork} AI đang làm` : ''}` : '',
     kanban: projectWork ? `${projectWork} AI đang làm nhiệm vụ` : '',
     inbox: pending ? `${pending} việc chờ bạn duyệt` : '',
+    memory: MEM.counts().pending ? `${MEM.counts().pending} điều AI đề xuất ghi nhớ — chờ bạn chọn` : '',
   };
 }
 

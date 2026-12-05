@@ -73,5 +73,6 @@ export const DEFAULT_SETTINGS = {
   cooldownMin: 15,
   leaderPlansOnly: true,
   debateAllowApi: false, // cho AI dạng API (có thể tính phí) tham gia Phòng tranh luận
+  memoryMode: 'ask', // Ghi nhớ: ask = AI đề xuất, bạn chọn Nhớ/Bỏ qua; auto = tự lưu; off = AI không đề xuất
   defaultBudget: { maxAgentRuns: 80, maxApiCostUsd: 0, maxMinutes: 240 },
 };
