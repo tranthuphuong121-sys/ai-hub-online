@@ -117,6 +117,90 @@ export const CATALOG = [
 3. Chỉ rõ các ô thiếu dữ liệu, sai định dạng ngày/số hoặc trùng lặp để người dùng rà soát.
 4. Đưa ra danh sách ưu tiên xử lý (nhắc thanh toán, đối chiếu, bổ sung hồ sơ).`,
   },
+  {
+    slug: 'theo-doi-ho-so-thanh-toan',
+    name: 'Theo dõi hồ sơ thanh toán & hợp đồng',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Kế toán',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'hồ sơ thanh toán, hợp đồng, giải ngân, hóa đơn, nghiệm thu, quá hạn',
+    description: 'Kiểm tra tiến độ hồ sơ thanh toán, đối chiếu đủ chứng từ (hợp đồng, biên bản nghiệm thu, hóa đơn) và nhắc các khoản sắp/đã quá hạn.',
+    body: `Quy trình rà soát hồ sơ thanh toán & hợp đồng:
+1. Lập bảng Markdown gồm: **Dự án / Đối tác | Số hợp đồng | Giá trị | Đã thanh toán | Còn lại | Hạn thanh toán | Chứng từ còn thiếu | Mức độ ưu tiên**.
+2. Tự động gắn cảnh báo: **Quá hạn**, **Sắp đến hạn (≤ 7 ngày)**, hoặc **Thiếu chứng từ**.
+3. Đề xuất mẫu tin nhắn nhắc thanh toán ngắn gọn, lịch sự cho các khoản ưu tiên cao.`,
+  },
+  {
+    slug: 'tom-tat-tin-zalo-email',
+    name: 'Tóm tắt tin nhắn Zalo & Email công việc',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Nhắn tin',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'zalo, gmail, email, hộp thư, tóm tắt tin nhắn, việc cần làm',
+    description: 'Lọc tin nhắn Zalo và Email quan trọng, tách riêng yêu cầu khẩn, giao dịch tiền và danh sách đầu việc cần phản hồi.',
+    body: `Quy trình tóm tắt Zalo & Email công việc:
+1. Phân loại rõ thành 3 nhóm: **Khẩn / Cần xử lý ngay**, **Liên quan tiền / thanh toán / đơn hàng**, và **Thông tin tham khảo**.
+2. Trình bày dạng bảng: **Thời gian | Nguồn (Zalo/Email) | Người gửi / Nhóm | Nội dung chính | Hành động cần làm**.
+3. Chỉ dựa trên dữ liệu thật đã đồng bộ, ghi rõ nếu chưa có tin nhắn khớp.`,
+  },
+  {
+    slug: 'nghien-cuu-va-phan-bien',
+    name: 'Nghiên cứu & Phản biện đa chiều',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Nghiên cứu',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'nghiên cứu, đánh giá, nên chọn, ưu nhược điểm, phản biện, quyết định',
+    description: 'Phân tích bài toán đa chiều bằng bảng so sánh ưu/nhược điểm, rủi ro, chi phí và đề xuất phương án tối ưu có căn cứ.',
+    body: `Quy trình nghiên cứu & phản biện quyết định:
+1. Liệt kê rõ các phương án khả thi và tiêu chí đánh giá (chi phí, thời gian, rủi ro, độ bền vững).
+2. Kẻ bảng so sánh trực quan giữa các phương án.
+3. Nêu rõ **giả định cần kiểm chứng** và **phương án khuyến nghị** kèm lý do cụ thể.`,
+  },
+  {
+    slug: 'kiem-tra-bao-mat-va-loi',
+    name: 'Kiểm tra bảo mật & chất lượng mã nguồn',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Bảo mật',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'bảo mật, security, rà soát lỗi, lỗ hổng, kiểm thử, audit code',
+    description: 'Rà soát rò rỉ API key/token, lỗi phân quyền, XSS/injection, xử lý ngoại lệ và đề xuất bản vá kèm test hồi quy.',
+    body: `Checklist kiểm tra bảo mật & lỗi hệ thống:
+1. Kiểm tra không lộ secret/token/cookie trong mã nguồn, log hoặc git.
+2. Kiểm tra đầu vào người dùng (path traversal, command injection, XSS, giới hạn kích thước).
+3. Phân loại phát hiện theo mức **Cao / Trung bình / Thấp**, nêu rõ tệp + dòng mã + cách sửa cụ thể.`,
+  },
+  {
+    slug: 'soan-email-chuyen-nghiep',
+    name: 'Soạn Email đối tác & khách hàng',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Văn phòng',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'viết email, soạn email, gửi thư, trả lời mail, thư đối tác',
+    description: 'Soạn email tiếng Việt / tiếng Anh chuyên nghiệp: có tiêu đề rõ ràng, đi thẳng vào trọng tâm và lời kết lịch sự.',
+    body: `Quy chuẩn soạn Email công việc:
+1. Đề xuất **Tiêu đề email** ngắn gọn, chứa từ khóa hành động hoặc mã hồ sơ.
+2. Cấu trúc 3 phần: Lời chào & mục đích → Thông tin chi tiết (gạch đầu dòng/bảng nếu nhiều mục) → Đề nghị phản hồi & hạn chót.
+3. Giọng văn lịch sự, rõ ràng, không dài dòng.`,
+  },
+  {
+    slug: 'lap-ke-hoach-du-an',
+    name: 'Lập kế hoạch dự án & phân công',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Quản lý',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'lập kế hoạch, lộ trình, roadmap, chia việc, tiến độ dự án',
+    description: 'Chia nhỏ mục tiêu lớn thành các giai đoạn, đầu việc, người phụ trách, mốc thời gian và tiêu chí nghiệm thu.',
+    body: `Quy chuẩn lập kế hoạch dự án:
+1. Xác định rõ mục tiêu đầu ra, phạm vi và ràng buộc thời gian/ngân sách.
+2. Kẻ bảng phân công: **Hạng mục | Đầu ra cụ thể | Phụ trách | Phụ thuộc | Thời hạn | Tiêu chí đạt**.
+3. Chỉ rõ 3 rủi ro lớn nhất và phương án dự phòng.`,
+  },
 ];
 
 export function toSlug(s) {
