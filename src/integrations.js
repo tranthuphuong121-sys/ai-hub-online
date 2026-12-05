@@ -275,9 +275,15 @@ export async function composioLink(toolkit) {
 async function composioExecuteNow(slug, args) {
   const key = readSecrets().COMPOSIO_API_KEY;
   if (isConsumerKey(key)) {
-    const res = await cxMcpTool('COMPOSIO_MULTI_EXECUTE_TOOL', { tools: [{ tool_slug: slug, arguments: args || {} }] });
-    audit(null, null, 'system', 'composio.execute', { slug, ok: true, via: 'mcp' });
-    return res?.data?.results?.[0]?.response?.data ?? res?.results?.[0]?.data ?? res;
+    const toolkit = slug.split('_')[0].toLowerCase();
+    const acc = (await composioAccounts()).find((a) => a.toolkit === toolkit && a.status === 'ACTIVE');
+    const tool = { tool_slug: slug, arguments: args || {}, ...(acc?.id ? { account: acc.id } : {}) };
+    const res = await cxMcpTool('COMPOSIO_MULTI_EXECUTE_TOOL', { tools: [tool] });
+    const item = res?.data?.results?.[0] || res?.results?.[0];
+    const ok = res?.successful !== false && !item?.error;
+    audit(null, null, 'system', 'composio.execute', { slug, ok, via: 'mcp' });
+    if (!ok) throw new Error(item?.error || res?.error || 'Composio báo thất bại');
+    return item?.response?.data ?? item?.data ?? res;
   }
   const c = config('composio');
   const toolkit = slug.split('_')[0].toLowerCase();
