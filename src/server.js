@@ -17,6 +17,7 @@ import { stats as chatStats } from './chat-topics.js';
 import { snapshot as officeSnapshot } from './office.js';
 import * as INT from './integrations.js';
 import * as ZP from './zalo-personal.js';
+import * as SK from './skills.js';
 
 const TOKEN = accessToken();
 const WEB = path.join(ROOT, 'web');
@@ -266,6 +267,11 @@ const routes = [
   ['POST', /^\/api\/connectors\/gmail\/send$/, (req, m, body) => INT.gmailSend(body)],
   ['GET', /^\/api\/connectors\/github\/repo$/, (req, m, body, url) => INT.githubRepoOverview(url.searchParams.get('repo') || '')],
   ['POST', /^\/api\/connectors\/github\/issue$/, (req, m, body) => INT.githubCreateIssue(body)],
+  ['GET', /^\/api\/skills$/, () => SK.listSkills()],
+  ['POST', /^\/api\/skills$/, (req, m, body) => SK.saveSkill(body || {})],
+  ['POST', /^\/api\/skills\/import-url$/, (req, m, body) => SK.importFromUrl(body?.url)],
+  ['PATCH', /^\/api\/skills\/([^/]+)$/, (req, m, body) => SK.toggleSkill(decodeURIComponent(m[1]), !!body?.enabled)],
+  ['DELETE', /^\/api\/skills\/([^/]+)$/, (req, m) => SK.deleteSkill(decodeURIComponent(m[1]))],
   ['GET', /^\/api\/system\/updates$/, (req, m, body, url) => systemUpdates(url.searchParams.get('fetch') !== '0')],
   ['POST', /^\/api\/system\/update$/, (req) => { CW.localOnly(req); return systemUpdatePull(); }],
   ['GET', /^\/api\/memory$/, () => all('SELECT * FROM memory ORDER BY id DESC LIMIT 200')],
