@@ -41,9 +41,30 @@ function cliEnv(agent) {
   for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']) delete env[k];
   delete env.FORCE_COLOR;
   env.NO_COLOR = '1';
+  env.PYTHONUTF8 = '1';
+  env.PYTHONIOENCODING = 'utf-8';
+  if (!env.LANG) env.LANG = 'C.UTF-8';
+  if (!env.LC_ALL) env.LC_ALL = 'C.UTF-8';
   const dir = profileDir(agent);
-  if (dir) { fs.mkdirSync(dir, { recursive: true }); env[PROFILE_ENV[agent.provider]] = dir; }
+  if (dir) {
+    fs.mkdirSync(dir, { recursive: true });
+    env[PROFILE_ENV[agent.provider]] = dir;
+    if (agent.provider === 'codex-cli') seedCodexProfileConfig(dir);
+  }
   return env;
+}
+
+// Hồ sơ Codex mới không có config.toml → thiếu chế độ sandbox Windows của tài khoản mặc định, Codex chặn mọi lệnh shell.
+// Chép đúng cài đặt [windows] sandbox từ ~/.codex/config.toml (không chép gì khác).
+function seedCodexProfileConfig(dir) {
+  const file = path.join(dir, 'config.toml');
+  if (fs.existsSync(file)) return;
+  let mode = 'elevated';
+  try {
+    const m = /^\[windows\][^[]*?^\s*sandbox\s*=\s*"([^"]+)"/m.exec(fs.readFileSync(path.join(os.homedir(), '.codex', 'config.toml'), 'utf8'));
+    if (m) mode = m[1];
+  } catch {}
+  fs.writeFileSync(file, `[windows]\nsandbox = "${mode}"\n`);
 }
 
 // ---------- Nhiều tài khoản cho cùng một CLI ----------
@@ -142,7 +163,7 @@ export function spawnCapture(cmd, args, { cwd, stdin, timeoutMs = 600000, env, s
 }
 
 function classify(text) {
-  if (/usage limit|rate.?limit|quota|exhausted|429|too many requests|limit reached/i.test(text)) return 'quota';
+  if (/usage limit|rate.?limit|quota|exhausted|429|too many requests|limit reached|hit your .*limit|\b\d+-hour limit\b|weekly limit|daily limit|resets\s+\d|overloaded/i.test(text)) return 'quota';
   if (/not logged in|login|log in|unauthori[sz]ed|401|authenticat|credential|api key/i.test(text)) return 'auth';
   return 'other';
 }
@@ -161,12 +182,20 @@ async function detectCli(cmd) {
 
 // ---------- Tài khoản đang đăng nhập của từng CLI ----------
 // Chỉ đọc thông tin nhận dạng (email, gói) từ tệp cấu hình của chính CLI; KHÔNG BAO GIỜ đọc ra/gửi đi token.
-const readJsonAt = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+// CLI ghi đè tệp cấu hình liên tục; nếu đọc trúng lúc tệp đang ghi dở (JSON hỏng) thì dùng lại lần đọc tốt gần nhất.
+const LAST_GOOD = new Map();
+const readJsonAt = (file) => {
+  try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); LAST_GOOD.set(file, j); return j; }
+  catch (e) { return e.code === 'ENOENT' ? (LAST_GOOD.delete(file), null) : LAST_GOOD.get(file) ?? null; }
+};
 const readJson = (...p) => readJsonAt(path.join(os.homedir(), ...p));
+// Chỉ kiểm tra có mục token hay không, không đọc giá trị token.
+const hasClaudeToken = (configDir) => !!readJsonAt(path.join(configDir, '.credentials.json'))?.claudeAiOauth;
 const ACCOUNTS = {
   claude(agent) {
     const dir = profileDir(agent);
     const a = (dir ? readJsonAt(path.join(dir, '.claude.json')) : readJson('.claude.json'))?.oauthAccount;
+    if (dir && a?.emailAddress && !hasClaudeToken(dir)) return { loggedIn: false, profile: true, note: 'Hồ sơ riêng chưa đăng nhập (chưa có phiên đăng nhập) — bấm "Đăng nhập tài khoản này"' };
     if (!a?.emailAddress) return { loggedIn: false, profile: !!dir, note: dir ? 'Hồ sơ riêng chưa đăng nhập — bấm "Đăng nhập tài khoản này"' : 'Chưa thấy tài khoản Claude đăng nhập (chạy "claude.cmd" rồi gõ /login)' };
     return { loggedIn: true, email: a.emailAddress, name: a.displayName || a.fullName || '', plan: [a.organizationType, a.seatTier, a.billingType].filter(Boolean).join(' · '), org: a.organizationName || '' };
   },
@@ -228,11 +257,14 @@ const codexCli = {
   async run(agent, { prompt, cwd, mode, timeoutMs }) {
     const out = path.join(os.tmpdir(), `aihub-codex-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
     const args = ['exec', '--skip-git-repo-check', '--color', 'never', '-s', mode === 'write' ? 'workspace-write' : 'read-only', '-o', out];
+    if (IS_WIN) args.unshift('-c', 'features.prefer_mxc=true');
     if (agent.model) args.push('-m', agent.model);
     args.push('-');
     const res = await spawnCapture('codex', args, { cwd, stdin: prompt, timeoutMs, env: cliEnv(agent) });
     let text = '';
     try { text = fs.readFileSync(out, 'utf8'); fs.unlinkSync(out); } catch {}
+    if (/Failed to create unified exec process: app runtime provisioning service is unavailable/i.test(res.stderr + res.stdout))
+      return { ok: false, error: 'Codex CLI đã phản hồi nhưng dịch vụ sandbox Windows không khởi tạo được lệnh. Hãy kiểm tra kết nối trong Đội AI trước khi chạy lại nhiệm vụ.', errorKind: 'other' };
     if (res.code !== 0 || !text.trim()) return failure(res, 'Codex CLI');
     const m = /tokens used[:\s]+([\d,]+)/i.exec(res.stderr + res.stdout);
     return { ok: true, text, usage: { input: null, output: m ? Number(m[1].replace(/,/g, '')) : null }, costUsd: 0 };

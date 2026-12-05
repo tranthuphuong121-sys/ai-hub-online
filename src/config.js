@@ -65,5 +65,6 @@ export const DEFAULT_SETTINGS = {
   agentTimeoutMin: 20,
   testTimeoutMin: 10,
   cooldownMin: 15,
+  leaderPlansOnly: true,
   defaultBudget: { maxAgentRuns: 80, maxApiCostUsd: 0, maxMinutes: 240 },
 };

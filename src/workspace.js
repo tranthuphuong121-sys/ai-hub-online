@@ -11,7 +11,7 @@ export async function git(cwd, args, opts = {}) {
   return r;
 }
 
-export async function initWorkspace(projectId, { title, goal }) {
+export async function initWorkspace(projectId, { title, goal, input }) {
   const dir = path.join(WORKSPACES_DIR, projectId);
   fs.mkdirSync(path.join(dir, '.aihub'), { recursive: true });
   await git(dir, ['init', '-b', 'main']);
@@ -19,6 +19,7 @@ export async function initWorkspace(projectId, { title, goal }) {
   await git(dir, ['config', 'user.email', 'orchestrator@aihub.local']);
   fs.writeFileSync(path.join(dir, '.gitignore'), ['__pycache__/', '*.pyc', 'node_modules/', '.venv/', 'venv/', 'dist/', 'build/', '.pytest_cache/', '.env', ''].join('\n'));
   fs.writeFileSync(path.join(dir, '.aihub', 'REQUIREMENTS.md'), `# ${title}\n\n## Mục tiêu đã thống nhất\n\n${goal}\n`);
+  if (input) fs.writeFileSync(path.join(dir, '.aihub', 'INPUT.md'), input);
   fs.writeFileSync(path.join(dir, '.aihub', 'RULES.md'), [
     '# Quy tắc dự án (bắt buộc với mọi AI)',
     '- Đọc REQUIREMENTS.md, DECISIONS.md và LESSONS.md trước khi làm việc.',

@@ -59,11 +59,25 @@ const who = (id) => `${av(id)}<b>${esc(agentName(id))}</b>`;
 
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 4000); }
 
+class HubConnectionError extends Error {
+  constructor(cause) {
+    super('Không kết nối được với máy chủ AI Hub.', { cause });
+  }
+}
+
 async function api(method, path, body) {
-  const r = await fetch(path, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` }, body: body ? JSON.stringify(body) : undefined });
-  const data = await r.json().catch(() => ({}));
+  let r, raw;
+  try {
+    r = await fetch(path, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` }, body: body ? JSON.stringify(body) : undefined });
+    raw = await r.text();
+  } catch (error) { throw new HubConnectionError(error); }
+  let data;
+  try { data = JSON.parse(raw); } catch {
+    if (r.ok) throw new HubConnectionError(new Error('Máy chủ trả về dữ liệu không hợp lệ'));
+    data = {};
+  }
   if (r.status === 401) { showLogin(); throw new Error('Cần mã truy cập'); }
-  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(data?.error || `HTTP ${r.status}`), { status: r.status });
   return data;
 }
 async function act(btn, fn, okMsg, rerender = true) {
@@ -72,6 +86,10 @@ async function act(btn, fn, okMsg, rerender = true) {
 }
 
 function showLogin() {
+  es?.close();
+  es = null;
+  pageDisconnected = false;
+  clearTimeout(bootRetry);
   $('#nav').hidden = true;
   $('#main').innerHTML = `<div class="card login leafy"><h1>AI Hub</h1><p class="sub">Nhập mã truy cập (in ra khi khởi động máy chủ, lưu tại <span class="mono">data/access-token.txt</span>).</p>
     <form id="lf"><input id="tk" type="password" autocomplete="current-password" placeholder="Mã truy cập"><div class="row" style="margin-top:12px"><button class="primary">Vào văn phòng</button></div></form></div>`;
@@ -80,10 +98,25 @@ function showLogin() {
 
 // ---------- thời gian thực ----------
 let es = null;
+let pageDisconnected = false;
+let bootRetry;
+let renderVersion = 0;
+function showPageError(error, retry) {
+  pageDisconnected = error instanceof HubConnectionError;
+  $('#main').innerHTML = `<div class="card" role="status"><p>${esc(error.message)}</p>
+    ${pageDisconnected ? '<p class="small muted">Kiểm tra cửa sổ đang chạy AI Hub trên máy chủ. Nếu cửa sổ đã đóng, mở lại Mo-AI-Hub.cmd.</p>' : ''}
+    <button id="retry-page">Thử lại</button></div>`;
+  $('#retry-page').onclick = retry;
+}
+
 function connectEvents() {
   if (es) es.close();
   es = new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}`);
-  es.onopen = () => { const l = $('#live'); if (l) { l.classList.add('on'); l.textContent = 'Đang kết nối thời gian thực'; } };
+  es.onopen = () => {
+    const l = $('#live');
+    if (l) { l.classList.add('on'); l.textContent = 'Đang kết nối thời gian thực'; }
+    if (pageDisconnected) render();
+  };
   es.onerror = () => { const l = $('#live'); if (l) { l.classList.remove('on'); l.textContent = 'Mất kết nối — đang thử lại'; } };
   es.onmessage = (m) => {
     let ev = {}; try { ev = JSON.parse(m.data); } catch {}
@@ -105,7 +138,15 @@ async function refreshBadge() {
 }
 
 async function boot() {
-  try { META = await api('GET', '/api/meta'); } catch { return; }
+  clearTimeout(bootRetry);
+  try { META = await api('GET', '/api/meta'); } catch (error) {
+    if (error.message !== 'Cần mã truy cập') {
+      showPageError(error, boot);
+      if (error instanceof HubConnectionError) bootRetry = setTimeout(boot, 3000);
+    }
+    return;
+  }
+  pageDisconnected = false;
   buildNav();
   connectEvents();
   window.onhashchange = render;
@@ -114,26 +155,37 @@ async function boot() {
 }
 
 async function render() {
+  const version = ++renderVersion;
   route = location.hash.slice(2).split('/').map(decodeURIComponent);
   $('#nav').classList.remove('open');
   const navKey = route[0] === 'project' ? 'projects' : route[0];
   document.querySelectorAll('#nav a[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === navKey));
   const v = VIEWS[route[0]] || VIEWS.office;
   try {
-    AGENTS = await api('GET', '/api/agents');
+    const agents = await api('GET', '/api/agents');
+    if (version !== renderVersion) return;
+    AGENTS = agents;
     const [ap, ho] = await refreshBadge();
+    if (version !== renderVersion) return;
     const scroll = window.scrollY;
-    $('#main').innerHTML = await v.html({ ap, ho });
+    const html = await v.html({ ap, ho });
+    if (version !== renderVersion || $('#nav').hidden) return;
+    pageDisconnected = false;
+    $('#main').innerHTML = html;
     window.scrollTo(0, scroll);
     v.after?.();
     bindCommon();
-  } catch (e) { if (!/mã truy cập/.test(e.message)) $('#main').innerHTML = `<div class="card">Lỗi: ${esc(e.message)}</div>`; }
+  } catch (e) {
+    if (version === renderVersion && e.message !== 'Cần mã truy cập' && !$('#nav').hidden) showPageError(e, render);
+  }
 }
 
 // =====================================================================================
 // VĂN PHÒNG
 // =====================================================================================
 const OFF = { snap: null, sel: null, poll: 0, prefs: store.get('aihub_office', { effects: !matchMedia('(prefers-reduced-motion: reduce)').matches, weather: 'sun' }), sound: 'off' };
+const OFFICE_ART = [['chibi', 'Chibi Cartoon'], ['anime', 'Anime 2D'], ['isometric', 'Isometric 3D · Cartoon & Gamification']];
+if (!OFFICE_ART.some(([id]) => id === OFF.prefs.style)) OFF.prefs.style = 'chibi';
 
 function setupCard() {
   const ready = AGENTS.filter((a) => a.usable && a.kind !== 'manual');
@@ -146,27 +198,68 @@ function setupCard() {
 }
 
 const officeHtml = async () => `${setupCard()}
-  <div class="office-top"><div><h1>Văn phòng AI</h1><p class="sub" id="ophase" style="margin:0">Đang tải…</p></div>
+  <section id="office-space"><div class="office-top"><div><h1>Văn phòng AI</h1><p class="sub" id="ophase" style="margin:0">Đang tải…</p></div>
     <div class="office-tools">
+      <label class="small office-art-label">Phong cách <select id="o-art">${OFFICE_ART.map(([id, label]) => `<option value="${id}" ${OFF.prefs.style === id ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
       <label class="small" style="margin:0">Thời tiết <select id="o-weather">${[['sun', 'Nắng'], ['cloud', 'Mây'], ['rain', 'Mưa']].map(([k, t]) => `<option value="${k}" ${OFF.prefs.weather === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="small" style="margin:0">Ánh sáng <select id="o-light">${[['auto', 'Theo giờ'], ['day', 'Luôn sáng']].map(([k, t]) => `<option value="${k}" ${(OFF.prefs.light || 'auto') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="small" style="margin:0">Âm thanh <select id="o-sound">${[['off', 'Tắt'], ['rain', 'Mưa'], ['nature', 'Thiên nhiên'], ['office', 'Văn phòng']].map(([k, t]) => `<option value="${k}" ${OFF.sound === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="small" style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="o-effects" style="width:auto" ${OFF.prefs.effects ? 'checked' : ''}> Hiệu ứng</label>
+      <button id="o-full">Toàn màn hình</button><button id="o-minus" aria-label="Thu nhỏ">−</button><button id="o-plus" aria-label="Phóng to">+</button><button id="o-fit">Vừa màn hình</button>
     </div></div>
-  <div class="office-layout"><div class="scene" id="scene"></div>
+  <div class="office-layout"><div id="scene-scroll" tabindex="0" aria-label="Sơ đồ văn phòng"><div class="scene" id="scene"></div></div>
     <div class="side">
-      <div class="card detail" id="odetail"></div>
+      <div class="card detail" id="odetail" hidden></div>
       <div class="card"><h2>Đội AI</h2><div id="roster"></div></div>
       <div class="card"><h2>Trao đổi thật gần đây</h2><div class="feed" id="feed"></div></div>
-    </div></div>`;
+    </div></div></section>`;
 
 function officeAfter() {
+  const space = $('#office-space');
+  const scroller = $('#scene-scroll');
+  const setZoom = (zoom) => {
+    OFF.zoom = Math.min(3, Math.max(1, zoom));
+    $('#scene').style.width = `${OFF.zoom * 100}%`;
+    scroller.classList.toggle('zoomed', OFF.zoom > 1);
+  };
+  setZoom(OFF.zoom || 1);
+  $('#o-plus').onclick = () => setZoom(OFF.zoom + 0.25);
+  $('#o-minus').onclick = () => setZoom(OFF.zoom - 0.25);
+  $('#o-fit').onclick = () => { setZoom(1); scroller.scrollTo(0, 0); };
+  $('#o-full').onclick = async () => {
+    if (document.fullscreenElement === space) return document.exitFullscreen();
+    if (space.classList.contains('office-expanded')) return space.classList.remove('office-expanded');
+    try { await space.requestFullscreen(); } catch { space.classList.add('office-expanded'); }
+    space.focus();
+  };
+  space.tabIndex = -1;
+  space.onkeydown = (event) => {
+    if (event.key === 'Escape') space.classList.remove('office-expanded');
+  };
+  let pan;
+  scroller.onpointerdown = (event) => {
+    if (OFF.zoom <= 1 || event.pointerType !== 'mouse' || event.button !== 0) return;
+    pan = { x: event.clientX, y: event.clientY, left: scroller.scrollLeft, top: scroller.scrollTop };
+  };
+  scroller.onpointermove = (event) => {
+    if (!pan || !event.buttons) return;
+    const dx = event.clientX - pan.x, dy = event.clientY - pan.y;
+    if (Math.hypot(dx, dy) < 5) return;
+    scroller.setPointerCapture(event.pointerId);
+    scroller.scrollTo(pan.left - dx, pan.top - dy);
+  };
+  scroller.onpointerup = scroller.onpointercancel = () => { pan = null; };
   Office.mount($('#scene'), {
     onAgent: (id) => { OFF.sel = { type: 'agent', id }; drawSide(); },
     onRoom: (id) => { OFF.sel = { type: 'room', id }; drawSide(); },
     onMessage: (m) => { OFF.sel = { type: 'msg', m }; drawSide(); },
   });
   Office.setPrefs(OFF.prefs);
+  $('#o-art').onchange = (event) => {
+    OFF.prefs.style = event.target.value;
+    store.set('aihub_office', OFF.prefs);
+    Office.setPrefs(OFF.prefs);
+  };
   $('#o-weather').onchange = (e) => { OFF.prefs.weather = e.target.value; store.set('aihub_office', OFF.prefs); Office.setPrefs(OFF.prefs); };
   $('#o-light').onchange = (e) => { OFF.prefs.light = e.target.value; store.set('aihub_office', OFF.prefs); Office.setPrefs(OFF.prefs); officeLive(); };
   $('#o-effects').onchange = (e) => { OFF.prefs.effects = e.target.checked; store.set('aihub_office', OFF.prefs); Office.setPrefs(OFF.prefs); };
@@ -191,15 +284,18 @@ async function officeLive() {
 
 function drawSide() {
   const s = OFF.snap; if (!s || !$('#roster')) return;
-  const order = { working: 0, waiting_user: 1, idle: 2, resting: 3, offline: 4 };
-  $('#roster').innerHTML = [...s.agents].sort((a, b) => order[a.state] - order[b.state]).map((a) => `<div class="roster-item" data-agent="${esc(a.id)}">
+  const connected = s.agents.filter((a) => a.enabled && a.status === 'connected');
+  connected.sort((a, b) => Number(b.state === 'working') - Number(a.state === 'working'));
+  $('#roster').innerHTML = connected.map((a) => `<div class="roster-item" data-agent="${esc(a.id)}">
     ${av(a.id, 34)}<div style="min-width:0"><div class="nm"><span class="dot ${a.state}"></span> ${esc(a.name)}</div><div class="lb">${esc(a.label)}</div>
-    ${a.project ? `<div class="lb">Dự án: <a href="#/project/${a.project.id}">${esc(a.project.title)}</a></div>` : ''}</div></div>`).join('');
+    ${a.project ? `<div class="lb">Dự án: <a href="#/project/${a.project.id}">${esc(a.project.title)}</a></div>` : ''}</div></div>`).join('')
+    || '<div class="small muted">Chưa có AI nào kết nối thành công.</div>';
   $('#feed').innerHTML = s.messages.length ? s.messages.map((m, i) => `<div class="f" data-msg="${i}"><b>${esc(agentName(m.from))}</b>${m.to ? ` → ${esc(agentName(m.to === 'general' ? 'all' : m.to))}` : ''} <span class="muted">${fmtShort(m.at)}${m.task ? ` · ${esc(m.task)}` : ''}</span><div>${esc(String(m.content).slice(0, 160))}${String(m.content).length > 160 ? '…' : ''}</div></div>`).join('')
     : '<div class="muted small">Chưa có trao đổi nào trong 10 phút qua.</div>';
   $('#roster').onclick = (e) => { const r = e.target.closest('[data-agent]'); if (r && !e.target.closest('a')) { OFF.sel = { type: 'agent', id: r.dataset.agent }; drawSide(); } };
   $('#feed').onclick = (e) => { const r = e.target.closest('[data-msg]'); if (r) { OFF.sel = { type: 'msg', m: s.messages[r.dataset.msg] }; drawSide(); } };
-  $('#odetail').innerHTML = detailHtml();
+  $('#odetail').hidden = !OFF.sel;
+  $('#odetail').innerHTML = OFF.sel ? `<button class="ghost office-detail-close" data-act="unsel" aria-label="Đóng chi tiết">Đóng</button>${detailHtml()}` : '';
 }
 
 function detailHtml() {
@@ -224,7 +320,7 @@ function detailHtml() {
       <p class="small" style="margin:8px 0">${esc(a.label)}${a.since ? ` · từ ${fmtShort(a.since)}` : ''}</p>
       ${a.task ? `<div class="small">Nhiệm vụ: <b>${esc(a.task.key)}</b> ${esc(a.task.title)}</div>` : ''}${a.project ? `<div class="small">Dự án: <a href="#/project/${a.project.id}">${esc(a.project.title)}</a></div>` : ''}
       ${m ? `<div class="kpis" style="grid-template-columns:repeat(3,1fr);margin-top:10px"><div class="kpi"><span>Hoàn thành</span><b>${pct(m.completionRate)}</b></div><div class="kpi"><span>Đạt lần đầu</span><b>${pct(m.firstPassRate)}</b></div><div class="kpi"><span>Lượt gọi</span><b>${m.runs}</b></div></div>` : ''}
-      ${tasks.length ? `<h3 style="margin-top:10px">Việc được giao</h3>${tasks.map((t) => `<div class="small">${esc(t.key)} ${esc(t.title)} ${pill(t.status)} <span class="muted">(${t.executor_id === a.id ? 'thực hiện' : 'kiểm tra'})</span></div>`).join('')}` : ''}
+      ${tasks.length ? `<h3 style="margin-top:10px">Việc được giao</h3>${tasks.map((t) => `<div class="small"><a href="#/project/${esc(t.projectId)}/tasks">${esc(t.key)} ${esc(t.title)}</a> ${pill(t.status)} <span class="muted">(${t.executor_id === a.id ? 'thực hiện' : 'kiểm tra'})</span></div>`).join('')}` : ''}
       <div class="row" style="margin-top:12px">${a.usable ? `<a class="btn" href="#/chat/agent:${esc(a.id)}">Chat riêng</a>` : ''}<a class="btn" href="#/agents">Hồ sơ năng lực</a><button class="ghost" data-act="unsel">Đóng</button></div>`;
   }
   // phòng
@@ -246,46 +342,332 @@ function detailHtml() {
 // =====================================================================================
 // CHAT + HỘI ĐỒNG
 // =====================================================================================
+const CHAT_TOPICS = [['accounting', 'Kế toán'], ['business', 'Nghiệp vụ'], ['coding', 'Lập trình'], ['testing', 'Kiểm thử'],
+  ['research', 'Nghiên cứu'], ['documentation', 'Tài liệu'], ['creative', 'Sáng tạo'], ['other', 'Khác']];
+const topicLabel = (k) => CHAT_TOPICS.find(([key]) => key === k)?.[1] || k;
+const inTopic = (m, topic) => !topic || (m.meta?.topics || []).includes(topic);
+const dayKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+function dayLabel(t) {
+  const d = new Date(t), today = new Date();
+  const diff = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  if (diff === 0) return 'Hôm nay';
+  if (diff === 1) return 'Hôm qua';
+  return d.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+}
 function chatLogHtml(msgs, channel) {
   if (!msgs.length) return `<div class="empty">${channel === 'council' ? 'Đặt một câu hỏi quan trọng — mỗi AI trả lời độc lập kèm căn cứ, rồi chủ tọa tổng hợp theo bằng chứng.' : 'Chưa có tin nhắn.'}</div>`;
+  let prevDay = '';
   const out = msgs.map((m) => {
-    if (m.author === 'user') return `<div class="bubble me">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : ''}${esc(m.content)}<div class="small muted" style="text-align:right">${fmtShort(m.created_at)}</div></div>`;
-    if (m.author === 'system') return `<div class="bubble sys">${esc(m.content)}</div>`;
-    const verdict = m.meta?.phase === 'verdict';
-    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.via === 'handoff' ? ' · bán tự động' : ''} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${esc(m.content)}</div>`;
+    const dk = dayKey(m.created_at);
+    const sep = dk !== prevDay ? `<div class="daysep"><span>${esc(dayLabel(m.created_at))}</span></div>` : '';
+    prevDay = dk;
+    return sep + bubbleHtml(m, channel);
   });
   const last = msgs[msgs.length - 1];
   if (last.author === 'user' && Date.now() - last.created_at < 10 * 60000) out.push('<div class="bubble sys">Đang chờ AI trả lời <span class="typing-dots"><span></span><span></span><span></span></span></div>');
   return out.join('');
 }
+function bubbleHtml(m, channel) {
+  {
+    if (m.author === 'user') return `<div class="bubble me">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : ''}<span data-order-text>${esc(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)}</div>
+      ${channel === 'council' ? '' : m.projectId ? `<a href="#/project/${esc(m.projectId)}/tasks">Xem việc đã giao</a>` : `<button type="button" class="ghost small" data-work-order="${m.id}" data-order-agent="${esc(m.meta?.agentId || '')}">Giao việc</button>`}</div>`;
+    if (m.author === 'system') return `<div class="bubble sys">${esc(m.content)}</div>`;
+    const verdict = m.meta?.phase === 'verdict';
+    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.via === 'handoff' ? ' · bán tự động' : ''} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${esc(m.content)}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}</div>`;
+  }
+}
 
-async function chatHtml(channel) {
-  const msgs = await api('GET', `/api/chat/${encodeURIComponent(channel)}`);
+async function chatHtml(channel, topic = '') {
+  if (channel !== 'general') topic = '';
+  const all = await api('GET', `/api/chat/${encodeURIComponent(channel)}`);
+  const msgs = all.filter((m) => inTopic(m, topic));
+  // Mục lĩnh vực của Chat chung: số câu hỏi + lần gần nhất, mục có tin mới nhất lên trên.
+  const sections = channel === 'general' ? CHAT_TOPICS.map(([key, label]) => {
+    const asks = all.filter((m) => m.author === 'user' && inTopic(m, key));
+    return { key, label, n: asks.length, last: asks.at(-1)?.created_at || 0 };
+  }).filter((x) => x.n).sort((a, b) => b.last - a.last) : [];
   const isCouncil = channel === 'council';
   const agentId = channel.startsWith('agent:') ? channel.slice(6) : null;
   const a = agentId && AGENTS.find((x) => x.id === agentId);
   const chans = [['general', 'Chat chung', true], ...AGENTS.filter((x) => x.enabled && x.kind !== 'api').map((x) => [`agent:${x.id}`, x.name, x.usable])];
-  const title = isCouncil ? 'Hội đồng AI' : agentId ? `Chat riêng với ${a?.name || agentId}` : 'Chat chung của đội';
+  const title = isCouncil ? 'Hội đồng AI' : agentId ? `Chat riêng với ${a?.name || agentId}` : topic ? `Chat chung · ${topicLabel(topic)}` : 'Chat chung của đội';
   const hint = isCouncil ? 'Mỗi AI đã kết nối trả lời độc lập; quyết định dựa trên bằng chứng, không theo số đông.'
     : agentId ? (a?.usable ? `${esc(a.providerLabel)} · trả lời bằng lời gọi thật` : `${esc(a?.name || agentId)} chưa kết nối — sẽ không có câu trả lời.`)
-      : 'Gõ @id (vd @claude, @chatgpt) để gọi đích danh; không thì bộ điều phối chọn AI phù hợp nhất.';
+      : `${topic ? `Chỉ hiện tin thuộc mục ${esc(topicLabel(topic))}; AI chỉ đọc lịch sử của mục này. ` : 'Tin nhắn tự xếp vào các mục lĩnh vực bên trái. '}Gõ @id (vd @claude, @chatgpt) để gọi đích danh; không thì bộ điều phối chọn AI phù hợp nhất.`;
   return `<h1>${isCouncil ? 'Hội đồng AI' : 'Chat'}</h1><p class="sub">${isCouncil ? 'Dùng cho quyết định quan trọng: kiến trúc, lựa chọn công nghệ, tranh chấp.' : 'Trò chuyện thật với đội AI. Mọi câu trả lời đều đến từ AI đã kết nối.'}</p>
   <div class="chatwrap" ${isCouncil ? 'style="grid-template-columns:1fr"' : ''}>
-    ${isCouncil ? '' : `<div class="card chanlist">${chans.map(([c, n, on]) => `<a href="#/chat/${encodeURIComponent(c)}" class="${c === channel ? 'on' : ''}">${c === 'general' ? icon('chat') : av(c.slice(6), 26)}<span>${esc(n)}</span><span class="st ${on ? 'on' : ''}"></span></a>`).join('')}
+    ${isCouncil ? '' : `<div class="card chanlist">${chans.map(([c, n, on]) => `<a href="#/chat/${encodeURIComponent(c)}" class="${c === channel && !topic ? 'on' : ''}">${c === 'general' ? icon('chat') : av(c.slice(6), 26)}<span>${esc(n)}${c === 'general' && channel === 'general' ? ' <span class="small muted">(tất cả)</span>' : ''}</span><span class="st ${on ? 'on' : ''}"></span></a>${c === 'general' && sections.length ? `<div class="topiclist">${sections.map((x) => `<a href="#/chat/general/${x.key}" class="${x.key === topic ? 'on' : ''}"><span>${esc(x.label)}</span><span class="small muted">${x.n} · ${esc(dayLabel(x.last))}</span></a>`).join('')}</div>` : ''}`).join('')}
       <a href="#/council">${icon('council')}<span>Hội đồng AI</span></a></div>`}
-    <div class="card chatbox"><header><b>${esc(title)}</b><div class="small muted">${hint}</div></header>
-      <div class="chatlog" id="chatlog" data-channel="${esc(channel)}">${chatLogHtml(msgs, channel)}</div>
-      <form class="chatform" id="chatf"><textarea id="chatin" placeholder="${isCouncil ? 'Câu hỏi cho hội đồng…' : 'Nhập tin nhắn… (Enter để gửi, Shift+Enter xuống dòng)'}"></textarea><button class="primary">Gửi</button></form></div></div>`;
+    <div class="card chatbox"><header><b>${esc(title)}</b><div class="small muted">${hint}</div>
+      <details id="chat-search"><summary>Tìm trong lịch sử</summary>
+        <form id="chat-search-form" class="row"><label>Từ khóa <input name="query" required maxlength="200" type="search"></label><button>Tìm</button></form>
+        <div id="chat-search-result" aria-live="polite"></div></details>
+      <details id="chat-topics"><summary>Lĩnh vực đã hỏi</summary>
+        <label>Khoảng thời gian <select id="topic-days"><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="0">Tất cả</option></select></label>
+        <div id="topic-results"></div></details></header>
+      <div class="chatlog" id="chatlog" data-channel="${esc(channel)}" data-topic="${esc(topic)}">${chatLogHtml(msgs, channel)}</div>
+      ${isCouncil ? '' : `<div id="chat-controls" class="chat-controls">
+        ${agentId ? `<span>AI: ${esc(a?.name || agentId)}</span>` : `<label>Chọn AI <input id="chat-agent" list="chat-agents" placeholder="Tự động" autocomplete="off"></label>
+        <datalist id="chat-agents">${AGENTS.filter((x) => x.kind !== 'api').map((x) => `<option value="${esc(x.id)}">${esc(x.name)} · ${x.usable ? 'Khả dụng' : 'Chưa kết nối'}</option>`).join('')}</datalist>`}
+        <label>Model <input id="chat-model" list="chat-models" placeholder="Mặc định của AI" autocomplete="off"></label><datalist id="chat-models"></datalist>
+        <span id="chat-target" class="small muted"></span>
+        <div id="chat-workspace" class="row"></div></div>`}
+      <form class="chatform" id="chatf"><textarea id="chatin" placeholder="${isCouncil ? 'Câu hỏi cho hội đồng…' : 'Nhập tin nhắn… (Enter để gửi, Shift+Enter xuống dòng)'}"></textarea><button class="primary">Gửi</button></form></div></div><dialog id="work-order-dialog"></dialog>`;
 }
 function chatAfter() {
   const log = $('#chatlog'); log.scrollTop = log.scrollHeight;
-  const send = () => {
-    const text = $('#chatin').value.trim(); if (!text) return;
-    $('#chatin').value = '';
-    act(null, () => api('POST', '/api/chat', { channel: log.dataset.channel, text }), null, false).then(() => chatLive({ type: 'chat', channel: log.dataset.channel }));
+  const channel = log.dataset.channel;
+  const input = $('#chatin');
+  const form = $('#chatf');
+  const prefs = setupChatControls(channel);
+  setupWorkOrder(log, channel, prefs);
+  setupChatSearch(channel, prefs);
+  setupChatTopics(channel);
+  input.value = store.get(`chat-draft:${channel}`, '');
+  input.oninput = () => store.set(`chat-draft:${channel}`, input.value);
+  const send = async () => {
+    const draft = input.value;
+    const text = draft.trim();
+    if (!text || form.elements[1].disabled) return;
+    const options = prefs();
+    if (options.workspaceMode === 'propose' && (!options.workspaceId || !options.file || !options.agentId)) {
+      const missing = [];
+      if (!options.workspaceId) missing.push('thư mục');
+      if (!options.file) missing.push('tên tệp văn bản');
+      if (!options.agentId) missing.push('AI cụ thể (không để Tự động)');
+      $('#chat-workspace-help')?.focus();
+      toast(`Chế độ Đề xuất sửa tệp đang thiếu: ${missing.join(', ')}. Hoặc chuyển sang "Chat chỉ đọc" để trò chuyện bình thường.`);
+      return;
+    }
+    const topic = log.dataset.topic || undefined;
+    const result = await act(form.elements[1], () => api('POST', '/api/chat', { channel, text, ...options, topic }), null, false);
+    if (!result) return;
+    if (input.value === draft) { input.value = ''; input.oninput(); }
+    chatLive({ type: 'chat', channel });
   };
   $('#chatf').onsubmit = (e) => { e.preventDefault(); send(); };
-  $('#chatin').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
+  input.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
+}
+
+function setupWorkOrder(log, channel, prefs) {
+  const dialog = $('#work-order-dialog');
+  log.onclick = (event) => {
+    const trigger = event.target.closest('[data-work-order]');
+    if (!trigger) return;
+    const text = trigger.closest('.bubble').querySelector('[data-order-text]').textContent;
+    const selection = prefs();
+    const preferred = trigger.dataset.orderAgent || selection.agentId;
+    const agents = AGENTS.filter((a) => a.kind === 'cli' && a.usable);
+    dialog.innerHTML = `<form id="work-order-form"><h2>Giao việc từ Chat</h2>
+      <label>Mẫu việc<select name="template"><option value="review">Kiểm tra và đề xuất sửa</option><option value="report">Đọc đầu vào và lập báo cáo</option></select></label>
+      <label>Tên phiếu<input name="title" required maxlength="150" value="${esc(text.trim().slice(0, 100))}"></label>
+      <label>Mục tiêu<textarea name="goal" required maxlength="12000">${esc(text.slice(0, 12000))}</textarea></label>
+      <label>AI phụ trách<select name="agentId" required><option value="">Chọn AI</option>${agents.map((a) => `<option value="${esc(a.id)}" ${a.id === preferred ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
+      <label>Tiêu chí nghiệm thu, mỗi dòng một mục<textarea name="acceptance" required></textarea></label>
+      ${selection.workspaceId && selection.file ? `<label><input type="checkbox" name="includeFile" style="width:auto"> Đính kèm bản sao tệp ${esc(selection.file)} vào dự án</label><p class="small muted">Tệp cần quyền đọc còn hiệu lực. AI thực hiện và AI kiểm tra dự án có thể xem bản sao.</p>` : ''}
+      <p class="small muted">Việc chạy trong workspace riêng của Hub. Bạn duyệt kết quả tại mục Phê duyệt.</p>
+      <div class="row"><button class="primary" ${agents.length ? '' : 'disabled'}>Bắt đầu</button><button type="button" id="work-order-close">Đóng</button></div></form>`;
+    const form = $('#work-order-form');
+    const criteria = () => {
+      form.elements.acceptance.value = form.elements.template.value === 'review'
+        ? 'Nêu phát hiện kèm bằng chứng.\nLiệt kê đề xuất sửa theo mức ưu tiên.'
+        : 'Tóm tắt nội dung chính.\nNêu kết luận, căn cứ và dữ liệu còn thiếu.';
+    };
+    criteria();
+    form.elements.template.onchange = () => {
+      if (!form.elements.acceptance.dataset.edited) criteria();
+    };
+    form.elements.acceptance.oninput = () => { form.elements.acceptance.dataset.edited = 'true'; };
+    $('#work-order-close').onclick = () => dialog.close();
+    form.onsubmit = async (submit) => {
+      submit.preventDefault();
+      const body = Object.fromEntries(new FormData(form));
+      if (body.includeFile) Object.assign(body, { workspaceId: selection.workspaceId, file: selection.file });
+      const project = await act(submit.submitter, () => api('POST',
+        `/api/chat/${encodeURIComponent(channel)}/${trigger.dataset.workOrder}/work-order`, body), null, false);
+      if (project?.id) { dialog.close(); location.hash = `#/project/${project.id}/tasks`; }
+    };
+    dialog.showModal();
+  };
+}
+
+function setupChatSearch(channel, prefs) {
+  const form = $('#chat-search-form');
+  const result = $('#chat-search-result');
+  let version = 0;
+  $('#chat-workspace')?.addEventListener('workspace-change', () => {
+    version++;
+    result.textContent = '';
+  });
+  async function search(query, workspaceId, before) {
+    const id = ++version;
+    const params = new URLSearchParams({ q: query });
+    if (workspaceId) params.set('workspaceId', workspaceId);
+    if (before) params.set('before', before);
+    if (!before) result.textContent = 'Đang tìm…';
+    try {
+      const data = await api('GET', `/api/chat/${encodeURIComponent(channel)}/search?${params}`);
+      if (id !== version) return;
+      result.querySelector('[data-search-more]')?.remove();
+      if (!before) result.innerHTML = '';
+      if (!data.messages.length) { result.textContent = 'Không tìm thấy tin nhắn trong phạm vi này.'; return; }
+      result.insertAdjacentHTML('beforeend', data.messages.map((m) => `<article class="chat-search-item">
+        <div class="small muted">${esc(m.author === 'user' ? 'Bạn' : agentName(m.author))} · ${fmtTime(m.created_at)}</div>
+        <div>${esc(m.content)}</div></article>`).join(''));
+      if (data.before) {
+        const more = document.createElement('button');
+        more.dataset.searchMore = 'true';
+        more.textContent = 'Xem kết quả cũ hơn';
+        more.onclick = () => { more.disabled = true; search(query, workspaceId, data.before); };
+        result.append(more);
+      }
+    } catch (error) {
+      if (id === version) result.textContent = error.message;
+    }
+  }
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const query = new FormData(form).get('query').trim();
+    if (query) search(query, prefs().workspaceId);
+  };
+}
+
+function setupChatControls(channel) {
+  const panel = $('#chat-workspace');
+  if (!panel) return () => ({});
+  const fixed = channel.startsWith('agent:') ? channel.slice(6) : '';
+  const choice = $('#chat-agent');
+  const model = $('#chat-model');
+  const key = `chat-workspace:${channel}`;
+  const fileKey = `chat-file:${channel}`;
+  const modeKey = `chat-workspace-mode:${channel}`;
+  const selected = () => fixed || choice?.value.trim();
+  let current = store.get(key, null);
+  let mode = store.get(modeKey, 'read') === 'propose' ? 'propose' : 'read';
+  let local = false;
+  const syncAgent = () => {
+    const agent = AGENTS.find((item) => item.id === selected());
+    model.disabled = !agent || agent.kind === 'manual';
+    model.placeholder = agent?.model || 'Mặc định của AI';
+    const known = [...new Set(AGENTS.filter((item) => item.provider === agent?.provider && item.model).map((item) => item.model))];
+    $('#chat-models').innerHTML = known.map((id) => `<option value="${esc(id)}"></option>`).join('');
+    $('#chat-target').textContent = agent ? `Lượt gửi đến ${agent.name}` : 'Tự động hoặc dùng @id';
+  };
+  syncAgent();
+  if (choice) choice.oninput = () => { model.value = ''; syncAgent(); };
+  const draw = () => {
+    if (!local) {
+      panel.textContent = 'Kết nối thư mục trên máy chạy Hub.';
+      return;
+    }
+    panel.innerHTML = current ? `<b>${esc(current.name)}</b>
+      <button data-work="open">Mở thư mục</button><button data-work="pick">Đổi thư mục</button><button data-work="disconnect">Ngắt kết nối</button>
+      <label>Tệp văn bản <input id="chat-file" placeholder="Ví dụ README.md"></label>
+      <button data-work="once">Xin đọc một lượt</button><button data-work="session">Xin đọc trong 1 giờ</button>
+      <a href="#/inbox">Phê duyệt</a>` : '<button data-work="pick">Kết nối thư mục</button>';
+    panel.insertAdjacentHTML('beforeend', `${current ? '' : '<button data-work="path">Nhập đường dẫn</button>'}
+      <div class="chat-file-actions" role="group" aria-label="Chế độ Chat">
+        <button type="button" data-work="read" aria-pressed="${mode === 'read'}">Chat chỉ đọc</button>
+        <button type="button" data-work="propose" aria-pressed="${mode === 'propose'}">Đề xuất sửa tệp</button>
+      </div>
+      <p id="chat-workspace-help" class="small muted" tabindex="-1">${mode === 'propose'
+        ? (current ? 'Chọn AI, nhập đường dẫn tệp và xin quyền đọc nếu chưa có. AI sẽ đưa đề xuất vào Phê duyệt để bạn xem trước khi áp dụng.'
+          : 'Bắt đầu bằng Kết nối thư mục hoặc Nhập đường dẫn. Sau đó chọn AI và tệp cần sửa.')
+        : 'Muốn chỉnh tệp? Chọn Đề xuất sửa tệp ở trên.'}</p>`);
+    const file = $('#chat-file');
+    if (file) {
+      file.value = store.get(fileKey, '');
+      file.oninput = () => store.set(fileKey, file.value);
+    }
+  };
+  const checkLocal = async () => {
+    try {
+      await api('GET', '/api/chat-workspaces/local');
+      local = true;
+      draw();
+    } catch (error) {
+      if (error.status === 400) return draw();
+      const reason = error.status === 404
+        ? 'Máy chủ chưa có chức năng kết nối thư mục. Hãy khởi động lại AI Hub để nạp bản mới.'
+        : error.message;
+      panel.innerHTML = `<span class="small muted">${esc(reason)}</span><button>Thử lại</button>`;
+      panel.querySelector('button').onclick = checkLocal;
+    }
+  };
+  checkLocal();
+  panel.onclick = async (event) => {
+    const button = event.target.closest('[data-work]');
+    if (!button) return;
+    const action = button.dataset.work;
+    if (action === 'propose' || action === 'read') {
+      mode = action;
+      store.set(modeKey, mode);
+      draw();
+      (mode === 'propose' ? $('#chat-file') || panel.querySelector('[data-work="pick"]')
+        : panel.querySelector('[data-work="read"]'))?.focus();
+      return;
+    }
+    if (action === 'disconnect') {
+      current = null; store.set(key, null); store.set(fileKey, ''); draw();
+      panel.dispatchEvent(new Event('workspace-change'));
+      return;
+    }
+    if (action === 'open') return act(button, () => api('POST', `/api/chat-workspaces/${current.id}/open`, {}), null, false);
+    if (action === 'once' || action === 'session') return act(button, () => api('POST', `/api/chat-workspaces/${current.id}/request`,
+      { channel, agentId: selected(), once: action === 'once', file: $('#chat-file')?.value.trim() }), 'Đã gửi yêu cầu vào Phê duyệt', false);
+    const path = action === 'path' ? prompt('Đường dẫn tuyệt đối trên máy chạy Hub') : null;
+    if (action === 'path' && !path) return;
+    const folder = await act(button, () => api('POST', '/api/chat-workspaces', path ? { path } : { pick: true }), null, false);
+    if (folder?.id) {
+      const changed = folder.id !== current?.id;
+      if (changed) store.set(fileKey, '');
+      current = folder; store.set(key, folder); draw();
+      if (changed) panel.dispatchEvent(new Event('workspace-change'));
+    }
+  };
+  return () => ({ agentId: selected() || undefined, model: model.disabled ? undefined : model.value.trim(),
+    ...(local ? { workspaceMode: mode } : {}),
+    ...(local && current ? { workspaceId: current.id, file: $('#chat-file')?.value.trim() } : {}) });
+}
+
+function setupChatTopics(channel) {
+  const details = $('#chat-topics');
+  const days = $('#topic-days');
+  const output = $('#topic-results');
+  let request = 0;
+  const load = async (key = '') => {
+    const id = ++request;
+    try {
+      const data = await api('GET', `/api/chat-topics/${encodeURIComponent(channel)}?days=${days.value}&topic=${encodeURIComponent(key)}`);
+      if (id !== request) return;
+      const point = (index, percent) => {
+        const angle = index * Math.PI * 2 / data.topics.length - Math.PI / 2;
+        return [160 + Math.cos(angle) * percent, 135 + Math.sin(angle) * percent];
+      };
+      const axes = data.topics.map((row, index) => {
+        const [x, y] = point(index, 100);
+        return `<line x1="160" y1="135" x2="${x}" y2="${y}" stroke="currentColor" opacity=".25"/>`;
+      }).join('');
+      const dots = data.topics.map((row, index) => {
+        const [x, y] = point(index, row.percent);
+        const [lx, ly] = point(index, 120);
+        return `<circle cx="${x}" cy="${y}" r="5" fill="currentColor"><title>${esc(row.label)} · ${row.count} lượt · ${Math.round(row.percent)}%</title></circle>
+          <text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle" fill="currentColor" font-size="12">${esc(row.label)}</text>`;
+      }).join('');
+      output.innerHTML = `<p class="small">${data.total} lượt hỏi · ${data.classified} đã phân loại · ${data.total - data.classified} chưa phân loại</p>`
+        + (data.classified ? `<svg class="topic-radar" viewBox="0 0 320 270" role="img" aria-label="Sơ đồ nhện theo lĩnh vực">
+          ${[25, 50, 75, 100].map((r) => `<polygon points="${data.topics.map((_, i) => point(i, r).join(',')).join(' ')}" fill="none" stroke="currentColor" opacity=".2"/>`).join('')}
+          ${axes}<polygon points="${data.topics.map((row, i) => point(i, row.percent).join(',')).join(' ')}" fill="currentColor" fill-opacity=".2" stroke="currentColor"/>${dots}</svg>
+          <p class="small muted">Một câu hỏi có thể thuộc nhiều lĩnh vực.</p>
+          <table><thead><tr><th>Lĩnh vực</th><th>Lượt</th><th>Tỷ lệ</th></tr></thead><tbody>${data.topics.map((row) =>
+          `<tr><th><button class="ghost" data-topic="${row.key}">${esc(row.label)}</button></th><td>${row.count}</td><td>${Math.round(row.percent)}%</td></tr>`).join('')}</tbody></table>
+          ${key ? `<ul>${data.messages.map((m) => `<li>${esc(m.content)}</li>`).join('') || '<li>Không có câu hỏi.</li>'}</ul>` : ''}` :
+          '<p class="small muted">Chưa có câu hỏi được phân loại trong khoảng thời gian này.</p>');
+    } catch (error) { if (id === request) output.textContent = error.message; }
+  };
+  details.ontoggle = () => { if (details.open) load(); };
+  days.onchange = () => load();
+  output.onclick = (event) => { const key = event.target.closest('[data-topic]')?.dataset.topic; if (key) load(key); };
 }
 async function chatLive(ev) {
   const log = $('#chatlog'); if (!log) return;
@@ -293,7 +675,8 @@ async function chatLive(ev) {
   const ch = log.dataset.channel;
   if (ev.channel && ev.channel !== ch) return;
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-  log.innerHTML = chatLogHtml(await api('GET', `/api/chat/${encodeURIComponent(ch)}`), ch);
+  const topic = log.dataset.topic || '';
+  log.innerHTML = chatLogHtml((await api('GET', `/api/chat/${encodeURIComponent(ch)}`)).filter((m) => inTopic(m, topic)), ch);
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 
@@ -421,6 +804,16 @@ const projFiles = filesHtml;
 const projLog = () => '<div class="card" id="plog">Đang tải…</div>';
 
 function approvalItem(a) {
+  if (a.kind === 'workspace_edit') {
+    let edit;
+    try { edit = JSON.parse(a.detail); } catch { edit = {}; }
+    return `<article class="card" style="box-shadow:none">
+      <h2>${esc(a.title)}</h2><p class="small">${esc(edit.summary || '')}</p>
+      <h3>Đoạn hiện tại</h3><pre>${esc(edit.before)}</pre>
+      <h3>Đoạn thay thế</h3><pre>${esc(edit.after || '(Xóa đoạn này)')}</pre>
+      <div class="row" style="margin-top:8px"><button class="primary" data-act="approve" data-id="${a.id}">Áp dụng vào tệp</button>
+      <button class="danger" data-act="reject" data-id="${a.id}">Từ chối</button></div></article>`;
+  }
   return `<div class="card" style="box-shadow:none"><div class="row spread"><b>${esc(a.title)}</b><span class="pill warn">${esc(a.kind === 'connector' ? 'gửi ra ngoài' : a.kind)}</span></div>
   ${a.project_title ? `<div class="small muted">Dự án: <a href="#/project/${a.project_id}">${esc(a.project_title)}</a></div>` : ''}
   ${a.kind === 'connector' ? '<div class="small" style="color:var(--warn)">Hành động này sẽ gửi nội dung ra ngoài (email/Zalo) bằng tài khoản đã kết nối của bạn. Kiểm tra kỹ người nhận và nội dung.</div>' : ''}
@@ -549,25 +942,49 @@ const auditTable = (rows) => `<div class="card tablewrap"><table><tr><th>Thời 
   ${rows.map((r) => `<tr><td class="small">${fmtTime(r.created_at)}</td><td>${esc(agentName(r.actor))}</td><td class="mono">${esc(r.action)}</td><td class="mono small" style="word-break:break-all">${esc(r.detail).slice(0, 400)}</td></tr>`).join('')}</table></div>`;
 
 // =====================================================================================
-// KẾT NỐI: Zalo Bot, Composio (Gmail, Google Drive)
+// KẾT NỐI: GitHub, Zalo Bot, Composio (Gmail, Google Drive, 500+ app)
 // =====================================================================================
 const LEVEL_TEXT = {
   off: 'Tắt', read: 'Chỉ đọc / nhận', approve: 'Gửi cần phê duyệt', auto_owner: 'Tự gửi cho chủ, người khác cần duyệt',
 };
 async function viewConnectors() {
-  const s = await api('GET', '/api/connectors');
-  const z = s.zalo, c = s.composio;
+  const [s, zp] = await Promise.all([api('GET', '/api/connectors'), api('GET', '/api/connectors/zalo-personal').catch((e) => ({ error: e.message, accounts: [], login: {} }))]);
+  const z = s.zalo, c = s.composio, g = s.github || { level: 'approve', repos: [] };
+  const zpThreads = zp.loggedIn && route[1] === 'zp' ? await api('GET', '/api/connectors/zalo-personal/threads').catch((e) => ({ error: e.message })) : null;
   const zchat = route[1] || '';
   const zmsgs = zchat ? await api('GET', `/api/chat/${encodeURIComponent(`zalo:${zchat}`)}`) : [];
   const log = await api('GET', '/api/chat/connectors');
   const lv = (name, cur, levels) => `<select name="level">${levels.map((l) => `<option value="${l}" ${cur === l ? 'selected' : ''}>${LEVEL_TEXT[l]}</option>`).join('')}</select>`;
   const accs = c.accounts || [];
   const accOf = (tk) => accs.find((a) => a.toolkit === tk);
-  return `<h1>Kết nối</h1><p class="sub">Chỉ dùng kênh chính thức. Mọi hành động gửi ra ngoài đều đi qua <a href="#/inbox">Phê duyệt</a> (trừ tin Zalo gửi cho chính bạn khi bạn cho phép). Khóa bí mật chỉ lưu trên máy chủ.</p>
+  const extraAccs = accs.filter((a) => !['gmail', 'googledrive'].includes(a.toolkit));
+  const ghRepos = g.repos || [];
+  const ghSelected = g.defaultRepo || ghRepos[0]?.fullName || '';
+  return `<h1>Kết nối</h1><p class="sub">Ưu tiên kênh chính thức (Zalo cá nhân là ngoại lệ, chỉ dùng tài khoản phụ). Mọi hành động gửi/ghi ra ngoài đều đi qua <a href="#/inbox">Phê duyệt</a> (trừ tin Zalo gửi cho chính bạn khi bạn cho phép). Khóa bí mật chỉ lưu trên máy chủ.</p>
   <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(360px,1fr))">
+  <div class="card leafy"><div class="row spread"><h2 style="margin:0">GitHub</h2>${g.user ? pill('connected') : g.error ? pill('error', 'Lỗi') : pill('unknown', 'Chưa cấu hình')}</div>
+    <p class="small muted">Kết nối qua <b>GitHub CLI (<span class="mono">gh</span>)</b> đã đăng nhập trên máy hoặc Personal Access Token. Xem kho mã nguồn, Issue, PR và tạo Issue có phê duyệt.</p>
+    ${g.user ? `<div class="small">Tài khoản: <a href="${esc(g.user.url)}" target="_blank" rel="noopener"><b>@${esc(g.user.login)}</b></a> · nguồn: <span class="pill ok">${g.source === 'token' ? 'Token' : 'gh CLI'}</span> · ${ghRepos.length} repo gần đây</div>` : ''}
+    ${g.error ? `<div class="small" style="color:var(--bad)">Lỗi: ${esc(g.error)}</div>` : ''}
+    <form id="ghform">
+      <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px">
+        <div><label>Mức quyền</label>${lv('github', g.level, ['off', 'read', 'approve'])}</div>
+        <div><label>Repository mặc định</label>${ghRepos.length
+          ? `<select name="defaultRepo"><option value="">(Chọn repo)</option>${ghRepos.map((r) => `<option value="${esc(r.fullName)}" ${r.fullName === ghSelected ? 'selected' : ''}>${esc(r.fullName)}${r.private ? ' 🔒' : ''}</option>`).join('')}</select>`
+          : `<input name="defaultRepo" value="${esc(g.defaultRepo || '')}" placeholder="owner/repo">`}</div>
+      </div>
+      <label>GitHub Token (tùy chọn — để trống sẽ dùng <span class="mono">gh</span> CLI) ${g.source === 'token' ? '<span class="pill ok">đã lưu</span>' : ''}</label>
+      <input name="secret" type="password" autocomplete="off" placeholder="${g.source === 'token' ? 'Đã lưu — nhập để thay' : 'ghp_... (không bắt buộc nếu gh đã đăng nhập)'}">
+      <div class="row" style="margin-top:10px"><button class="primary">Lưu & kiểm tra</button>${g.source === 'token' ? '<button type="button" data-act="ghdel">Xóa token</button>' : ''}</div>
+    </form>
+    ${g.user ? `<h3 style="margin-top:12px">Kiểm tra nhanh Repository</h3>
+      <form id="ghcheck" class="row" style="flex-wrap:nowrap"><input name="repo" value="${esc(ghSelected)}" placeholder="owner/repo"><button>Xem PR & Issue</button></form><div id="ghout"></div>
+      <details style="margin-top:8px"><summary><b>Tạo GitHub Issue</b> (luôn cần phê duyệt)</summary><form id="ghissue"><label>Repository</label><input name="repo" value="${esc(ghSelected)}" required placeholder="owner/repo"><label>Tiêu đề</label><input name="title" required><label>Nội dung</label><textarea name="body"></textarea><div class="row" style="margin-top:8px"><button class="primary">Tạo yêu cầu</button></div></form></details>` : ''}
+  </div>
+
   <div class="card leafy"><div class="row spread"><h2 style="margin:0">Zalo Bot</h2>${z.bot ? pill('connected') : z.configured ? pill('error', z.lastError ? 'Lỗi' : 'Đang kiểm tra') : pill('unknown', 'Chưa cấu hình')}</div>
     <p class="small muted">Nền tảng bot chính thức của Zalo — chỉ cần Bot Token, không cần đăng ký ứng dụng hay OA. Tạo bot: mở Zalo → tìm OA <b>Zalo Bot Manager</b> → <b>Tạo bot</b>; token được gửi qua tin nhắn Zalo cho bạn.</p>
-    ${z.bot ? `<div class="small">Bot: <b>${esc(z.bot.account_name || z.bot.id)}</b> · ${z.polling ? 'đang nhận tin (long polling)' : 'không nhận tin'}${z.lastPollAt ? ` · lần cuối ${fmtShort(z.lastPollAt)}` : ''}</div>` : ''}
+    ${z.bot ? `<div class="small">Bot: <b>${esc(z.bot.account_name || z.bot.id)}</b> · ${z.polling ? 'đang nhận tin' : 'không nhận tin'}${z.lastReceivedAt ? ` · tin gần nhất ${fmtShort(z.lastReceivedAt)}` : ''}</div>` : ''}
     ${z.lastError ? `<div class="small" style="color:var(--bad)">Lỗi: ${esc(z.lastError)}</div>` : ''}
     <form id="zform"><label>Bot Token ${z.configured ? '<span class="pill ok">đã lưu</span>' : ''}</label><input name="secret" type="password" autocomplete="off" placeholder="${z.configured ? 'Đã lưu — nhập để thay, để trống giữ nguyên' : '123456789:abc...'}">
       <label>Mức quyền</label>${lv('zalo', z.level, s.levels)}
@@ -583,15 +1000,33 @@ async function viewConnectors() {
       <form id="zsend" class="chatform" style="border:0;background:none;padding:8px 0"><textarea name="text" maxlength="2000" placeholder="Nội dung (tối đa 2000 ký tự) — sẽ tạo yêu cầu phê duyệt nếu cần"></textarea><button class="primary">Gửi</button></form>` : ''}
   </div>
 
-  <div class="card leafy"><div class="row spread"><h2 style="margin:0">Composio — Gmail & Google Drive</h2>${c.configured ? (c.error ? pill('error') : pill('connected')) : pill('unknown', 'Chưa cấu hình')}</div>
-    <p class="small muted">Composio quản lý đăng nhập OAuth chính thức của Google. Tạo API key và Auth Config (Gmail, Google Drive) trong Composio Dashboard, rồi bấm Kết nối để đăng nhập Google trong trình duyệt.</p>
+  <div class="card leafy"><div class="row spread"><h2 style="margin:0">Zalo cá nhân (tài khoản phụ)</h2>${zp.loggedIn ? pill('connected') : zp.login?.status === 'waiting' ? '<span class="pill warn">Chờ quét QR</span>' : pill('unknown', 'Chưa đăng nhập')}</div>
+    <p class="small muted">Đăng nhập <b>tài khoản Zalo phụ</b> bằng mã QR qua <span class="mono">javis-zalo</span> (bản ${esc(zp.cli || '?')}). Dùng API Zalo <b>không chính thức</b>: tài khoản có thể bị hạn chế hoặc khoá. Không dùng tài khoản đang kết nối trong Javis OS. Gửi tin luôn cần <a href="#/inbox">Phê duyệt</a>.</p>
+    ${zp.error ? `<div class="small" style="color:var(--bad)">Lỗi: ${esc(zp.error)}</div>` : ''}
+    ${zp.login?.error ? `<div class="small" style="color:var(--bad)">${esc(zp.login.error)}</div>` : ''}
+    ${zp.accounts?.length ? `<div class="small">Tài khoản: ${zp.accounts.map((a) => `<b>${esc(a.name || a.id)}</b> <span class="mono muted">${esc(a.id)}</span>${a.sharedWithJavis ? ' <span class="pill bad">trùng Javis</span>' : ''}`).join(', ')}</div>` : ''}
+    ${zp.login?.status === 'waiting' && zp.login.qr ? `<div style="text-align:center;margin:10px 0"><img src="${esc(zp.login.qr)}" alt="Mã QR Zalo" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:12px"><div class="small">Mở app Zalo trên điện thoại của <b>tài khoản phụ</b> → Quét mã QR. Mã hết hạn sau khoảng 3 phút.</div></div>` : ''}
+    ${zp.login?.status === 'starting' ? '<div class="small muted">Đang tạo mã QR…</div>' : ''}
+    <div class="row" style="margin-top:10px">
+      ${['starting', 'waiting'].includes(zp.login?.status) ? '<button data-act="zpcancel">Huỷ</button>' : `<button class="primary" data-act="zplogin">${zp.loggedIn ? 'Đăng nhập lại (QR)' : 'Hiện mã QR'}</button>`}
+      ${zp.loggedIn ? `<a class="btn" href="#/connectors/zp">Cuộc chat gần đây</a><button data-act="zplogout">Đăng xuất</button>` : ''}
+    </div>
+    ${zpThreads ? (zpThreads.error ? `<div class="small" style="color:var(--bad);margin-top:8px">Lỗi: ${esc(zpThreads.error)}</div>` : `<h3 style="margin-top:12px">Cuộc chat gần đây</h3>
+      <form id="zpsend"><label>Gửi tới</label><select name="threadId" required>${zpThreads.map((t) => `<option value="${esc(t.id)}">${t.type === 1 ? '👥 ' : ''}${esc(t.name)}</option>`).join('')}</select>
+      <label>Nội dung</label><textarea name="text" maxlength="2000" required placeholder="Tối đa 2000 ký tự — sẽ tạo yêu cầu phê duyệt"></textarea>
+      <div class="row" style="margin-top:8px"><button class="primary">Tạo yêu cầu gửi</button></div></form>`) : ''}
+  </div>
+
+  <div class="card leafy"><div class="row spread"><h2 style="margin:0">Composio — 500+ Ứng dụng</h2>${c.configured ? (c.error ? pill('error') : pill('connected')) : pill('unknown', 'Chưa cấu hình')}</div>
+    <p class="small muted">Cổng đa ứng dụng Composio (Gmail, Google Drive, Google Sheets, Notion, GitHub, Slack…). Dán API key (<span class="mono">ck_…</span> hoặc <span class="mono">ak_…</span>) từ Composio Dashboard rồi lưu.</p>
     ${c.error ? `<div class="small" style="color:var(--bad)">Lỗi: ${esc(c.error)}</div>` : ''}
-    <form id="cform"><label>Composio API key ${c.configured ? '<span class="pill ok">đã lưu</span>' : ''}</label><input name="secret" type="password" autocomplete="off" placeholder="${c.configured ? 'Đã lưu — nhập để thay' : 'ak_...'}">
+    <form id="cform"><label>Composio API key ${c.configured ? '<span class="pill ok">đã lưu</span>' : ''}</label><input name="secret" type="password" autocomplete="off" placeholder="${c.configured ? 'Đã lưu — nhập để thay' : 'ck_... hoặc ak_...'}">
       <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div><label>User ID trong Composio</label><input name="userId" value="${esc(c.userId)}"></div><div><label>Mức quyền</label>${lv('composio', c.level, ['off', 'read', 'approve'])}</div>
       <div><label>Auth Config ID — Gmail</label><input name="ac_gmail" value="${esc(c.authConfigs?.gmail || '')}" placeholder="ac_..."></div><div><label>Auth Config ID — Drive</label><input name="ac_googledrive" value="${esc(c.authConfigs?.googledrive || '')}" placeholder="ac_..."></div></div>
       <div class="row" style="margin-top:10px"><button class="primary">Lưu</button>${c.configured ? '<button type="button" data-act="cdel">Xóa key</button>' : ''}</div></form>
     <h3 style="margin-top:12px">Tài khoản đã kết nối</h3>
-    <div class="row">${['gmail', 'googledrive'].map((tk) => { const a = accOf(tk); return `<span class="pill ${a?.status === 'ACTIVE' ? 'ok' : ''}">${tk === 'gmail' ? 'Gmail' : 'Google Drive'}: ${esc(a?.status || 'chưa kết nối')}</span>${c.configured ? `<button data-act="clink" data-id="${tk}">${a ? 'Kết nối lại' : 'Kết nối'}</button>` : ''}`; }).join('')}</div>
+    <div class="row">${['gmail', 'googledrive'].map((tk) => { const a = accOf(tk); return `<span class="pill ${a?.status === 'ACTIVE' ? 'ok' : ''}">${tk === 'gmail' ? 'Gmail' : 'Google Drive'}: ${esc(a?.status || 'chưa kết nối')}</span>${c.configured ? `<button data-act="clink" data-id="${tk}">${a ? 'Kết nối lại' : 'Kết nối'}</button>` : ''}`; }).join('')}
+      ${extraAccs.map((a) => `<span class="pill ${a.status === 'ACTIVE' ? 'ok' : ''}">${esc(a.toolkit || 'app')}: ${esc(a.status || '')}</span>`).join('')}</div>
     ${accOf('gmail')?.status === 'ACTIVE' ? `<h3 style="margin-top:14px">Gmail</h3>
       <form id="gfetch" class="row" style="flex-wrap:nowrap"><input name="q" placeholder="Truy vấn Gmail, vd is:unread newer_than:2d"><button>Xem email</button></form><div id="gout"></div>
       <details style="margin-top:8px"><summary><b>Soạn email</b> (luôn cần phê duyệt trước khi gửi)</summary><form id="gsend"><label>Tới</label><input name="to" type="email" required><label>Tiêu đề</label><input name="subject"><label>Nội dung</label><textarea name="body"></textarea><div class="row" style="margin-top:8px"><button class="primary">Tạo yêu cầu gửi</button></div></form></details>` : ''}
@@ -602,6 +1037,19 @@ async function viewConnectors() {
 }
 function connectorsAfter() {
   const sub = (id, fn) => { const f = $(id); if (f) f.onsubmit = (e) => { e.preventDefault(); fn(new FormData(f), e.submitter); }; };
+  sub('#ghform', (f, b) => {
+    const body = { config: { level: f.get('level'), defaultRepo: String(f.get('defaultRepo') || '').trim() } };
+    if (f.get('secret')) body.secret = f.get('secret');
+    act(b, () => api('PUT', '/api/connectors/github', body), 'Đã lưu cấu hình GitHub');
+  });
+  sub('#ghcheck', (f, b) => act(b, async () => {
+    const r = await api('GET', `/api/connectors/github/repo?repo=${encodeURIComponent(String(f.get('repo') || '').trim())}`);
+    $('#ghout').innerHTML = `<div class="small" style="margin-top:6px"><a href="${esc(r.url)}" target="_blank" rel="noopener"><b>${esc(r.fullName)}</b></a> · nhánh <span class="mono">${esc(r.defaultBranch)}</span> · ★ ${r.stars}</div>
+      <div class="small" style="margin-top:4px"><b>PR đang mở (${r.openPrs.length}):</b> ${r.openPrs.length ? r.openPrs.map((p) => `<div><a href="${esc(p.url)}" target="_blank" rel="noopener">#${p.number} ${esc(p.title)}</a> <span class="muted">(${esc(p.branch || '')})</span></div>`).join('') : '<span class="muted">không có</span>'}</div>
+      <div class="small" style="margin-top:4px"><b>Issue đang mở (${r.openIssues.length}):</b> ${r.openIssues.length ? r.openIssues.map((i) => `<div><a href="${esc(i.url)}" target="_blank" rel="noopener">#${i.number} ${esc(i.title)}</a></div>`).join('') : '<span class="muted">không có</span>'}</div>`;
+  }, null, false));
+  sub('#ghissue', (f, b) => act(b, () => api('POST', '/api/connectors/github/issue', { repo: f.get('repo'), title: f.get('title'), body: f.get('body') }),
+    (r) => `Đã tạo yêu cầu phê duyệt #${r.approvalId} — vào Phê duyệt để tạo Issue`));
   sub('#zform', (f, b) => {
     const body = { config: { level: f.get('level'), notifyApprovals: !!f.get('notifyApprovals'), notifyProjects: !!f.get('notifyProjects') } };
     if (f.get('secret')) body.secret = f.get('secret');
@@ -614,6 +1062,8 @@ function connectorsAfter() {
   });
   sub('#zsend', (f, b) => act(b, () => api('POST', '/api/connectors/zalo/send', { chatId: route[1], text: f.get('text') }),
     (r) => (r.sent ? 'Đã gửi' : `Đã tạo yêu cầu phê duyệt #${r.approvalId}`)));
+  sub('#zpsend', (f, b) => act(b, () => api('POST', '/api/connectors/zalo-personal/send', { threadId: f.get('threadId'), text: f.get('text') }),
+    (r) => `Đã tạo yêu cầu phê duyệt #${r.approvalId} — vào Phê duyệt để gửi`));
   sub('#gsend', (f, b) => act(b, () => api('POST', '/api/connectors/gmail/send', { to: f.get('to'), subject: f.get('subject'), body: f.get('body') }),
     (r) => `Đã tạo yêu cầu phê duyệt #${r.approvalId} — vào Phê duyệt để gửi`));
   sub('#gfetch', (f, b) => act(b, async () => {
@@ -630,12 +1080,32 @@ function connectorsAfter() {
 }
 
 // ---------- Cài đặt ----------
+const APPEARANCE_STYLES = [
+  { id: 'retro', label: 'Hoài cổ', swatches: ['#a7744c', '#fbf5ea', '#c0643c'] },
+  { id: 'modern', label: 'Hiện đại', swatches: ['#152641', '#f5f8fd', '#245bc1'] },
+  { id: 'bold', label: 'Cá tính', swatches: ['#291847', '#f6efff', '#7126a9'] },
+  { id: 'elegant', label: 'Nhã nhặn', swatches: ['#25453e', '#f7f7ef', '#416e61'] },
+];
+
+function currentAppearance() {
+  return APPEARANCE_STYLES.find(({ id }) => id === store.get('aihub_style', 'retro')) || APPEARANCE_STYLES[0];
+}
+
 async function viewSettings() {
   const { settings: s, secrets } = await api('GET', '/api/settings');
+  const grants = await api('GET', '/api/workspace-grants').catch(() => null);
   const f = (k, label, v) => `<div><label>${label}</label><input name="${k}" type="number" value="${esc(v)}"></div>`;
   const theme = store.get('aihub_theme', 'auto');
   return `<h1>Cài đặt</h1><p class="sub">Giới hạn tự động hóa, ngân sách mặc định, giao diện và API key (tùy chọn).</p>
-  <div class="card"><h2>Giao diện</h2><div class="row"><label style="margin:0">Chủ đề</label><select id="theme" style="width:auto">${[['auto', 'Theo hệ thống'], ['light', 'Sáng'], ['dark', 'Tối']].map(([k, t]) => `<option value="${k}" ${theme === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+  <div class="card"><h2>Quyền hệ thống</h2><p class="small muted">Quyền đọc theo tệp được yêu cầu từ Chat và xem xét tại <a href="#/inbox">Phê duyệt</a>.</p>
+    ${grants ? grants.map((g) => `<div class="row spread"><span>${esc(agentName(g.agent_id))} · ${esc(g.name)} / ${esc(g.file)} · ${esc(g.channel)} · ${g.remaining ? 'Một lượt' : 'Đến ' + fmtTime(g.expires_at)}</span>
+    <button data-act="revoke-grant" data-id="${g.id}">Thu hồi</button></div>`).join('') || '<p class="small">Chưa có quyền đang hoạt động.</p>' : '<p class="small">Mở trên máy chạy Hub để quản lý quyền.</p>'}</div>
+  <div class="card"><h2>Giao diện</h2>
+    <fieldset id="appearance-styles"><legend>Phong cách</legend><div class="appearance-options">${APPEARANCE_STYLES.map(({ id, label, swatches }) =>
+      `<label class="appearance-option"><input type="radio" name="appearanceStyle" value="${id}" ${id === currentAppearance().id ? 'checked' : ''}>
+        <span class="appearance-preview" aria-hidden="true" style="--sample-nav:${swatches[0]};--sample-bg:${swatches[1]};--sample-accent:${swatches[2]}"></span>
+        <span>${label}</span></label>`).join('')}</div></fieldset>
+    <div class="row"><label for="theme" style="margin:0">Chế độ màu</label><select id="theme" style="width:auto">${[['auto', 'Theo hệ thống'], ['light', 'Sáng'], ['dark', 'Tối']].map(([k, t]) => `<option value="${k}" ${theme === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <span class="small muted">Thời tiết, hiệu ứng và âm thanh văn phòng chỉnh ngay trên trang Văn phòng (âm thanh mặc định tắt).</span></div></div>
   <form id="setf"><div class="card"><h2>Điều phối</h2><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px">
     <div><label>Cấp tự động hóa mặc định</label><select name="defaultLevel">${[3, 2, 1].map((l) => `<option ${s.defaultLevel == l ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -646,14 +1116,20 @@ async function viewSettings() {
     ${['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY'].map((k) => `<label>${k} ${secrets[k] ? `<span class="pill ok">${esc(secrets[k])}</span>` : ''}</label><div class="row" style="flex-wrap:nowrap"><input name="${k}" type="password" autocomplete="off" placeholder="${secrets[k] ? 'Đã lưu — nhập để thay' : 'Chưa có'}">${secrets[k] ? `<button type="button" data-act="delkey" data-k="${k}">Xóa</button>` : ''}</div>`).join('')}</div>
   <div class="row" style="margin-top:14px"><button class="primary">Lưu cài đặt</button><button type="button" data-act="logout">Đăng xuất</button></div></form>`;
 }
-function applyTheme() { const t = store.get('aihub_theme', 'auto'); if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; }
+function applyTheme() {
+  const root = document.documentElement;
+  const theme = store.get('aihub_theme', 'auto');
+  if (theme === 'light' || theme === 'dark') root.dataset.theme = theme;
+  else delete root.dataset.theme;
+  root.dataset.style = currentAppearance().id;
+}
 
 // =====================================================================================
 // Bảng định tuyến
 // =====================================================================================
 const VIEWS = {
   office: { html: officeHtml, after: officeAfter, live: () => officeLive() },
-  chat: { html: () => chatHtml(route[1] || 'general'), after: chatAfter, live: chatLive },
+  chat: { html: () => chatHtml(route[1] || 'general', route[2] || ''), after: chatAfter, live: chatLive },
   council: { html: () => chatHtml('council'), after: chatAfter, live: chatLive },
   projects: { html: viewProjects },
   project: { html: viewProject },
@@ -688,6 +1164,11 @@ function bindCommon() {
     act(e.submitter, () => api('PUT', '/api/settings', { secrets, settings: { defaultLevel: n('defaultLevel'), maxParallel: n('maxParallel'), maxFixRounds: n('maxFixRounds'), maxFinalRounds: n('maxFinalRounds'), agentTimeoutMin: n('agentTimeoutMin'), testTimeoutMin: n('testTimeoutMin'), cooldownMin: n('cooldownMin'), defaultBudget: { maxAgentRuns: n('b_runs'), maxMinutes: n('b_min'), maxApiCostUsd: n('b_api') } } }), 'Đã lưu');
   });
   $('#theme')?.addEventListener('change', (e) => { store.set('aihub_theme', e.target.value); applyTheme(); });
+  $('#appearance-styles')?.addEventListener('change', (event) => {
+    if (event.target.name !== 'appearanceStyle') return;
+    store.set('aihub_style', event.target.value);
+    applyTheme();
+  });
   $('#kproj')?.addEventListener('change', (e) => { location.hash = `#/kanban${e.target.value ? `/${e.target.value}` : ''}`; });
   $('#cproj')?.addEventListener('change', (e) => { location.hash = `#/code/${e.target.value}`; });
   if ($('#plog')) api('GET', `/api/audit?project=${route[1]}`).then((rows) => { $('#plog').outerHTML = auditTable(rows); });
@@ -698,6 +1179,7 @@ function bindCommon() {
     if (['file', 'copy'].includes(a) || el.tagName === 'A') e.preventDefault();
     const pid = el.dataset.pid || route[1];
     if (a === 'unsel') { OFF.sel = null; drawSide(); }
+    if (a === 'revoke-grant') act(el, () => api('DELETE', `/api/workspace-grants/${id}`), 'Đã thu hồi quyền');
     if (a === 'proj') { if (el.dataset.a === 'cancel' && !confirm('Hủy toàn bộ dự án? Các nhiệm vụ đang chạy sẽ dừng ở lượt kế tiếp.')) return; act(el, () => api('POST', `/api/projects/${pid}/${el.dataset.a}`)); }
     if (a === 'replan') act(el, () => api('POST', `/api/projects/${pid}/replan`), 'Đang lập lại kế hoạch');
     if (a === 'task') { const d = await api('GET', `/api/projects/${pid}`); const dlg = $('#taskdlg'); dlg.innerHTML = taskDialog(d.tasks.find((t) => t.id === id), d); dlg.showModal(); dlg.onclick = main.onclick; }
@@ -723,6 +1205,10 @@ function bindCommon() {
     if (a === 'delkey') act(el, () => api('PUT', '/api/settings', { secrets: { [el.dataset.k]: '' } }), 'Đã xóa key');
     if (a === 'zdel') { if (confirm('Xóa Zalo Bot Token khỏi máy chủ?')) act(el, () => api('PUT', '/api/connectors/zalo', { secret: '' }), 'Đã xóa token'); }
     if (a === 'cdel') { if (confirm('Xóa Composio API key khỏi máy chủ?')) act(el, () => api('PUT', '/api/connectors/composio', { secret: '' }), 'Đã xóa key'); }
+    if (a === 'ghdel') { if (confirm('Xóa GitHub Token khỏi máy chủ? (Sẽ quay về dùng gh CLI nếu đã đăng nhập)')) act(el, () => api('PUT', '/api/connectors/github', { secret: '' }), 'Đã xóa token'); }
+    if (a === 'zplogin') act(el, () => api('POST', '/api/connectors/zalo-personal/login'), 'Đang tạo mã QR…');
+    if (a === 'zpcancel') act(el, () => api('DELETE', '/api/connectors/zalo-personal/login'), 'Đã huỷ');
+    if (a === 'zplogout') { if (confirm('Đăng xuất Zalo cá nhân khỏi AI Hub? (Không ảnh hưởng Javis OS)')) act(el, () => api('POST', '/api/connectors/zalo-personal/logout'), 'Đã đăng xuất'); }
     if (a === 'zowner') act(el, () => api('POST', '/api/connectors/zalo/owner', { chatId: id, owner: !!el.dataset.v }), 'Đã cập nhật');
     if (a === 'clink') act(el, async () => { const r = await api('POST', '/api/connectors/composio/link', { toolkit: id }); if (r.url) window.open(r.url, '_blank', 'noopener'); }, 'Đã mở trang đăng nhập Google của Composio — quay lại và tải lại trang sau khi xong', false);
     if (a === 'logout') { store.set('aihub_token', ''); location.reload(); }

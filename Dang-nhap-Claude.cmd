@@ -16,3 +16,4 @@ call claude.cmd
 echo.
 echo Da thoat Claude. Vao AI Hub - Doi AI - bam "Kiem tra ket noi".
 pause
+/login

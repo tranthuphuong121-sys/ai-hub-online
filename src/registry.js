@@ -4,6 +4,10 @@
 import { SKILLS } from './config.js';
 import { all, get, run, update, now, J, audit, emit, getSettings } from './db.js';
 import { PROVIDERS } from './providers.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 const SEED = [
   { id: 'claude', name: 'Claude (Claude Code CLI)', provider: 'claude-cli', model: '' },
@@ -57,10 +61,25 @@ export async function testAgent(id) {
   const a = getAgent(id);
   const p = PROVIDERS[a.provider];
   if (p.kind === 'manual') return detectAgent(id);
-  const res = await p.run(a, { prompt: 'Reply with exactly the word: PONG', cwd: process.cwd(), mode: 'read', timeoutMs: 180000 });
-  if (res.ok && /PONG/i.test(res.text)) update('agents', id, { status: 'connected', status_reason: `Kết nối thật thành công lúc ${new Date().toLocaleString('vi-VN')}`, cooldown_until: 0 });
+  const probe = a.provider === 'codex-cli' ? fs.mkdtempSync(path.join(os.tmpdir(), 'aihub-check-')) : null;
+  const expected = probe ? randomUUID() : 'PONG';
+  let res;
+  try {
+    if (probe) fs.writeFileSync(path.join(probe, 'probe.txt'), expected);
+    res = await p.run(a, {
+      prompt: probe ? 'Use your shell to read probe.txt in the current directory. Reply only with its exact content. Do not modify files.' : 'Reply with exactly the word: PONG',
+      cwd: probe || process.cwd(), mode: 'read', timeoutMs: 180000,
+    });
+  } finally {
+    if (probe) {
+      try { fs.unlinkSync(path.join(probe, 'probe.txt')); } catch {}
+      try { fs.rmdirSync(probe); } catch {}
+    }
+  }
+  const verified = res.ok && (probe ? res.text.trim() === expected : /PONG/i.test(res.text));
+  if (verified) update('agents', id, { status: 'connected', status_reason: `${probe ? 'Đã xác minh Codex đọc được tệp trong sandbox' : 'Kết nối thật thành công'} lúc ${new Date().toLocaleString('vi-VN')}`, cooldown_until: 0 });
   else update('agents', id, { status: 'error', status_reason: res.ok ? `Phản hồi bất thường: ${res.text.slice(0, 200)}` : res.error });
-  audit(null, null, 'system', 'agent.test', { agent: id, ok: res.ok, error: res.error });
+  audit(null, null, 'system', 'agent.test', { agent: id, ok: verified, error: res.error });
   emit('agents');
   return getAgent(id);
 }
@@ -85,8 +104,10 @@ export function markFailure(agentId, errorKind, error) {
 }
 
 const busy = (agentId) => get("SELECT COUNT(*) n FROM tasks WHERE executor_id = ? AND status IN ('running','fixing')", agentId).n;
+const queued = (agentId) => get("SELECT COUNT(*) n FROM tasks WHERE executor_id = ? AND status = 'queued'", agentId).n;
+const recentRuns = (agentId) => get('SELECT COUNT(*) n FROM runs WHERE agent_id = ? AND started_at > ?', agentId, now() - 6 * 3600000).n;
 
-// Điểm phù hợp của 1 AI với bộ kỹ năng có trọng số + thưởng khám phá cho AI ít dữ liệu.
+// Điểm phù hợp của 1 AI với bộ kỹ năng có trọng số + thưởng khám phá + tự động chia đều tải & tiết kiệm hạn mức.
 export function fitScore(agent, weights) {
   const entries = Object.entries(weights || {}).filter(([k]) => SKILLS[k]);
   if (!entries.length) entries.push(['coding', 1], ['accuracy', 1]);
@@ -96,7 +117,8 @@ export function fitScore(agent, weights) {
   const explore = 8 / Math.sqrt(1 + samples / entries.length);
   const manualPenalty = agent.kind === 'manual' ? 25 : 0; // cần người dùng thao tác -> ưu tiên thấp
   const apiPenalty = agent.kind === 'api' ? 5 : 0; // phát sinh chi phí
-  return base + explore - manualPenalty - apiPenalty - busy(agent.id) * 12;
+  const loadPenalty = busy(agent.id) * 12 + queued(agent.id) * 6 + Math.min(recentRuns(agent.id), 12) * 2.5;
+  return base + explore - manualPenalty - apiPenalty - loadPenalty;
 }
 
 export function rankAgents(weights, { exclude = [], allowManual = true, allowApi = true } = {}) {

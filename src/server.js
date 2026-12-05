@@ -11,11 +11,15 @@ import * as R from './registry.js';
 import * as O from './orchestrator.js';
 import * as W from './workspace.js';
 import * as CHAT from './chat.js';
+import * as CW from './chat-workspace.js';
+import { stats as chatStats } from './chat-topics.js';
 import { snapshot as officeSnapshot } from './office.js';
 import * as INT from './integrations.js';
+import * as ZP from './zalo-personal.js';
 
 const TOKEN = accessToken();
 const WEB = path.join(ROOT, 'web');
+const IMG_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json' };
 
 function send(res, status, body) {
@@ -124,8 +128,48 @@ const routes = [
     .map((r) => { const t = O.loadTask(r.id); t.project_title = get('SELECT title FROM projects WHERE id = ?', t.project_id).title; return t; })],
   ['GET', /^\/api\/office$/, () => officeSnapshot()],
   ['GET', /^\/api\/chat$/, () => CHAT.channels()],
+  ['POST', /^\/api\/chat\/([\w:-]+)\/(\d+)\/work-order$/, (req, m, body) => {
+    if (body.workspaceId || body.file) CW.localOnly(req);
+    return CHAT.createWorkOrder(m[1], Number(m[2]), body);
+  }],
+  ['GET', /^\/api\/chat\/([\w:-]+)\/search$/, (req, m, body, url) => {
+    const workspaceId = url.searchParams.get('workspaceId') || '';
+    if (workspaceId) {
+      CW.localOnly(req);
+      CW.workspace(workspaceId);
+    }
+    const before = url.searchParams.get('before');
+    return CHAT.searchHistory(m[1], url.searchParams.get('q'), { workspaceId, before: before === null ? undefined : Number(before) });
+  }],
   ['GET', /^\/api\/chat\/([\w:-]+)$/, (req, m) => CHAT.history(m[1])],
-  ['POST', /^\/api\/chat$/, (req, m, body) => CHAT.send(body.channel, body.text)],
+  ['POST', /^\/api\/chat$/, (req, m, body) => {
+    if (body.workspaceId || body.file) CW.localOnly(req);
+    return CHAT.send(body.channel, body.text, {}, body);
+  }],
+  ['GET', /^\/api\/chat-topics\/([\w:-]+)$/, (req, m, body, url) =>
+    chatStats(m[1], Number(url.searchParams.get('days') ?? 30), url.searchParams.get('topic'))],
+  ['GET', /^\/api\/chat-workspaces\/local$/, (req) => { CW.localOnly(req); return { local: true }; }],
+  ['POST', /^\/api\/chat-workspaces$/, (req, m, body) => {
+    CW.localOnly(req);
+    return body.pick ? CW.pickWorkspace() : CW.registerWorkspace(body.path);
+  }],
+  ['POST', /^\/api\/chat-workspaces\/([\w-]+)\/open$/, (req, m) => {
+    CW.localOnly(req);
+    return CW.openWorkspace(m[1]);
+  }],
+  ['POST', /^\/api\/chat-workspaces\/([\w-]+)\/request$/, (req, m, body) => {
+    CW.localOnly(req);
+    const w = CW.workspace(m[1]);
+    const a = R.getAgent(String(body.agentId || ''));
+    if (!a || a.kind !== 'cli' || !R.isUsable(a)) throw new Error('Chọn AI CLI đã kết nối');
+    if (!['general', `agent:${a.id}`].includes(body.channel)) throw new Error('Kênh không hợp lệ');
+    const { relative: file } = CW.resolveFile(w, body.file);
+    const once = body.once !== false;
+    const detail = { workspaceId: w.id, channel: body.channel, agentId: a.id, root: w.root, operation: 'read', once, file };
+    return { approvalId: O.requestApproval(null, null, 'workspace_read', `Cho ${a.name} đọc ${file} ${once ? 'một lượt' : 'trong 1 giờ'}?`, detail) };
+  }],
+  ['GET', /^\/api\/workspace-grants$/, (req) => { CW.localOnly(req); return CW.listGrants(); }],
+  ['DELETE', /^\/api\/workspace-grants\/(\d+)$/, (req, m) => { CW.localOnly(req); return CW.revokeGrant(Number(m[1])); }],
   ['POST', /^\/api\/projects$/, async (req, m, body) => {
     if (!body.goal?.trim()) throw new Error('Cần nhập mục tiêu');
     return O.createProject({ title: body.title?.trim() || body.goal.trim().slice(0, 60), goal: body.goal.trim(), level: body.level, testCommand: body.testCommand, budget: body.budget });
@@ -143,7 +187,11 @@ const routes = [
   ['POST', /^\/api\/tasks\/([\w-]+)\/retry$/, (req, m) => { O.retryTask(m[1]); return { ok: true }; }],
   ['POST', /^\/api\/tasks\/([\w-]+)\/reassign$/, (req, m, body) => { O.reassignTask(m[1], body); return { ok: true }; }],
   ['GET', /^\/api\/approvals$/, () => all("SELECT a.*, p.title project_title FROM approvals a LEFT JOIN projects p ON p.id = a.project_id WHERE a.status = 'pending' ORDER BY a.id DESC")],
-  ['POST', /^\/api\/approvals\/(\d+)$/, (req, m, body) => O.decideApproval(Number(m[1]), body.decision, body.note)],
+  ['POST', /^\/api\/approvals\/(\d+)$/, (req, m, body) => {
+    const a = get('SELECT kind FROM approvals WHERE id = ?', Number(m[1]));
+    if (['workspace_read', 'workspace_edit'].includes(a?.kind)) CW.localOnly(req);
+    return O.decideApproval(Number(m[1]), body.decision, body.note);
+  }],
   ['GET', /^\/api\/handoffs$/, () => all("SELECT h.*, p.title project_title FROM handoffs h LEFT JOIN projects p ON p.id = h.project_id WHERE h.status = 'pending' ORDER BY h.id DESC")],
   ['POST', /^\/api\/handoffs\/(\d+)\/withdraw$/, (req, m, body) => O.withdrawHandoff(Number(m[1]), body.reason || undefined)],
   ['POST', /^\/api\/handoffs\/(\d+)$/, (req, m, body) => { if (!body.response?.trim()) throw new Error('Cần dán kết quả'); O.resolveHandoff(Number(m[1]), body.response); return { ok: true }; }],
@@ -152,15 +200,23 @@ const routes = [
     return p ? all('SELECT * FROM audit WHERE project_id = ? ORDER BY id DESC LIMIT 500', p) : all('SELECT * FROM audit ORDER BY id DESC LIMIT 500');
   }],
   ['GET', /^\/api\/connectors$/, () => INT.status()],
-  ['PUT', /^\/api\/connectors\/(zalo|composio)$/, (req, m, body) => INT.configure(m[1], body)],
+  ['PUT', /^\/api\/connectors\/(zalo|composio|github)$/, (req, m, body) => INT.configure(m[1], body)],
   ['POST', /^\/api\/connectors\/zalo\/owner$/, (req, m, body) => INT.setOwner(String(body.chatId), !!body.owner)],
   ['POST', /^\/api\/connectors\/zalo\/send$/, (req, m, body) => {
     if (!body.chatId || !String(body.text || '').trim()) throw new Error('Cần chatId và nội dung');
     return INT.zaloSend(String(body.chatId), String(body.text).trim(), 'Người dùng gửi Zalo');
   }],
+  ['GET', /^\/api\/connectors\/zalo-personal$/, () => ZP.status()],
+  ['POST', /^\/api\/connectors\/zalo-personal\/login$/, () => ZP.startLogin()],
+  ['DELETE', /^\/api\/connectors\/zalo-personal\/login$/, () => ZP.cancelLogin()],
+  ['POST', /^\/api\/connectors\/zalo-personal\/logout$/, () => ZP.logout()],
+  ['GET', /^\/api\/connectors\/zalo-personal\/threads$/, (req, m, body, url) => ZP.threads(url.searchParams.get('refresh') === '1')],
+  ['POST', /^\/api\/connectors\/zalo-personal\/send$/, (req, m, body) => ZP.requestSend(String(body.threadId || ''), body.text, 'Người dùng gửi Zalo')],
   ['POST', /^\/api\/connectors\/composio\/link$/, (req, m, body) => INT.composioLink(String(body.toolkit || ''))],
   ['POST', /^\/api\/connectors\/composio\/execute$/, (req, m, body) => INT.composioExecute(String(body.slug || ''), body.args || {}, body.summary)],
   ['POST', /^\/api\/connectors\/gmail\/send$/, (req, m, body) => INT.gmailSend(body)],
+  ['GET', /^\/api\/connectors\/github\/repo$/, (req, m, body, url) => INT.githubRepoOverview(url.searchParams.get('repo') || '')],
+  ['POST', /^\/api\/connectors\/github\/issue$/, (req, m, body) => INT.githubCreateIssue(body)],
   ['GET', /^\/api\/memory$/, () => all('SELECT * FROM memory ORDER BY id DESC LIMIT 200')],
   ['GET', /^\/api\/settings$/, () => ({ settings: getSettings(), secrets: maskedSecrets() })],
   ['PUT', /^\/api\/settings$/, (req, m, body) => {
@@ -184,6 +240,13 @@ const server = http.createServer(async (req, res) => {
         const ping = setInterval(() => res.write(': ping\n\n'), 20000);
         req.on('close', () => { events.off('event', fn); clearInterval(ping); });
         return;
+      }
+      const img = /^\/api\/chat-images\/([0-9a-f-]{36}\.(?:png|jpe?g|webp))$/.exec(url.pathname);
+      if (img && req.method === 'GET') {
+        const file = path.join(CHAT.IMAGE_DIR, img[1]);
+        if (!fs.existsSync(file)) { res.writeHead(404); return res.end('Not found'); }
+        res.writeHead(200, { 'content-type': IMG_MIME[path.extname(file)], 'cache-control': 'private, max-age=86400' });
+        return fs.createReadStream(file).pipe(res);
       }
       for (const [method, re, fn] of routes) {
         const m = re.exec(url.pathname);

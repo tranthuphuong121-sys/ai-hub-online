@@ -13,7 +13,7 @@ window.Office = (() => {
   const INK = '#6b4b33';
   const E = 64, ROOF = 78, GROUND = 92, RH = 236;
   let root, svg, opts = {}, layout = null, chars = new Map(), seen = new Set(), bubbles = [], data = null;
-  let prefs = { effects: true, weather: 'sun' };
+  let prefs = { effects: true, weather: 'sun', style: 'chibi' };
   let raf = 0, clockTimer = 0, firstSync = true;
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -53,7 +53,7 @@ window.Office = (() => {
       default: return '';
     }
   }
-  function charSvg(a) {
+  function charSvg(a, style = prefs.style) {
     const L = lookFor(a);
     const h = hairSvg(L);
     return `<ellipse class="shadow" cx="0" cy="1" rx="15" ry="3.5" fill="rgba(70,45,25,.22)"/>
@@ -69,7 +69,11 @@ window.Office = (() => {
         <circle cx="0" cy="-65" r="13.5" fill="${L.skin}" stroke="${INK}" stroke-width="1.1"/>
         <circle cx="-13" cy="-64" r="2.6" fill="${L.skin}" stroke="${INK}" stroke-width=".8"/><circle cx="13" cy="-64" r="2.6" fill="${L.skin}" stroke="${INK}" stroke-width=".8"/>
         ${h.front}
-        <g class="eyes"><ellipse class="eye" cx="-5" cy="-64.5" rx="1.5" ry="1.9" fill="#2d2420"/><ellipse class="eye" cx="5" cy="-64.5" rx="1.5" ry="1.9" fill="#2d2420"/></g>
+        <g class="eyes">${style === 'anime' ? [-5.8, 5.8].map((x) => `<g transform="translate(${x} -64)">
+          <path d="M-4 -1 Q0 -5 4 -1 Q3 4 0 4 Q-3 3 -4 -1Z" fill="#fffaf6" stroke="#352435" stroke-width=".8"/>
+          <ellipse cy="0" rx="2.3" ry="3.1" fill="${L.top2}"/><ellipse cy="1" rx="1" ry="2" fill="#271d2a"/>
+          <circle cx="-.8" cy="-1.1" r=".85" fill="white"/></g>`).join('') :
+          '<ellipse class="eye" cx="-5" cy="-64.5" rx="1.5" ry="1.9" fill="#2d2420"/><ellipse class="eye" cx="5" cy="-64.5" rx="1.5" ry="1.9" fill="#2d2420"/>'}</g>
         <g class="closed" stroke="#2d2420" stroke-width="1.3" fill="none"><path d="M-7 -64 q2 1.6 4 0"/><path d="M3 -64 q2 1.6 4 0"/></g>
         <circle cx="-8.5" cy="-60" r="2.3" fill="#f19c8a" opacity=".45"/><circle cx="8.5" cy="-60" r="2.3" fill="#f19c8a" opacity=".45"/>
         <path class="m m-happy" d="M-3.5 -59 q3.5 3 7 0" stroke="#7a3b2a" stroke-width="1.3" fill="none" stroke-linecap="round"/>
@@ -238,7 +242,7 @@ window.Office = (() => {
     const sky = `<rect class="sky" x="0" y="0" width="${L.W}" height="${L.H}" fill="url(#skyg)"/>
       <circle class="sun" cx="${L.W - 70}" cy="40" r="22" fill="#ffd36e" opacity=".9"/><g class="moon"><circle cx="${L.W - 70}" cy="40" r="18" fill="#fff4cf"/><circle cx="${L.W - 62}" cy="34" r="16" fill="url(#skyg)"/></g>
       <g class="clouds big"><g class="drift slow"><path d="M40 52 q8 -20 28 -12 q12 -18 30 -4 q20 -4 20 16 z" fill="#fff" opacity=".85"/><path d="M${L.W * .55} 36 q6 -14 20 -8 q10 -12 22 -2 q14 -2 14 12 z" fill="#fff" opacity=".75"/></g></g>`;
-    const roof = `<path d="M${E - 22} ${ROOF + 4} L${E + 30} 22 L${right - 30} 22 L${right + 22} ${ROOF + 4} Z" fill="#b8643f" stroke="${INK}" stroke-width="2"/>
+    const roof = `<path class="roof-shape" d="M${E - 22} ${ROOF + 4} L${E + 30} 22 L${right - 30} 22 L${right + 22} ${ROOF + 4} Z" fill="#b8643f" stroke="${INK}" stroke-width="2"/>
       ${Array.from({ length: Math.floor((right - E) / 26) }, (_, i) => `<path d="M${E + 30 + i * 26} 22 L${E + 10 + i * 26 - 0} ${ROOF + 4}" stroke="rgba(90,40,20,.25)" stroke-width="2"/>`).join('')}
       <g transform="translate(${(E + right) / 2} 48)"><rect x="-86" y="-15" width="172" height="30" rx="8" fill="#fff4df" stroke="#8c5e3a" stroke-width="2.5"/><text y="6" text-anchor="middle" font-size="16" font-weight="900" fill="#5a3d26" letter-spacing="1">AI HUB · VĂN PHÒNG</text></g>
       ${plant(E + 52, ROOF + 2, .8, 1)}${plant(right - 46, ROOF + 2, .8, 0)}`;
@@ -293,7 +297,187 @@ window.Office = (() => {
     svg.classList.toggle('still', !prefs.effects);
     svg.classList.remove('w-sun', 'w-cloud', 'w-rain');
     svg.classList.add(`w-${prefs.weather}`);
+    svg.dataset.art = prefs.style;
+    root.dataset.art = prefs.style;
     applyClock();
+  }
+
+  function bindMapTargets() {
+    for (const target of svg.querySelectorAll('[data-map-room], [data-map-agent]')) {
+      const open = () => target.dataset.mapAgent
+        ? opts.onAgent?.(target.dataset.mapAgent) : opts.onRoom?.(target.dataset.mapRoom);
+      target.onclick = open;
+      target.onkeydown = (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        open();
+      };
+    }
+  }
+
+  let mapSignature = '';
+  const MAP_NAMES = ['Điều hành', 'Họp nhóm', 'Lập trình', 'Sáng tạo', 'Nghiên cứu', 'Kiểm thử', 'Thư viện', 'Phòng nghỉ'];
+  const ROOM_MATERIALS = ['#ebd3af', '#d8c5e6', '#c3ddd3', '#f0caad', '#c9d9e8', '#e7d9a9', '#dbbfa2', '#c6d9b4'];
+  function isoBlock(project, x, y, w, d, z, h, palette, className = '') {
+    const a = project(x, y, z + h), b = project(x + w, y, z + h);
+    const c = project(x + w, y + d, z + h), e = project(x, y + d, z + h);
+    const lower = ([px, py]) => [px, py + h];
+    const face = (points, fill) => `<polygon points="${points.map((p) => p.join(',')).join(' ')}" fill="${fill}" stroke="#2d4643" stroke-opacity=".52" stroke-width="1.1"/>`;
+    return `<g class="${className}">${h ? face([e, c, lower(c), lower(e)], palette[1]) + face([b, c, lower(c), lower(b)], palette[2]) : ''}${face([a, b, c, e], palette[0])}</g>`;
+  }
+
+  function isoFurniture(p, room, active) {
+    const wood = ['#dcaa79', '#a97258', '#885b4e'];
+    const metal = ['#576970', '#394a52', '#2e3e48'];
+    const leaf = ['#90b776', '#5f925e', '#46785b'];
+    const seat = ['#aac8bf', '#728f88', '#56756e'];
+    const block = (x, y, w, d, z, h, palette) => isoBlock(p, x, y, w, d, z, h, palette);
+    const plant = block(119, 20, 14, 14, 0, 12, wood) + block(117, 18, 18, 18, 11, 17, leaf);
+    if (room === 'library' || room === 'research') {
+      return block(22, 21, 76, 17, 0, 44, wood)
+        + block(27, 19, 65, 19, 20, 5, metal) + block(27, 19, 65, 19, 33, 5, leaf) + plant;
+    }
+    if (room === 'lounge') {
+      return block(27, 23, 72, 25, 0, 15, seat) + block(27, 23, 72, 8, 15, 15, seat)
+        + block(63, 54, 30, 21, 0, 11, wood) + plant;
+    }
+    if (room === 'meeting' || room === 'director') {
+      return block(35, 32, 68, 33, 0, 24, wood) + block(45, 72, 20, 15, 0, 15, seat)
+        + block(73, 72, 20, 15, 0, 15, seat) + plant;
+    }
+    const screen = active ? ['#fde7a6', '#edb863', '#ce9349'] : ['#8aa3a8', '#556c76', '#435764'];
+    return block(24, 25, 78, 29, 0, 24, wood) + block(33, 31, 23, 7, 24, 19, screen)
+      + block(70, 31, 23, 7, 24, 19, screen) + block(55, 62, 23, 18, 0, 15, seat) + plant;
+  }
+
+  function drawIsometric(snapshot) {
+    const mobile = (root.parentElement?.clientWidth || root.clientWidth || 1000) < 630;
+    const cols = mobile ? 2 : 4;
+    const agents = snapshot?.agents || [];
+    const pending = (snapshot?.pending?.approvals || 0) + (snapshot?.pending?.handoffs || 0);
+    const signature = JSON.stringify(['iso', cols, pending, agents.map(({ id, name, room, state, pose, label }) => [id, name, room, state, pose, label])]);
+    if (signature === mapSignature) return;
+    mapSignature = signature;
+    const rows = ORDER.length / cols;
+    const tile = 148, step = 156, depth = rows * step, span = cols * step;
+    const width = Math.ceil((span + depth) * .866) + 78;
+    const height = 156 + (span + depth) / 2;
+    const project = (u, v, z = 0) => [39 + (depth + u - v) * .866, 96 + (u + v) / 2 - z];
+    const rooms = ORDER.map((room, i) => ({ room, i, u: i % cols * step, v: Math.floor(i / cols) * step }))
+      .sort((a, b) => a.u + a.v - b.u - b.v);
+    const active = agents.filter((a) => a.state === 'working').length;
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.innerHTML = `<defs><linearGradient id="map-backdrop" x2="0%" y2="100%"><stop stop-color="#dbeae0"/><stop offset="1" stop-color="#a7c8b1"/></linearGradient></defs>
+      <rect width="${width}" height="${height}" fill="url(#map-backdrop)"/>
+      <ellipse cx="${width / 2}" cy="${height * .65}" rx="${width * .41}" ry="${height * .27}" fill="#476855" opacity=".12"/>
+      <g transform="translate(22 20)" font-size="${mobile ? 21 : 16}" font-weight="800">
+        <rect width="${mobile ? 205 : 163}" height="39" rx="18" fill="#28483e"/><text x="18" y="26" fill="#fff">${active} AI đang làm</text>
+        <g transform="translate(${mobile ? 218 : 175} 0)"><rect width="${mobile ? 215 : 171}" height="39" rx="18" fill="#faf5df"/>
+          <text x="17" y="26" fill="#594836">${pending} việc chờ bạn</text></g>
+      </g>
+      ${isoBlock(project, 0, 0, span, depth, -20, 19, ['#e6dcc8', '#6c8273', '#536d60'])}
+      ${rooms.map(({ room, i, u, v }) => {
+        const team = agents.filter((a) => a.room === room);
+        const at = (a, b, h) => project(u + a, v + b, h);
+        const [lx, ly] = at(113, 128);
+        const color = ROOM_MATERIALS[i];
+        const size = mobile ? 21 : 17;
+        const tag = Math.max(96, MAP_NAMES[i].length * size * .61 + 24);
+        return `<g>
+          <g class="iso-target" tabindex="0" role="button" data-map-room="${room}" aria-label="${esc(ROOM_LABEL[room])}">
+            ${isoBlock(at, 0, 0, tile, tile, 0, 0, [color], 'iso-room-hit')}
+            ${isoBlock(at, 0, 0, tile, 6, 0, 24, ['#fff7e6', '#f1e9d7', '#c7beaf'])}
+            ${isoBlock(at, 0, 6, 6, tile - 6, 0, 24, ['#fff7e6', '#f1e9d7', '#c7beaf'])}
+            ${isoFurniture(at, room, team.some((a) => a.state === 'working'))}
+            <rect x="${lx - tag / 2}" y="${ly - 14}" width="${tag}" height="29" rx="11" fill="#fff9ed" stroke="#a4967c"/>
+            <text x="${lx}" y="${ly + 6}" text-anchor="middle" font-size="${size}" font-weight="800" fill="#2e453c">${MAP_NAMES[i]}</text>
+          </g>
+          ${team.slice(0, 6).map((a, j) => {
+            const [ax, ay] = at(39 + j % 3 * 32, 75 + Math.floor(j / 3) * 24);
+            return `<g class="iso-target char pose-${esc(a.pose || 'standing')} st-${esc(a.state)}" role="button" tabindex="0"
+            data-map-agent="${esc(a.id)}" aria-label="${esc(a.name + ' · ' + (a.label || ''))}"
+            transform="translate(${ax} ${ay}) scale(.56)">
+            <rect class="iso-agent-hit" x="-24" y="-106" width="48" height="111" rx="12" fill="transparent"/>
+            ${charSvg(a, 'chibi')}<circle cx="18" cy="-79" r="6" stroke="#fff" stroke-width="1.5"
+              fill="${a.state === 'working' ? '#267649' : a.state === 'waiting_user' ? '#b16a18' : '#68819b'}"/>
+          </g>`;
+          }).join('')}
+          ${team.length > 6 ? `<text x="${lx}" y="${ly + 29}" fill="#345141" font-size="${size - 2}" text-anchor="middle">+${team.length - 6} AI</text>` : ''}
+        </g>`;
+      }).join('')}
+      <g class="clouds" aria-hidden="true" pointer-events="none"><path d="M${width - 96} 34q8-15 23-8 14-15 26 1 17-2 21 7z" fill="#b8cde6"/></g>
+      <g class="rainfall" aria-hidden="true" pointer-events="none">${Array.from({ length: 18 }, (_, i) =>
+        `<path class="drop" d="M${(i * 71) % width} ${(i * 93) % height}l-4 11" stroke="#5981b3" opacity=".32"/>`).join('')}</g>
+      <rect id="iso-tint" width="${width}" height="${height}" fill="transparent" pointer-events="none"/>`;
+    bindMapTargets();
+  }
+
+  let animeRoom = null;
+  function drawAnime(snapshot) {
+    const narrow = (root.parentElement?.clientWidth || root.clientWidth || 1000) < 630;
+    const agents = snapshot?.agents || [];
+    const room = animeRoom || agents.find((a) => a.state === 'working' && a.room)?.room || 'meeting';
+    const team = agents.filter((a) => a.room === room);
+    const width = narrow ? 600 : 960;
+    const columns = narrow ? 4 : 8;
+    const height = narrow ? 440 : 430;
+    const signature = JSON.stringify(['anime', width, room, agents.map(({ id, room, state, pose, label }) => [id, room, state, pose, label])]);
+    if (signature === mapSignature) return;
+    mapSignature = signature;
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.innerHTML = `<defs>
+      <linearGradient id="anime-window" x2="0%" y2="100%"><stop id="sky1" stop-color="#aec4ef"/><stop id="sky2" offset="1" stop-color="#ffdfbf"/></linearGradient>
+      <linearGradient id="anime-floor" x2="0%" y2="100%"><stop stop-color="#d4b6b2"/><stop offset="1" stop-color="#f1ccad"/></linearGradient>
+    </defs>
+    <rect width="${width}" height="${height}" fill="#22243e"/>
+    <g transform="translate(12 58)">
+      <rect width="${width - 24}" height="284" rx="7" fill="#e5dcec"/>
+      <path d="M0 193H${width - 24}v91H0Z" fill="url(#anime-floor)"/>
+      <rect x="${width * .25}" y="17" width="${width * .52}" height="150" fill="url(#anime-window)" stroke="#494360" stroke-width="7"/>
+      <path d="M${width * .26} 159v-28h36v-27h35v14h39v-43h32v52h44v-27h38v59Z" fill="#5e678d" opacity=".57"/>
+      <path d="M${width * .41} 18v147m${width * .17} -147v147M${width * .25} 95h${width * .52}" stroke="#554b68" stroke-width="4"/>
+      <path d="M${width * .56} 165  ${width * .77} 165  ${width * .91} 281  ${width * .62} 281Z" fill="#ffe6bb" opacity=".37"/>
+      <rect x="24" y="32" width="106" height="9" rx="3" fill="#6b5875"/>
+      ${[0, 1, 2, 3, 4].map((i) => `<rect x="${29 + i * 19}" y="${12 + i % 2 * 4}" width="14" height="${20 - i % 2 * 4}" rx="2" fill="${ROOM_MATERIALS[i]}"/>`).join('')}
+      <path d="M15 194H${width - 39}" stroke="#7c6477" stroke-width="3"/>
+      ${[0, 1, 2, 3, 4, 5].map((i) => `<path d="M${width * .5 + (i - 2.5) * 68} 194 ${width * .5 + (i - 2.5) * 183} 284" stroke="#a88896" stroke-opacity=".42"/>`).join('')}
+      <g transform="translate(${width - 120} 174)"><path d="M-12 3Q-4-35 14-43Q10-20 0 3m-5-2Q-26-30-30-19Q-28-4-8 6" fill="#6d9d91"/>
+        <path d="M-18 0H12L8 26H-12Z" fill="#ae6879" stroke="#65495f" stroke-width="2"/></g>
+      ${team.slice(0, 6).map((a, index) => {
+        const x = 71 + index * (width - 160) / Math.max(1, Math.min(team.length, 6));
+        return `<g class="iso-target char" tabindex="0" role="button" data-map-agent="${esc(a.id)}" aria-label="${esc(a.name + ' · ' + a.label)}" transform="translate(${x} 258) scale(1.57)">
+          <rect class="iso-agent-hit" x="-28" y="-108" width="56" height="112" rx="9" fill="transparent"/>
+          ${charSvg(a, 'anime')}<circle cx="18" cy="-80" r="5" fill="${a.state === 'working' ? '#318366' : '#80708c'}" stroke="#fff"/>
+        </g>`;
+      }).join('')}
+      ${!team.length ? '<text x="25" y="258" fill="#62465e" font-size="20" font-weight="700">Phòng trống</text>' : ''}
+      ${team.length > 6 ? `<text x="${width - 135}" y="258" font-size="17" fill="#62465e">+${team.length - 6} AI</text>` : ''}
+    </g>
+    <rect x="12" y="12" width="${width - 24}" height="39" rx="7" fill="#303450"/>
+    <text x="27" y="39" fill="#fff1ed" font-size="22" font-weight="800">${esc(ROOM_LABEL[room])}</text>
+    ${ORDER.map((key, index) => {
+      const cell = (width - 24) / columns;
+      const pos = 12 + cell * (index % columns);
+      const row = 354 + Math.floor(index / columns) * 36;
+      return `<g class="iso-target" role="button" tabindex="0" data-anime-room="${key}" aria-label="${esc(ROOM_LABEL[key])}" aria-pressed="${key === room}">
+        <rect class="iso-room-hit" x="${pos}" y="${row}" width="${cell - 4}" height="32" rx="6" fill="${key === room ? '#eac2d3' : '#454562'}"/>
+        <text x="${pos + (cell - 4) / 2}" y="${row + 22}" text-anchor="middle" font-size="${narrow ? 16 : 14}" font-weight="750" fill="${key === room ? '#39253b' : '#fbecf2'}">${MAP_NAMES[index]}</text></g>`;
+    }).join('')}`;
+    bindMapTargets();
+    for (const tab of svg.querySelectorAll('[data-anime-room]')) {
+      tab.onclick = () => {
+        animeRoom = tab.dataset.animeRoom;
+        drawAnime(data);
+        applyPrefs();
+        svg.querySelector(`[data-anime-room="${animeRoom}"]`)?.focus();
+        opts.onRoom?.(animeRoom);
+      };
+      tab.onkeydown = (event) => {
+        if (!['Enter', ' '].includes(event.key)) return;
+        event.preventDefault();
+        tab.onclick();
+      };
+    }
   }
 
   // ---------------- đồng bộ nhân vật theo trạng thái thật ----------------
@@ -504,7 +688,22 @@ window.Office = (() => {
   @keyframes legL{0%,100%{transform:rotate(18deg)}50%{transform:rotate(-18deg)}} @keyframes legR{0%,100%{transform:rotate(-18deg)}50%{transform:rotate(18deg)}}
   @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
   .officesvg .char .tag text{pointer-events:none}
-  .officesvg .bubble{animation:pop .25s ease-out}@keyframes pop{from{opacity:0}to{opacity:1}}`;
+  .officesvg .bubble{animation:pop .25s ease-out}@keyframes pop{from{opacity:0}to{opacity:1}}
+  .officesvg:is([data-art="chibi"],[data-art="isometric"]) .char .head{transform-origin:0px -53px;transform:scale(1.27)}
+  .officesvg[data-art="chibi"] .room .sign rect{rx:11;fill:#fff2db}
+  .officesvg[data-art="anime"] .roof-shape{fill:#554779;stroke:#392d50}
+  .officesvg[data-art="anime"] .wall{fill:#e2ecfb;stroke:#52486a}
+  .officesvg[data-art="anime"] .win{filter:saturate(1.3) hue-rotate(10deg)}
+  .officesvg[data-art="anime"] .sign rect{fill:#f3eaff;stroke:#655483;rx:3}
+  .officesvg[data-art="anime"] .sign text{fill:#43325d}
+  .officesvg[data-art="anime"] .paper{display:none}
+  .officesvg[data-art="anime"] .wob{filter:none}
+  .officesvg[data-art="anime"] .char .head{transform-origin:0px -53px;transform:scale(.96,1.1)}
+  .officesvg .iso-target{cursor:pointer;outline:none}
+  .officesvg .iso-target:is(:hover,:focus-visible) :is(.iso-room-hit,.iso-agent-hit){stroke:#285787;stroke-width:2}
+  .officesvg[data-art="isometric"].t-night{background:#22314e}
+  .officesvg[data-art="isometric"].t-night #iso-tint{fill:#313c80;opacity:.13}
+  .officesvg[data-art="isometric"].t-evening #iso-tint{fill:#f08a51;opacity:.08}`;
 
   function mount(el, o) {
     opts = o || {};
@@ -517,15 +716,27 @@ window.Office = (() => {
     root.innerHTML = '';
     root.appendChild(svg);
     firstSync = true; seen = new Set(); bubbles = []; chars = new Map();
-    layout = computeLayout(root.clientWidth || 1000, 4);
-    buildStatic();
+    data = null;
+    mapSignature = '';
+    layout = computeLayout(root.parentElement?.clientWidth || root.clientWidth || 1000, 4);
+    if (prefs.style === 'isometric') drawIsometric();
+    else if (prefs.style === 'anime') drawAnime();
+    else buildStatic();
+    applyPrefs();
     clearInterval(clockTimer);
     clockTimer = setInterval(applyClock, 60000);
   }
 
   function update(snapshot) {
     if (!svg || !svg.isConnected) return;
-    const need = computeLayout(root.clientWidth || 1000, snapshot.agents.length);
+    if (prefs.style === 'isometric' || prefs.style === 'anime') {
+      data = snapshot;
+      if (prefs.style === 'isometric') drawIsometric(snapshot);
+      else drawAnime(snapshot);
+      applyPrefs();
+      return;
+    }
+    const need = computeLayout(root.parentElement?.clientWidth || root.clientWidth || 1000, snapshot.agents.length);
     if (!layout || need.cols !== layout.cols || need.seats !== layout.seats) {
       layout = need;
       buildStatic();
@@ -535,7 +746,21 @@ window.Office = (() => {
     sync(snapshot);
   }
   function relayout() { if (data) update(data); }
-  function setPrefs(p) { prefs = { ...prefs, ...p }; applyPrefs(); }
+  function setPrefs(p) {
+    const previous = prefs.style;
+    prefs = { ...prefs, ...p };
+    if (svg?.isConnected && previous !== prefs.style) {
+      cancelAnimationFrame(raf); raf = 0;
+      chars.clear(); bubbles = []; firstSync = true; mapSignature = '';
+      if (prefs.style === 'isometric') drawIsometric(data);
+      else if (prefs.style === 'anime') drawAnime(data);
+      else {
+        buildStatic();
+        if (data) sync(data);
+      }
+    }
+    applyPrefs();
+  }
   function portrait(a, size = 44) {
     return `<svg viewBox="-22 -90 44 44" width="${size}" height="${size}" style="display:block"><g class="officesvg-portrait">${charSvg({ ...a, name: '' }).replace(/<g class="tag">[\s\S]*?<\/g>/, '')}</g></svg>`;
   }

@@ -3,6 +3,7 @@
 // Gồm: Task Scheduler, Agent Communication Bus, Independent Review Engine, Error Recovery Engine,
 // Permission & Approval Engine, Budget & Usage Controller.
 import path from 'node:path';
+import { grantRead, applyApprovedEdit } from './chat-workspace.js';
 import { all, get, run, update, now, uid, J, audit, emit, getSettings } from './db.js';
 import { PROVIDERS } from './providers.js';
 import { getAgent, listAgents, pickAgent, isUsable, markFailure, learn } from './registry.js';
@@ -78,6 +79,11 @@ export async function decideApproval(id, decision, note = '') {
   const a = get('SELECT * FROM approvals WHERE id = ?', id);
   if (!a || a.status !== 'pending') throw new Error('Yêu cầu phê duyệt không tồn tại hoặc đã xử lý');
   const status = decision === 'approve' ? 'approved' : 'rejected';
+  if (a.kind === 'workspace_read' && status === 'approved') {
+    const { workspaceId, channel, agentId, once, file } = JSON.parse(a.detail);
+    grantRead(workspaceId, channel, agentId, once, file);
+  }
+  if (a.kind === 'workspace_edit' && status === 'approved') applyApprovedEdit(JSON.parse(a.detail));
   update('approvals', id, { status, note, decided_at: now() });
   audit(a.project_id, a.task_id, 'user', 'approval.decide', { id, kind: a.kind, status, note });
   emit('approval', { projectId: a.project_id });
@@ -99,7 +105,7 @@ export async function decideApproval(id, decision, note = '') {
       if (status === 'approved') await completeProject(p); else await reopenAfterFinal(p, [{ severity: 'major', title: 'Người dùng từ chối nghiệm thu', description: note || '(không ghi chú)' }]);
     }
   }
-  tick();
+  if (a.kind !== 'workspace_read' && a.kind !== 'workspace_edit') tick();
   const decided = get('SELECT * FROM approvals WHERE id = ?', id);
   fireApprovalHooks('decided', decided);
   return decided;
@@ -248,14 +254,27 @@ async function syncMemoryFiles(project) {
 }
 
 // ---------- Khởi tạo dự án: phân tích -> bầu trưởng nhóm & giám sát -> lập kế hoạch -> phản biện ----------
-export async function createProject({ title, goal, level, testCommand, budget }) {
+export async function createProject({ title, goal, level, testCommand, budget, chatOrder }) {
   const s = getSettings();
   const id = uid('p_');
-  const workspace = await W.initWorkspace(id, { title, goal });
+  const workspace = await W.initWorkspace(id, { title, goal, input: chatOrder?.input });
   run(`INSERT INTO projects (id, title, goal, level, status, test_command, workspace, budget, created_at, updated_at, started_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?)`, id, title, goal, Number(level || s.defaultLevel), 'planning', testCommand || '', workspace,
   JSON.stringify({ ...s.defaultBudget, ...(budget || {}) }), now(), now(), now());
   audit(id, null, 'user', 'project.create', { title, level });
+  if (chatOrder) {
+    run('INSERT INTO chat_work_orders (message_id, project_id) VALUES (?,?)', chatOrder.messageId, id);
+    const project = loadProject(id);
+    createTask(project, {
+      key: 'T1', title, goal, inputs: chatOrder.input ? '.aihub/INPUT.md' : '.aihub/REQUIREMENTS.md',
+      outputs: 'Báo cáo Markdown trong workspace dự án', acceptance: chatOrder.acceptance,
+      skills: chatOrder.skills, executorId: chatOrder.agentId, depends: [],
+    });
+    setProject(id, { status: 'running' });
+    tick();
+    emit('project', { projectId: id });
+    return loadProject(id);
+  }
   emit('project', { projectId: id });
   planProject(id).catch((e) => {
     setProject(id, { status: 'needs_attention', report: `Lỗi khi lập kế hoạch: ${e.message}` });
@@ -279,12 +298,14 @@ async function planProject(projectId) {
   setProject(projectId, { analysis, test_command: project.test_command || analysis.suggestedTestCommand || '' });
   project = loadProject(projectId);
 
-  // 5-6. Bầu trưởng nhóm và AI giám sát độc lập theo năng lực.
+  // 5-6. Bầu trưởng nhóm (ưu tiên Claude làm quản lý khi khả dụng) và AI giám sát độc lập.
   const req = analysis.requiredSkills || {};
   const leaderW = { architecture: 3, business_analysis: 2, logic: 2, documentation: 1, ...Object.fromEntries(Object.entries(req).map(([k, v]) => [k, Number(v) || 1])) };
-  const leader = pickAgent(leaderW, { allowManual: false, allowApi: allowApi(project) });
+  const apiOk = allowApi(project);
+  const preferredManager = listAgents().find((a) => /claude|anthropic/.test(a.provider) && isUsable(a) && (apiOk || a.kind !== 'api'));
+  const leader = preferredManager || pickAgent(leaderW, { allowManual: false, allowApi: apiOk });
   if (!leader) throw new Blocked('Không có AI đủ điều kiện làm trưởng nhóm.');
-  const supervisor = pickAgent({ testing: 3, security: 2, logic: 2, accuracy: 3 }, { exclude: [leader.id], allowManual: false, allowApi: allowApi(project) });
+  const supervisor = pickAgent({ testing: 3, security: 2, logic: 2, accuracy: 3 }, { exclude: [leader.id], allowManual: false, allowApi: apiOk });
   setProject(projectId, { leader_id: leader.id, supervisor_id: supervisor?.id || null });
   message(projectId, null, 'orchestrator', null, 'team', `Trưởng nhóm: ${leader.name}. Giám sát độc lập: ${supervisor ? supervisor.name : 'KHÔNG CÓ AI THỨ HAI — người dùng sẽ kiểm tra thay'}.`);
   audit(projectId, null, 'orchestrator', 'team.elected', { leader: leader.id, supervisor: supervisor?.id, leaderWeights: leaderW });
@@ -340,15 +361,26 @@ async function activatePlan(projectId) {
   tick();
 }
 
+function pickExecutorFor(project, skills, extraExclude = []) {
+  const leaderExclude = getSettings().leaderPlansOnly !== false && project.leader_id ? [project.leader_id] : [];
+  const ex = [...new Set([...extraExclude, ...leaderExclude])];
+  return pickAgent(skills, { exclude: ex, allowApi: allowApi(project) })
+    || pickAgent(skills, { exclude: extraExclude, allowApi: allowApi(project) });
+}
+
 function createTask(project, t) {
-  const executor = pickAgent(t.skills, { allowApi: allowApi(project) });
-  const reviewer = pickAgent({ ...t.skills, testing: 3, accuracy: 2 }, { exclude: executor ? [executor.id] : [], allowApi: allowApi(project) });
+  const executor = t.executorId ? getAgent(t.executorId) : pickExecutorFor(project, t.skills);
+  const preferLeaderReview = getSettings().leaderPlansOnly !== false && project.leader_id && project.leader_id !== executor?.id && isUsable(getAgent(project.leader_id));
+  const reviewer = preferLeaderReview
+    ? getAgent(project.leader_id)
+    : pickAgent({ ...t.skills, testing: 3, accuracy: 2 }, { exclude: executor ? [executor.id] : [], allowApi: allowApi(project) });
   const id = t.id || uid('t_');
   run(`INSERT INTO tasks (id, project_id, key, kind, parent_id, title, goal, inputs, outputs, acceptance, priority, depends, skills, test_command,
        time_limit_min, executor_id, reviewer_id, status, branch, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   id, project.id, t.key, t.kind || 'work', t.parent_id || null, t.title, t.goal || '', t.inputs || '', t.outputs || '',
   JSON.stringify(t.acceptance || []), t.priority || 3, JSON.stringify(t.depends || []), JSON.stringify(t.skills), t.test_command || '',
   t.time_limit_min || null, executor?.id || null, reviewer?.id || null, 'queued', `task/${t.key.replace(/[^\w.-]/g, '_')}-${id.slice(-4)}`, now(), now());
+  if (t.executorId) setTask(id, { pinned_executor: 1 });
   message(project.id, id, project.leader_id || 'orchestrator', executor?.id, 'assign',
     `Giao nhiệm vụ ${t.key}: ${t.title}. Thực hiện: ${executor?.name || '(chưa có AI khả dụng)'}; kiểm tra độc lập: ${reviewer?.name || '(chưa có — người dùng kiểm tra)'}.`);
   emit('task', { taskId: id });
@@ -369,14 +401,15 @@ function schedule() {
     const byId = Object.fromEntries(tasks.map((t) => [t.id, t]));
     const activeCount = tasks.filter((t) => ACTIVE.has(t.id)).length;
     let slots = s.maxParallel - activeCount;
-    const ready = tasks.filter((t) => t.status === 'queued' && !ACTIVE.has(t.id) && t.depends.every((d) => byId[d]?.status === 'done'))
+    const depDone = (t) => t.depends.every((d) => ['done', 'cancelled'].includes(byId[d]?.status));
+    const ready = tasks.filter((t) => t.status === 'queued' && !ACTIVE.has(t.id) && depDone(t))
       .sort((a, b) => a.priority - b.priority);
     for (const t of ready) {
       if (slots <= 0) break;
       let ex = t.executor_id ? getAgent(t.executor_id) : null;
       const exBusy = ex && ex.kind !== 'manual' && tasks.some((o) => o.id !== t.id && ACTIVE.has(o.id) && o.executor_id === ex.id);
       if (!t.pinned_executor && (!isUsable(ex) || exBusy)) {
-        const alt = pickAgent(t.skills, { allowApi: allowApi(project) });
+        const alt = pickExecutorFor(project, t.skills, exBusy && ex ? [ex.id] : []);
         const altBusy = alt && alt.kind !== 'manual' && tasks.some((o) => ACTIVE.has(o.id) && o.executor_id === alt.id);
         if (alt && !altBusy) { setTask(t.id, { executor_id: alt.id }); ex = alt; } else if (exBusy || !alt) continue;
       }
@@ -392,7 +425,7 @@ function schedule() {
       finalizeProject(p.id).catch((e) => setProject(p.id, { status: 'needs_attention', report: `Lỗi nghiệm thu cuối: ${e.message}` }));
     } else if (nothingActive && ready.length === 0 && fresh.some((st) => st === 'blocked')) {
       const queued = fresh.filter((st) => st === 'queued').length;
-      if (!tasks.some((t) => t.status === 'queued' && t.depends.every((d) => byId[d]?.status === 'done'))) {
+      if (!tasks.some((t) => t.status === 'queued' && depDone(t))) {
         setProject(p.id, { status: 'needs_attention' });
         audit(p.id, null, 'orchestrator', 'project.stalled', { queued });
       }
@@ -530,8 +563,8 @@ async function executeWithFailover(project, task, wt, fix) {
     let agent = task.executor_id ? getAgent(task.executor_id) : null;
     if (!isUsable(agent) || tried.includes(agent?.id)) {
       if (task.pinned_executor && agent && !tried.includes(agent.id)) throw new Blocked(`AI được chỉ định (${agent.name}) hiện không khả dụng: ${agent.status_reason || ''}`);
-      agent = pickAgent(task.skills, { exclude: [...tried, task.reviewer_id].filter(Boolean), allowApi: allowApi(project) })
-        || pickAgent(task.skills, { exclude: tried, allowApi: allowApi(project) });
+      agent = pickExecutorFor(project, task.skills, [...tried, task.reviewer_id].filter(Boolean))
+        || pickExecutorFor(project, task.skills, tried);
       if (!agent) throw new Blocked('Không còn AI khả dụng để thực hiện nhiệm vụ (mất kết nối, hết hạn mức hoặc ngoài ngân sách).');
       setTask(task.id, { executor_id: agent.id });
       message(project.id, task.id, 'orchestrator', agent.id, 'assign', `Chuyển nhiệm vụ ${task.key} cho ${agent.name}.`);
@@ -759,7 +792,15 @@ export function reassignTask(taskId, { executorId, reviewerId }) {
 export function setProjectState(projectId, action) {
   const p = loadProject(projectId);
   if (action === 'pause' && ['running', 'planning'].includes(p.status)) setProject(projectId, { status: 'paused' });
-  if (action === 'resume' && ['paused', 'needs_attention'].includes(p.status)) setProject(projectId, { status: p.plan ? 'running' : 'needs_attention' });
+  if (action === 'resume' && ['paused', 'needs_attention'].includes(p.status)) {
+    if (p.plan) {
+      // Nếu dự án bị dừng vì có nhiệm vụ 'blocked', bấm Tiếp tục sẽ tự xếp lại nhiệm vụ bị chặn vào hàng chờ.
+      run("UPDATE tasks SET status = 'queued', note = 'Người dùng bấm Tiếp tục — chạy lại nhiệm vụ', updated_at = ? WHERE project_id = ? AND status = 'blocked'", now(), projectId);
+      setProject(projectId, { status: 'running' });
+    } else {
+      setProject(projectId, { status: 'needs_attention' });
+    }
+  }
   if (action === 'cancel') {
     setProject(projectId, { status: 'cancelled' });
     for (const t of all("SELECT id FROM tasks WHERE project_id = ? AND status NOT IN ('done','cancelled')", projectId)) cancelTask(t.id);

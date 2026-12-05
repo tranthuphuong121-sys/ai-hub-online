@@ -80,7 +80,7 @@ export function snapshot() {
       openBugs: get("SELECT COUNT(*) n FROM bugs WHERE status = 'open'").n,
     },
     lessons: all("SELECT title, content, created_at FROM memory WHERE kind IN ('lesson','decision') ORDER BY id DESC LIMIT 10"),
-    activeTasks: all(`SELECT t.key, t.title, t.status, t.executor_id, t.reviewer_id, t.skills, p.title project FROM tasks t JOIN projects p ON p.id = t.project_id
+    activeTasks: all(`SELECT t.key, t.title, t.status, t.executor_id, t.reviewer_id, t.skills, p.id projectId, p.title project FROM tasks t JOIN projects p ON p.id = t.project_id
       WHERE t.status NOT IN ('done','cancelled') ORDER BY t.updated_at DESC LIMIT 30`).map((x) => ({ ...x, skills: J(x.skills, {}) })),
   };
 }

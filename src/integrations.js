@@ -1,14 +1,16 @@
 // Kết nối ngoài: Zalo Bot (nền tảng bot chính thức của Zalo, chỉ cần Bot Token) và Composio (Gmail, Google Drive...).
 // Nguyên tắc an toàn:
-//  - Chỉ dùng kênh chính thức; không tự động hoá tài khoản Zalo cá nhân hay giao diện web.
+//  - Zalo Bot, Composio, GitHub: kênh chính thức. Zalo cá nhân (tài khoản phụ, không chính thức) nằm riêng ở zalo-personal.js.
 //  - Mỗi kết nối có mức quyền: off | read | approve | auto_owner (chỉ Zalo).
 //  - Mọi hành động GỬI ra ngoài (email, tin Zalo tới người khác) đều phải qua Phê duyệt,
 //    trừ tin Zalo gửi cho chính chủ (owner) khi người dùng bật mức auto_owner.
 //  - Lệnh từ Zalo chỉ được thực hiện khi đến từ chat mà người dùng đã đánh dấu là chủ trong Hub.
+import { execFile } from 'node:child_process';
 import { readSecrets, writeSecret } from './config.js';
 import { db, all, get, run, now, J, audit, emit, events, getSettings, saveSettings } from './db.js';
 import * as O from './orchestrator.js';
 import * as CHAT from './chat.js';
+import * as ZP from './zalo-personal.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS zalo_contacts (
   chat_id TEXT PRIMARY KEY, name TEXT, chat_type TEXT, last_text TEXT, last_at INTEGER)`);
@@ -17,6 +19,7 @@ const LEVELS = ['off', 'read', 'approve', 'auto_owner'];
 const DEFAULTS = {
   zalo: { level: 'approve', owners: [], notifyApprovals: true, notifyProjects: true },
   composio: { level: 'approve', userId: 'aihub-user', authConfigs: { gmail: '', googledrive: '' } },
+  github: { level: 'approve', defaultRepo: '' },
 };
 export function config(name) {
   const c = getSettings().connectors || {};
@@ -32,7 +35,11 @@ const canRead = (lvl) => lvl !== 'off';
 // ---------------------------------------------------------------- Zalo Bot
 // Tài liệu: https://bot.zapps.me/docs/call-api/ — https://bot-api.zaloplatforms.com/bot<TOKEN>/<method>
 const ZALO_BASE = 'https://bot-api.zaloplatforms.com/bot';
-const zstate = { bot: null, polling: false, lastError: null, lastPollAt: null, gen: 0, seen: new Set(), relay: null };
+const zstate = { bot: null, polling: false, lastError: null, lastPollAt: null, lastReceivedAt: null, gen: 0 };
+db.exec(`
+CREATE TABLE IF NOT EXISTS zalo_seen (bot TEXT, chat_id TEXT, message_id TEXT, PRIMARY KEY(bot, chat_id, message_id));
+CREATE TABLE IF NOT EXISTS zalo_replies (source_id INTEGER PRIMARY KEY);
+`);
 
 async function zcall(method, body = {}, timeoutMs = 20000) {
   const token = readSecrets().ZALO_BOT_TOKEN;
@@ -41,7 +48,7 @@ async function zcall(method, body = {}, timeoutMs = 20000) {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
   });
   const j = await r.json().catch(() => ({}));
-  if (!j.ok) { const e = new Error(j.description || `Zalo lỗi ${j.error_code ?? r.status}`); e.code = j.error_code ?? r.status; throw e; }
+  if (!j.ok) { const e = new Error(`Zalo lỗi ${j.error_code ?? r.status}`); e.code = j.error_code ?? r.status; throw e; }
   return j.result;
 }
 
@@ -93,27 +100,26 @@ async function handleOwnerCommand(chatId, text) {
   }
   if (/^\/(help|trogiup)\b/i.test(t)) return replyOwner(chatId, 'Lệnh: /trangthai, /duan <mục tiêu>, /duyet. Tin nhắn thường được chuyển vào Chat chung của đội AI.');
   // Tin thường → Chat chung; câu trả lời đầu tiên của AI được chuyển lại cho chủ.
-  zstate.relay = { chatId, until: now() + 15 * 60000 };
-  CHAT.send('general', t, { via: 'zalo' });
+  CHAT.send('general', t, { via: 'zalo', zaloChatId: chatId });
 }
 
-async function onUpdate(u) {
+export async function onUpdate(u) {
   const msg = u?.message;
   if (!msg?.chat?.id) return;
-  if (msg.message_id) {
-    if (zstate.seen.has(msg.message_id)) return;
-    zstate.seen.add(msg.message_id);
-    if (zstate.seen.size > 1000) zstate.seen = new Set([...zstate.seen].slice(-500));
-  }
   const chatId = String(msg.chat.id);
+  const messageId = msg.message_id ?? u.update_id;
+  const botId = String(zstate.bot?.id ?? zstate.bot?.username ?? 'default');
+  if (messageId != null && !run('INSERT OR IGNORE INTO zalo_seen VALUES (?,?,?)', botId, chatId, String(messageId)).changes) return;
+  zstate.lastReceivedAt = now();
   const name = msg.from?.display_name || chatId;
+  const chatType = String(msg.chat.chat_type || '').toLowerCase();
   const text = msg.text ?? `(${msg.message_type || u.event_name || 'tin nhắn'})`;
   run(`INSERT INTO zalo_contacts (chat_id, name, chat_type, last_text, last_at) VALUES (?,?,?,?,?)
        ON CONFLICT(chat_id) DO UPDATE SET name = excluded.name, last_text = excluded.last_text, last_at = excluded.last_at`,
-    chatId, name, msg.chat.chat_type || '', String(text).slice(0, 300), now());
+    chatId, name, chatType, String(text).slice(0, 300), now());
   CHAT.post(`zalo:${chatId}`, 'zalo-user', String(text), { via: 'zalo', name, owner: isOwner(chatId) });
   emit('connector', { name: 'zalo' });
-  if (msg.text && isOwner(chatId)) await handleOwnerCommand(chatId, msg.text);
+  if (msg.text && chatType === 'private' && msg.from?.is_bot !== true && isOwner(chatId)) await handleOwnerCommand(chatId, msg.text);
 }
 
 async function pollLoop(gen) {
@@ -122,6 +128,7 @@ async function pollLoop(gen) {
   while (gen === zstate.gen) {
     try {
       const result = await zcall('getUpdates', { timeout: '30' }, 45000);
+      if (gen !== zstate.gen) break;
       zstate.lastPollAt = now(); zstate.lastError = null; backoff = 5000;
       for (const u of Array.isArray(result) ? result : result ? [result] : []) await onUpdate(u);
     } catch (e) {
@@ -150,13 +157,12 @@ export async function zaloRestart() {
 
 // Chuyển câu trả lời đầu tiên của AI trong Chat chung về cho chủ đã nhắn qua Zalo.
 events.on('event', (e) => {
-  if (e.type !== 'chat' || e.channel !== 'general' || !zstate.relay) return;
+  if (e.type !== 'chat' || e.channel !== 'general' || !e.id) return;
   if (['user', 'system'].includes(e.author)) return;
-  const relay = zstate.relay;
-  if (now() > relay.until) { zstate.relay = null; return; }
-  zstate.relay = null;
-  const m = get("SELECT content FROM chats WHERE channel = 'general' ORDER BY id DESC LIMIT 1");
-  if (m) replyOwner(relay.chatId, m.content);
+  const m = get("SELECT content, meta FROM chats WHERE id = ?", e.id);
+  const { sourceId, zaloChatId } = JSON.parse(m?.meta || '{}');
+  if (!sourceId || !zaloChatId || !isOwner(zaloChatId)) return;
+  if (run('INSERT OR IGNORE INTO zalo_replies VALUES (?)', sourceId).changes) replyOwner(zaloChatId, m.content);
 });
 
 // Thông báo cho chủ: yêu cầu phê duyệt mới, dự án hoàn thành / cần chú ý. Chỉ khi mức auto_owner (không tạo phê duyệt chồng phê duyệt).
@@ -237,6 +243,97 @@ export function gmailSend({ to, subject, body }) {
     `Gửi email tới ${to}: "${(subject || '').slice(0, 80)}"`);
 }
 
+// ---------------------------------------------------------------- GitHub (gh CLI hoặc Personal Access Token)
+let ghCache = { at: 0, data: null };
+function execGh(args, input) {
+  return new Promise((resolve, reject) => {
+    const child = execFile('gh', args, { timeout: 15000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) return reject(new Error((stderr || err.message || 'Lỗi gh CLI').trim()));
+      resolve(stdout);
+    });
+    if (input !== undefined) { child.stdin.write(input); child.stdin.end(); }
+  });
+}
+
+async function ghApi(endpoint, { method = 'GET', body } = {}) {
+  const token = readSecrets().GITHUB_TOKEN;
+  if (token) {
+    const r = await fetch(`https://api.github.com${endpoint}`, {
+      method,
+      headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'ai-hub-online', ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(15000),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j?.message || `GitHub HTTP ${r.status}`);
+    return j;
+  }
+  const args = ['api', endpoint, '-X', method];
+  if (body) args.push('--input', '-');
+  const out = await execGh(args, body ? JSON.stringify(body) : undefined);
+  return out.trim() ? JSON.parse(out) : {};
+}
+
+async function githubStatus(force = false) {
+  const cfg = config('github');
+  const hasToken = !!readSecrets().GITHUB_TOKEN;
+  if (!canRead(cfg.level)) return { ...cfg, configured: hasToken, source: hasToken ? 'token' : null, user: null, repos: [], error: null };
+  if (!force && ghCache.data && Date.now() - ghCache.at < 30000) return { ...cfg, ...ghCache.data };
+  try {
+    const u = await ghApi('/user');
+    const reposRaw = await ghApi('/user/repos?sort=updated&per_page=30&affiliation=owner,collaborator,organization_member');
+    const repos = (Array.isArray(reposRaw) ? reposRaw : []).map((r) => ({
+      fullName: r.full_name, private: !!r.private, defaultBranch: r.default_branch, url: r.html_url, updatedAt: r.updated_at, description: r.description || '',
+    }));
+    const data = {
+      configured: true,
+      source: hasToken ? 'token' : 'gh_cli',
+      user: { login: u.login, name: u.name || u.login, url: u.html_url },
+      repos,
+      error: null,
+    };
+    ghCache = { at: Date.now(), data };
+    return { ...cfg, ...data };
+  } catch (e) {
+    const msg = /ENOENT|not recognized/i.test(e.message) ? 'Chưa cài gh CLI và chưa nhập GitHub Token' : e.message;
+    const data = { configured: hasToken, source: hasToken ? 'token' : null, user: null, repos: [], error: msg };
+    ghCache = { at: Date.now(), data };
+    return { ...cfg, ...data };
+  }
+}
+
+export async function githubRepoOverview(repo) {
+  const lvl = config('github').level;
+  if (!canRead(lvl)) throw new Error('Kết nối GitHub đang tắt');
+  const name = String(repo || config('github').defaultRepo || '').trim();
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(name)) throw new Error('Tên repository không hợp lệ (dạng owner/repo)');
+  const [info, issues, prs] = await Promise.all([
+    ghApi(`/repos/${name}`),
+    ghApi(`/repos/${name}/issues?state=open&per_page=10`),
+    ghApi(`/repos/${name}/pulls?state=open&per_page=10`),
+  ]);
+  return {
+    fullName: info.full_name,
+    url: info.html_url,
+    defaultBranch: info.default_branch,
+    private: !!info.private,
+    stars: info.stargazers_count || 0,
+    openIssues: (Array.isArray(issues) ? issues : []).filter((i) => !i.pull_request).map((i) => ({ number: i.number, title: i.title, url: i.html_url, user: i.user?.login })),
+    openPrs: (Array.isArray(prs) ? prs : []).map((p) => ({ number: p.number, title: p.title, url: p.html_url, user: p.user?.login, branch: p.head?.ref })),
+  };
+}
+
+export function githubCreateIssue({ repo, title, body }) {
+  const lvl = config('github').level;
+  if (lvl === 'off' || lvl === 'read') throw new Error(`GitHub đang ở mức "${lvl}" — không được tạo issue`);
+  const name = String(repo || config('github').defaultRepo || '').trim();
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(name)) throw new Error('Tên repository không hợp lệ (dạng owner/repo)');
+  if (!String(title || '').trim()) throw new Error('Cần tiêu đề issue');
+  const id = O.requestApproval(null, null, 'connector', `Tạo GitHub Issue trên ${name}: "${String(title).trim().slice(0, 80)}"`,
+    { connector: 'github', action: 'createIssue', summary: `Tạo GitHub Issue trên ${name}`, args: { repo: name, title: String(title).trim(), body: String(body || '') } });
+  return { executed: false, approvalId: id };
+}
+
 // ---------------------------------------------------------------- Phê duyệt → thực thi
 O.onApproval(async (phase, a) => {
   if (phase === 'requested' && a.kind !== 'connector' && config('zalo').notifyApprovals) notifyOwners(`[AI Hub] Cần phê duyệt: ${a.title}`);
@@ -244,8 +341,19 @@ O.onApproval(async (phase, a) => {
   const d = J(a.detail, {});
   if (a.status !== 'approved') { CHAT.post('connectors', 'system', `Đã từ chối: ${d.summary || a.title}`); return; }
   try {
-    if (d.connector === 'zalo' && d.action === 'sendMessage') await zaloSendNow(d.args.chat_id, d.args.text);
+    if (d.connector === 'zalo' && d.action === 'sendMessage') {
+      if (!['approve', 'auto_owner'].includes(config('zalo').level) ||
+        !get('SELECT 1 FROM zalo_contacts WHERE chat_id = ?', d.args.chat_id))
+        throw new Error('Quyền gửi Zalo hoặc người nhận đã thay đổi');
+      await zaloSendNow(d.args.chat_id, d.args.text);
+    }
+    else if (d.connector === 'zalo-personal' && d.action === 'sendMessage') await ZP.sendNow(d.args);
     else if (d.connector === 'composio') await composioExecuteNow(d.action, d.args);
+    else if (d.connector === 'github' && d.action === 'createIssue') {
+      if (config('github').level !== 'approve') throw new Error('Quyền GitHub đã thay đổi');
+      const res = await ghApi(`/repos/${d.args.repo}/issues`, { method: 'POST', body: { title: d.args.title, body: d.args.body || '' } });
+      audit(null, null, 'system', 'github.create_issue', { repo: d.args.repo, number: res.number });
+    }
     else throw new Error('Hành động không xác định');
     CHAT.post('connectors', 'system', `Đã thực hiện (sau phê duyệt #${a.id}): ${d.summary || a.title}`);
   } catch (e) {
@@ -258,28 +366,41 @@ O.onApproval(async (phase, a) => {
 // ---------------------------------------------------------------- Trạng thái + cấu hình cho giao diện
 export async function status() {
   const s = readSecrets();
+  const zcfg = config('zalo');
+  const ccfg = config('composio');
+  const contacts = all('SELECT * FROM zalo_contacts ORDER BY last_at DESC LIMIT 50');
   let accounts = null, cxError = null;
   if (s.COMPOSIO_API_KEY) { try { accounts = await composioAccounts(); } catch (e) { cxError = e.message; } }
+  const github = await githubStatus();
   return {
     levels: LEVELS,
     zalo: {
-      configured: !!s.ZALO_BOT_TOKEN, ...config('zalo'), bot: zstate.bot, polling: zstate.polling,
+      configured: !!s.ZALO_BOT_TOKEN, ...zcfg, bot: zstate.bot, polling: zstate.polling, lastReceivedAt: zstate.lastReceivedAt,
       lastError: zstate.lastError, lastPollAt: zstate.lastPollAt,
-      contacts: all('SELECT * FROM zalo_contacts ORDER BY last_at DESC LIMIT 50'),
+      contacts,
     },
-    composio: { configured: !!s.COMPOSIO_API_KEY, ...config('composio'), accounts, error: cxError },
+    composio: { configured: !!s.COMPOSIO_API_KEY, ...ccfg, accounts, error: cxError },
+    github,
   };
 }
 
 export async function configure(name, { secret, config: patch }) {
-  if (!['zalo', 'composio'].includes(name)) throw new Error('Kết nối không hợp lệ');
+  if (!['zalo', 'composio', 'github'].includes(name)) throw new Error('Kết nối không hợp lệ');
   if (patch) {
     if (patch.level && !LEVELS.includes(patch.level)) throw new Error('Mức quyền không hợp lệ');
-    if (name === 'composio' && patch.level === 'auto_owner') throw new Error('Composio không có mức tự gửi');
-    const allowed = name === 'zalo' ? ['level', 'owners', 'notifyApprovals', 'notifyProjects'] : ['level', 'userId', 'authConfigs'];
+    if (name !== 'zalo' && patch.level === 'auto_owner') throw new Error(`${name} không có mức tự gửi`);
+    const allowed = name === 'zalo'
+      ? ['level', 'notifyApprovals', 'notifyProjects']
+      : name === 'github'
+        ? ['level', 'defaultRepo']
+        : ['level', 'userId', 'authConfigs'];
     saveConfig(name, Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k))));
   }
-  if (secret !== undefined) writeSecret(name === 'zalo' ? 'ZALO_BOT_TOKEN' : 'COMPOSIO_API_KEY', String(secret).trim());
+  if (secret !== undefined) {
+    const keyName = name === 'zalo' ? 'ZALO_BOT_TOKEN' : name === 'github' ? 'GITHUB_TOKEN' : 'COMPOSIO_API_KEY';
+    writeSecret(keyName, String(secret).trim());
+  }
+  if (name === 'github') ghCache = { at: 0, data: null };
   audit(null, null, 'user', 'connector.configure', { name, level: patch?.level, secretChanged: secret !== undefined });
   if (name === 'zalo') await zaloRestart();
   return status();
@@ -289,6 +410,7 @@ export function setOwner(chatId, owner) {
   const c = config('zalo');
   const contact = get('SELECT * FROM zalo_contacts WHERE chat_id = ?', chatId);
   if (!contact) throw new Error('Chưa có chat này — hãy nhắn cho bot trước');
+  if (owner && String(contact.chat_type).toLowerCase() !== 'private') throw new Error('Chỉ chọn chat riêng làm chủ bot');
   const owners = c.owners.filter((o) => o.id !== chatId);
   if (owner) owners.push({ id: chatId, name: contact.name });
   saveConfig('zalo', { owners });

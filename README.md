@@ -99,6 +99,20 @@ Quy tắc an toàn:
 
 ## Kiến trúc
 
+### Chat với AI và thư mục cục bộ
+
+- Trong **Chat**, chọn AI theo ID hoặc để **Tự động**. Có thể dùng `@id` khi để tự động. Với một AI cụ thể, để trống ô **Model** để dùng mặc định hoặc nhập ID model cho lượt gửi. Hub gợi ý model đã lưu cho các hồ sơ cùng provider.
+- Trên máy Windows chạy Hub, bấm **Kết nối thư mục** để mở hộp chọn. Dùng **Nhập đường dẫn** nếu phiên Windows không hiển thị hộp chọn. **Mở thư mục** đưa bạn đến thư mục đó trong Explorer. Trình duyệt truy cập qua LAN dùng Chat thông thường.
+- Để đưa tệp vào Chat, chọn một AI CLI đã kết nối, nhập đường dẫn tương đối đến tệp UTF-8 tối đa 64 KiB, rồi chọn quyền đọc một lượt hoặc trong một giờ. Duyệt yêu cầu tại **Phê duyệt**. Có thể thu hồi trong **Cài đặt → Quyền hệ thống**. Hub đọc tệp được duyệt và đưa nội dung vào lượt gửi.
+- Để sửa một tệp, chọn **Đề xuất sửa tệp** trước khi gửi. AI tạo một đề xuất thay thế đoạn văn bản. Trong **Phê duyệt**, xem đoạn hiện tại và đoạn thay thế, rồi chọn **Áp dụng vào tệp** hoặc **Từ chối**. Nếu tệp đã thay đổi sau khi AI đọc, cần tạo đề xuất mới. Dùng **Dự án** cho thay đổi nhiều tệp và chạy kiểm thử.
+- Mở **Lĩnh vực đã hỏi** trong từng kênh Chat để xem thống kê 7 ngày, 30 ngày hoặc toàn bộ thời gian. Phân loại theo từ khóa từ lúc tính năng được cài đặt. Một tin có thể thuộc nhiều lĩnh vực.
+- Mở **Tìm trong lịch sử** để tìm từ khóa trong toàn bộ lịch sử của kênh. Khi có thư mục kết nối, tìm kiếm dùng lịch sử gắn với thư mục đó. Chọn **Xem kết quả cũ hơn** để xem các kết quả tiếp theo.
+- Bấm **Giao việc** dưới tin nhắn của bạn, chọn mẫu, xác nhận AI phụ trách và sửa tiêu chí nghiệm thu trước khi bấm **Bắt đầu**. Có thể đính kèm bản sao của tệp đã được cấp quyền đọc. Phiếu chạy trong workspace riêng và xuất hiện trong Dự án, Kanban và Văn phòng AI. Quay lại bằng **Xem việc đã giao** ngay dưới tin nhắn gốc.
+- Trong **Văn phòng**, dùng **Toàn màn hình**, **+**, **−** và **Vừa màn hình**. Bấm phòng hoặc nhân vật để mở chi tiết.
+- Với **Zalo Bot**, nhắn cho bot từ chat riêng rồi xác nhận chat đó là chủ trong Hub. Gõ `@id nội dung` để chỉ định AI. Mỗi lượt Zalo được liên kết với phản hồi của chính lượt đó. Lệnh `/duyet` hiển thị danh sách chờ để người dùng mở Hub xem xét.
+
+Chạy `npm test` để kiểm tra định tuyến Chat, quyền đọc và chuyển tiếp Zalo bằng provider giả lập.
+
 ```
 web/            Giao diện Cozy 2D: app.js (định tuyến, các trang), office.js (văn phòng SVG), sound.js (âm thanh WebAudio)
 src/live.js     Theo dõi lời gọi AI đang chạy thật (nguồn dữ liệu cho nhân vật)
