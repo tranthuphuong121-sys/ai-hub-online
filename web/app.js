@@ -1010,7 +1010,7 @@ async function viewConnectors() {
           : `<input name="defaultRepo" value="${esc(g.defaultRepo || '')}" placeholder="owner/repo">`}</div>
       </div>
       <label>GitHub Token (tùy chọn — để trống sẽ dùng <span class="mono">gh</span> CLI) ${g.source === 'token' ? '<span class="pill ok">đã lưu</span>' : ''}</label>
-      <input name="secret" type="password" autocomplete="off" placeholder="${g.source === 'token' ? 'Đã lưu — nhập để thay' : 'ghp_... (không bắt buộc nếu gh đã đăng nhập)'}">
+      <input name="secret" type="password" autocomplete="new-password" placeholder="${g.source === 'token' ? 'Đã lưu — nhập để thay' : 'ghp_... (không bắt buộc nếu gh đã đăng nhập)'}">
       <div class="row" style="margin-top:10px"><button class="primary">Lưu & kiểm tra</button>${g.source === 'token' ? '<button type="button" data-act="ghdel">Xóa token</button>' : ''}</div>
     </form>
     ${g.user ? `<h3 style="margin-top:12px">Kiểm tra nhanh Repository</h3>
@@ -1022,7 +1022,7 @@ async function viewConnectors() {
     <p class="small muted">Nền tảng bot chính thức của Zalo — chỉ cần Bot Token, không cần đăng ký ứng dụng hay OA. Tạo bot: mở Zalo → tìm OA <b>Zalo Bot Manager</b> → <b>Tạo bot</b>; token được gửi qua tin nhắn Zalo cho bạn.</p>
     ${z.bot ? `<div class="small">Bot: <b>${esc(z.bot.account_name || z.bot.id)}</b> · ${z.polling ? 'đang nhận tin' : 'không nhận tin'}${z.lastReceivedAt ? ` · tin gần nhất ${fmtShort(z.lastReceivedAt)}` : ''}</div>` : ''}
     ${z.lastError ? `<div class="small" style="color:var(--bad)">Lỗi: ${esc(z.lastError)}</div>` : ''}
-    <form id="zform"><label>Bot Token ${z.configured ? '<span class="pill ok">đã lưu</span>' : ''}</label><input name="secret" type="password" autocomplete="off" placeholder="${z.configured ? 'Đã lưu — nhập để thay, để trống giữ nguyên' : '123456789:abc...'}">
+    <form id="zform"><label>Bot Token ${z.configured ? '<span class="pill ok">đã lưu</span>' : ''}</label><input name="secret" type="password" autocomplete="new-password" placeholder="${z.configured ? 'Đã lưu — nhập để thay, để trống giữ nguyên' : '123456789:abc...'}">
       <label>Mức quyền</label>${lv('zalo', z.level, s.levels)}
       <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" name="notifyApprovals" style="width:auto" ${z.notifyApprovals ? 'checked' : ''}> Báo cho chủ khi có yêu cầu phê duyệt mới</label>
       <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" name="notifyProjects" style="width:auto" ${z.notifyProjects ? 'checked' : ''}> Báo khi dự án hoàn thành / cần can thiệp</label>
@@ -1056,7 +1056,7 @@ async function viewConnectors() {
   <div class="card leafy"><div class="row spread"><h2 style="margin:0">Composio — 500+ Ứng dụng</h2>${c.configured ? (c.error ? pill('error') : pill('connected')) : pill('unknown', 'Chưa cấu hình')}</div>
     <p class="small muted">Cổng đa ứng dụng Composio (Gmail, Google Drive, Google Sheets, Notion, GitHub, Slack…). Dán API key (<span class="mono">ck_…</span> hoặc <span class="mono">ak_…</span>) từ Composio Dashboard rồi lưu.</p>
     ${c.error ? `<div class="small" style="color:var(--bad)">Lỗi: ${esc(c.error)}</div>` : ''}
-    <form id="cform"><label>Composio API key ${c.configured ? '<span class="pill ok">đã lưu</span>' : ''}</label><input name="secret" type="password" autocomplete="off" placeholder="${c.configured ? 'Đã lưu — nhập để thay' : 'ck_... hoặc ak_...'}">
+    <form id="cform"><label>Composio API key ${c.configured ? '<span class="pill ok">đã lưu</span>' : ''}</label><input name="secret" type="password" autocomplete="new-password" placeholder="${c.configured ? 'Đã lưu — nhập để thay' : 'ak_... hoặc ck_...'}">
       <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div><label>User ID trong Composio</label><input name="userId" value="${esc(c.userId)}"></div><div><label>Mức quyền</label>${lv('composio', c.level, ['off', 'read', 'approve'])}</div>
       <div><label>Auth Config ID — Gmail</label><input name="ac_gmail" value="${esc(c.authConfigs?.gmail || '')}" placeholder="ac_..."></div><div><label>Auth Config ID — Drive</label><input name="ac_googledrive" value="${esc(c.authConfigs?.googledrive || '')}" placeholder="ac_..."></div></div>
       <div class="row" style="margin-top:10px"><button class="primary">Lưu</button>${c.configured ? '<button type="button" data-act="cdel">Xóa key</button>' : ''}</div></form>
