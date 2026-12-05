@@ -414,26 +414,61 @@ function bubbleHtml(m, channel) {
   }
 }
 
+let CHAT_THREADS = [];
+function renderThreadList(threads, activeChannel, q = '') {
+  const s = q.trim().toLowerCase();
+  const list = s ? threads.filter((t) => t.title.toLowerCase().includes(s)) : threads;
+  if (!list.length) return s ? '<div class="small muted" style="padding:6px 4px">Không tìm thấy hội thoại.</div>' : '';
+  const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
+  const t0 = startToday.getTime(), t7 = t0 - 6 * 86400000;
+  const groups = [
+    ['Hôm nay', list.filter((x) => x.updated_at >= t0)],
+    ['7 ngày qua', list.filter((x) => x.updated_at < t0 && x.updated_at >= t7)],
+    ['Cũ hơn', list.filter((x) => x.updated_at < t7)],
+  ].filter(([, arr]) => arr.length);
+  const fmtDm = (ts) => new Date(ts).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+  return groups.map(([label, arr]) => `<div class="thread-grp">${esc(label)}</div>${arr.map((t) => {
+    const ch = `thread:${t.id}`;
+    return `<div class="thread-row ${ch === activeChannel ? 'on' : ''}">
+      <a href="#/chat/${encodeURIComponent(ch)}" class="thread-link"><span class="thread-title">${esc(t.title)}</span><span class="small muted">${fmtDm(t.updated_at)} · ${t.count || 0} tin</span></a>
+      <button type="button" class="ghost thread-btn" data-th-ren="${esc(t.id)}" title="Đổi tên">✎</button>
+      <button type="button" class="ghost thread-btn" data-th-del="${esc(t.id)}" title="Xóa">×</button>
+    </div>`;
+  }).join('')}`).join('');
+}
+
 async function chatHtml(channel, topic = '') {
   if (channel !== 'general') topic = '';
-  const all = await api('GET', `/api/chat/${encodeURIComponent(channel)}`);
+  const isCouncil = channel === 'council';
+  const [all, threads] = await Promise.all([
+    api('GET', `/api/chat/${encodeURIComponent(channel)}`),
+    isCouncil ? Promise.resolve([]) : api('GET', '/api/chat-threads').catch(() => []),
+  ]);
+  CHAT_THREADS = threads || [];
   const msgs = all.filter((m) => inTopic(m, topic));
   // Mục lĩnh vực của Chat chung: số câu hỏi + lần gần nhất, mục có tin mới nhất lên trên.
   const sections = channel === 'general' ? CHAT_TOPICS.map(([key, label]) => {
     const asks = all.filter((m) => m.author === 'user' && inTopic(m, key));
     return { key, label, n: asks.length, last: asks.at(-1)?.created_at || 0 };
   }).filter((x) => x.n).sort((a, b) => b.last - a.last) : [];
-  const isCouncil = channel === 'council';
   const agentId = channel.startsWith('agent:') ? channel.slice(6) : null;
+  const threadId = channel.startsWith('thread:') ? channel.slice(7) : null;
+  const curThread = threadId && CHAT_THREADS.find((x) => x.id === threadId);
   const a = agentId && AGENTS.find((x) => x.id === agentId);
   const chans = [['general', 'Chat chung', true], ...AGENTS.filter((x) => x.enabled && x.kind !== 'api').map((x) => [`agent:${x.id}`, x.name, x.usable])];
-  const title = isCouncil ? 'Hội đồng AI' : agentId ? `Chat riêng với ${a?.name || agentId}` : topic ? `Chat chung · ${topicLabel(topic)}` : 'Chat chung của đội';
+  const title = isCouncil ? 'Hội đồng AI' : curThread ? curThread.title : threadId ? 'Hội thoại mới' : agentId ? `Chat riêng với ${a?.name || agentId}` : topic ? `Chat chung · ${topicLabel(topic)}` : 'Chat chung của đội';
   const hint = isCouncil ? 'Mỗi AI đã kết nối trả lời độc lập; quyết định dựa trên bằng chứng, không theo số đông.'
+    : threadId ? 'Hội thoại riêng theo chủ đề này — lịch sử tách biệt với các hội thoại khác. Gõ @id để gọi AI đích danh.'
     : agentId ? (a?.usable ? `${esc(a.providerLabel)} · trả lời bằng lời gọi thật` : `${esc(a?.name || agentId)} chưa kết nối — sẽ không có câu trả lời.`)
       : `${topic ? `Chỉ hiện tin thuộc mục ${esc(topicLabel(topic))}; AI chỉ đọc lịch sử của mục này. ` : 'Tin nhắn tự xếp vào các mục lĩnh vực bên trái. '}Gõ @id (vd @claude, @chatgpt) để gọi đích danh; không thì bộ điều phối chọn AI phù hợp nhất.`;
-  return `<h1>${isCouncil ? 'Hội đồng AI' : 'Chat'}</h1><p class="sub">${isCouncil ? 'Dùng cho quyết định quan trọng: kiến trúc, lựa chọn công nghệ, tranh chấp.' : 'Trò chuyện thật với đội AI. Mọi câu trả lời đều đến từ AI đã kết nối.'}</p>
+  return `<h1>${isCouncil ? 'Hội đồng AI' : 'Chat'}</h1><p class="sub">${isCouncil ? 'Dùng cho quyết định quan trọng: kiến trúc, lựa chọn công nghệ, tranh chấp.' : 'Chia hội thoại theo từng nội dung riêng biệt, tự đặt tên theo câu hỏi đầu tiên.'}</p>
   <div class="chatwrap" ${isCouncil ? 'style="grid-template-columns:1fr"' : ''}>
-    ${isCouncil ? '' : `<div class="card chanlist">${chans.map(([c, n, on]) => `<a href="#/chat/${encodeURIComponent(c)}" class="${c === channel && !topic ? 'on' : ''}">${c === 'general' ? icon('chat') : av(c.slice(6), 26)}<span>${esc(n)}${c === 'general' && channel === 'general' ? ' <span class="small muted">(tất cả)</span>' : ''}</span><span class="st ${on ? 'on' : ''}"></span></a>${c === 'general' && sections.length ? `<div class="topiclist">${sections.map((x) => `<a href="#/chat/general/${x.key}" class="${x.key === topic ? 'on' : ''}"><span>${esc(x.label)}</span><span class="small muted">${x.n} · ${esc(dayLabel(x.last))}</span></a>`).join('')}</div>` : ''}`).join('')}
+    ${isCouncil ? '' : `<div class="card chanlist">
+      <button type="button" class="primary" id="new-thread" style="width:100%;justify-content:center;margin-bottom:8px">+ Hội thoại mới</button>
+      <input type="search" id="thread-search" placeholder="Tìm hội thoại…" style="padding:5px 9px;font-size:12.5px;margin-bottom:8px">
+      <div id="thread-list">${renderThreadList(CHAT_THREADS, channel)}</div>
+      <div style="height:1px;background:var(--line);margin:8px 0"></div>
+      ${chans.map(([c, n, on]) => `<a href="#/chat/${encodeURIComponent(c)}" class="${c === channel && !topic ? 'on' : ''}">${c === 'general' ? icon('chat') : av(c.slice(6), 26)}<span>${esc(n)}${c === 'general' && channel === 'general' ? ' <span class="small muted">(tất cả)</span>' : ''}</span><span class="st ${on ? 'on' : ''}"></span></a>${c === 'general' && sections.length ? `<div class="topiclist">${sections.map((x) => `<a href="#/chat/general/${x.key}" class="${x.key === topic ? 'on' : ''}"><span>${esc(x.label)}</span><span class="small muted">${x.n} · ${esc(dayLabel(x.last))}</span></a>`).join('')}</div>` : ''}`).join('')}
       <a href="#/council">${icon('council')}<span>Hội đồng AI</span></a></div>`}
     <div class="card chatbox"><header><b>${esc(title)}</b><div class="small muted">${hint}</div>
       <details id="chat-search"><summary>Tìm trong lịch sử</summary>
@@ -460,6 +495,32 @@ function chatAfter() {
   setupWorkOrder(log, channel, prefs);
   setupChatSearch(channel, prefs);
   setupChatTopics(channel);
+  $('#new-thread')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
+    const t = await api('POST', '/api/chat-threads', {});
+    location.hash = `#/chat/thread:${t.id}`;
+  }, null, false));
+  $('#thread-search')?.addEventListener('input', (e) => {
+    const el = $('#thread-list');
+    if (el) el.innerHTML = renderThreadList(CHAT_THREADS, channel, e.target.value);
+  });
+  $('#thread-list')?.addEventListener('click', (e) => {
+    const ren = e.target.closest('[data-th-ren]');
+    if (ren) {
+      const id = ren.dataset.thRen;
+      const cur = CHAT_THREADS.find((x) => x.id === id);
+      const next = prompt('Tên mới cho hội thoại:', cur?.title || '');
+      if (next && next.trim()) act(ren, () => api('PATCH', `/api/chat-threads/${encodeURIComponent(id)}`, { title: next.trim() }), 'Đã đổi tên');
+      return;
+    }
+    const del = e.target.closest('[data-th-del]');
+    if (del && confirm('Xóa toàn bộ hội thoại này?')) {
+      const id = del.dataset.thDel;
+      act(del, async () => {
+        await api('DELETE', `/api/chat-threads/${encodeURIComponent(id)}`);
+        if (channel === `thread:${id}`) location.hash = '#/chat/general';
+      }, 'Đã xóa hội thoại');
+    }
+  });
   input.value = store.get(`chat-draft:${channel}`, '');
   input.oninput = () => store.set(`chat-draft:${channel}`, input.value);
   const send = async () => {
@@ -480,6 +541,13 @@ function chatAfter() {
     const result = await act(form.elements[1], () => api('POST', '/api/chat', { channel, text, ...options, topic }), null, false);
     if (!result) return;
     if (input.value === draft) { input.value = ''; input.oninput(); }
+    if (channel.startsWith('thread:')) {
+      CHAT_THREADS = await api('GET', '/api/chat-threads').catch(() => CHAT_THREADS);
+      const tl = $('#thread-list');
+      if (tl) tl.innerHTML = renderThreadList(CHAT_THREADS, channel, $('#thread-search')?.value || '');
+      const cur = CHAT_THREADS.find((x) => `thread:${x.id}` === channel);
+      if (cur) { const hb = $('.chatbox header b'); if (hb) hb.textContent = cur.title; }
+    }
     chatLive({ type: 'chat', channel });
   };
   $('#chatf').onsubmit = (e) => { e.preventDefault(); send(); };

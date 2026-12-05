@@ -231,9 +231,8 @@ Sau đó trả lời ngắn bằng tiếng Việt mô tả ảnh đã tạo; kh�
   }
 }
 
-// Chat chung: @id để gọi đích danh, nếu không thì bộ điều phối chọn AI phù hợp nhất.
-async function generalChat(text, turn, context, edit) {
-  const channel = 'general';
+// Chat chung (và các hội thoại theo từng nội dung): @id để gọi đích danh, nếu không thì bộ điều phối chọn AI phù hợp nhất.
+async function generalChat(text, turn, context, edit, channel = 'general') {
   const ids = new Set(Array.from(text.matchAll(/(?:^|\s)@([\w-]+)/g), (m) => m[1].toLowerCase()));
   const mentioned = turn.agentId ? [getAgent(turn.agentId)] : listAgents().filter((a) => ids.has(a.id.toLowerCase()));
   const canAnswer = (agent) => agent.kind !== 'api' && isUsable(agent);
@@ -305,11 +304,51 @@ ${answers.map((a, i) => `--- Ý kiến ${i + 1} (${a.agent.name}):\n${a.text.sli
   }
 }
 
+db.exec(`CREATE TABLE IF NOT EXISTS chat_threads (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+)`);
+
+function autoTitle(text) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  return clean.length > 52 ? `${clean.slice(0, 50).trimEnd()}…` : clean || 'Hội thoại mới';
+}
+export function listThreads() {
+  return all(`SELECT t.id, t.title, t.created_at, t.updated_at,
+      (SELECT COUNT(*) FROM chats c WHERE c.channel = 'thread:' || t.id) AS count
+    FROM chat_threads t ORDER BY t.updated_at DESC LIMIT 200`);
+}
+export function createThread(title = '') {
+  const id = `c_${randomUUID().replace(/-/g, '').slice(0, 10)}`;
+  const t = String(title || '').trim().slice(0, 80) || 'Hội thoại mới';
+  const ts = now();
+  run('INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES (?,?,?,?)', id, t, ts, ts);
+  emit('chat_threads', { id });
+  return { id, title: t, created_at: ts, updated_at: ts, count: 0 };
+}
+export function renameThread(id, title) {
+  const clean = String(title || '').trim().slice(0, 80);
+  if (!clean) throw new Error('Tên hội thoại không được để trống');
+  if (!get('SELECT 1 FROM chat_threads WHERE id = ?', id)) throw new Error('Không tìm thấy hội thoại');
+  run('UPDATE chat_threads SET title = ?, updated_at = ? WHERE id = ?', clean, now(), id);
+  emit('chat_threads', { id });
+  return get('SELECT * FROM chat_threads WHERE id = ?', id);
+}
+export function deleteThread(id) {
+  run('DELETE FROM chat_threads WHERE id = ?', id);
+  run('DELETE FROM chats WHERE channel = ?', `thread:${id}`);
+  emit('chat_threads', { id });
+  return { ok: true, id };
+}
+
 export function send(channel, text, meta = {}, options = {}) {
   const t = String(text || '').trim();
   if (!t) throw new Error('Tin nhắn trống');
-  if (typeof channel !== 'string' || !/^(general|council|agent:[\w-]+)$/.test(channel)) throw new Error('Kênh không hợp lệ');
+  if (typeof channel !== 'string' || !/^(general|council|agent:[\w-]+|thread:[\w-]+)$/.test(channel)) throw new Error('Kênh không hợp lệ');
   const privateId = channel.startsWith('agent:') ? channel.slice(6) : null;
+  const threadId = channel.startsWith('thread:') ? channel.slice(7) : null;
   const { model, workspaceId, file, workspaceMode, topic } = options;
   if (topic != null && topic !== '' && !isTopic(topic)) throw new Error('Mục lĩnh vực không hợp lệ');
   const agentId = privateId || options.agentId || null;
@@ -324,6 +363,14 @@ export function send(channel, text, meta = {}, options = {}) {
   const w = workspaceId ? workspace(workspaceId) : null;
   if (file && (!w || !agent || agent.kind !== 'cli')) throw new Error('Chọn thư mục và AI CLI để đọc tệp');
   if (workspaceMode === 'propose' && !file) throw new Error('Chọn tệp cần đề xuất sửa');
+  if (threadId) {
+    const existing = get('SELECT id, title FROM chat_threads WHERE id = ?', threadId);
+    const ts = now();
+    if (!existing) run('INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES (?,?,?,?)', threadId, autoTitle(t), ts, ts);
+    else if (existing.title === 'Hội thoại mới') run('UPDATE chat_threads SET title = ?, updated_at = ? WHERE id = ?', autoTitle(t), ts, threadId);
+    else run('UPDATE chat_threads SET updated_at = ? WHERE id = ?', ts, threadId);
+    emit('chat_threads', { id: threadId });
+  }
   const snapshot = file ? readSnapshot(w, channel, agent.id, file) : null;
   const context = snapshot ? snapshotContext(snapshot) : '';
   const edit = workspaceMode === 'propose' ? snapshot : null;
@@ -335,7 +382,7 @@ export function send(channel, text, meta = {}, options = {}) {
   turn.sourceId = post(channel, 'user', t, turn);
   try { classify(turn.sourceId, t, turn.topics || topicsOf(t)); } catch (error) { console.error('Phân loại Chat:', error.message); }
   audit(null, null, 'user', 'chat.send', { channel });
-  const job = channel === 'general' ? generalChat(t, turn, context, edit) : channel === 'council' ? council(t)
+  const job = (channel === 'general' || threadId) ? generalChat(t, turn, context, edit, channel) : channel === 'council' ? council(t)
     : privateChat(privateId, turn, context, edit);
   job.catch((e) => post(channel, 'system', `Lỗi: ${e.message}`, turn));
   return { ok: true, id: turn.sourceId };

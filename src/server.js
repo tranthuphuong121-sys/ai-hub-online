@@ -191,6 +191,10 @@ const routes = [
     const before = url.searchParams.get('before');
     return CHAT.searchHistory(m[1], url.searchParams.get('q'), { workspaceId, before: before === null ? undefined : Number(before) });
   }],
+  ['GET', /^\/api\/chat-threads$/, () => CHAT.listThreads()],
+  ['POST', /^\/api\/chat-threads$/, (req, m, body) => CHAT.createThread(body?.title)],
+  ['PATCH', /^\/api\/chat-threads\/([\w-]+)$/, (req, m, body) => CHAT.renameThread(m[1], body?.title)],
+  ['DELETE', /^\/api\/chat-threads\/([\w-]+)$/, (req, m) => CHAT.deleteThread(m[1])],
   ['GET', /^\/api\/chat\/([\w:-]+)$/, (req, m) => CHAT.history(m[1])],
   ['POST', /^\/api\/chat$/, (req, m, body) => {
     if (body.workspaceId || body.file) CW.localOnly(req);
@@ -212,7 +216,7 @@ const routes = [
     const w = CW.workspace(m[1]);
     const a = R.getAgent(String(body.agentId || ''));
     if (!a || a.kind !== 'cli' || !R.isUsable(a)) throw new Error('Chọn AI CLI đã kết nối');
-    if (!['general', `agent:${a.id}`].includes(body.channel)) throw new Error('Kênh không hợp lệ');
+    if (!['general', `agent:${a.id}`].includes(body.channel) && !/^thread:[\w-]+$/.test(String(body.channel || ''))) throw new Error('Kênh không hợp lệ');
     const { relative: file } = CW.resolveFile(w, body.file);
     const once = body.once !== false;
     const detail = { workspaceId: w.id, channel: body.channel, agentId: a.id, root: w.root, operation: 'read', once, file };

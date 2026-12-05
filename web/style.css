@@ -194,6 +194,16 @@ dialog::backdrop { background: rgba(50, 35, 20, .45); }
 .chanlist a.on { background: var(--accent-soft); }
 .chanlist a .st { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: #c4b3a0; }
 .chanlist a .st.on { background: var(--ok); }
+.thread-grp { font-size: 10.5px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; padding: 6px 6px 2px; }
+.thread-row { display: flex; align-items: center; gap: 2px; border-radius: var(--r-sm); padding-right: 4px; }
+.thread-row.on { background: var(--accent-soft); }
+.thread-row:hover { background: var(--panel2); }
+.thread-row.on:hover { background: var(--accent-soft); }
+.thread-link { flex: 1; min-width: 0; display: flex !important; flex-direction: column; align-items: flex-start !important; gap: 1px !important; padding: 6px 8px !important; }
+.thread-title { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.thread-btn { padding: 2px 5px; font-size: 12px; opacity: 0; color: var(--muted); }
+.thread-row:hover .thread-btn, .thread-row.on .thread-btn { opacity: .85; }
+.thread-btn:hover { color: var(--accent); opacity: 1; }
 .chatbox { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .chatbox header { padding: 10px 14px; border-bottom: 2px solid var(--line); background: var(--panel2); }
 .chatlog { flex: 1; min-height: 220px; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
