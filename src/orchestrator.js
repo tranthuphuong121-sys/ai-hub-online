@@ -411,7 +411,7 @@ function schedule() {
       if (!t.pinned_executor && (!isUsable(ex) || exBusy)) {
         const alt = pickExecutorFor(project, t.skills, exBusy && ex ? [ex.id] : []);
         const altBusy = alt && alt.kind !== 'manual' && tasks.some((o) => ACTIVE.has(o.id) && o.executor_id === alt.id);
-        if (alt && !altBusy) { setTask(t.id, { executor_id: alt.id }); ex = alt; } else if (exBusy || !alt) continue;
+        if (alt && !altBusy) { setTask(t.id, { executor_id: alt.id }); t.executor_id = alt.id; ex = alt; } else if (exBusy || !alt) continue;
       }
       if (!ex) continue;
       if (exBusy && t.pinned_executor) continue;
