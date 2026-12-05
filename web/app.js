@@ -367,13 +367,30 @@ function chatLogHtml(msgs, channel) {
   if (last.author === 'user' && Date.now() - last.created_at < 10 * 60000) out.push('<div class="bubble sys">Đang chờ AI trả lời <span class="typing-dots"><span></span><span></span><span></span></span></div>');
   return out.join('');
 }
+function formatChatText(raw, isCouncil = false) {
+  let text = String(raw ?? '');
+  if (isCouncil) text = text.replace(/\n*```json[\s\S]*?```\s*$/i, '').trim();
+  const blocks = [];
+  text = text.replace(/```[\w-]*\n([\s\S]*?)```/g, (_, code) => {
+    const i = blocks.length;
+    blocks.push(`<pre>${esc(code.trimEnd())}</pre>`);
+    return `\u0000B${i}\u0000`;
+  });
+  let html = esc(text)
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/^#{1,3}\s+(.+)$/gm, '<b>$1</b>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+    .replace(/`([^`\n]+)`/g, '<code class="mono">$1</code>');
+  return html.replace(/\u0000B(\d+)\u0000/g, (_, i) => blocks[Number(i)] || '');
+}
 function bubbleHtml(m, channel) {
   {
     if (m.author === 'user') return `<div class="bubble me">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : ''}<span data-order-text>${esc(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)}</div>
       ${channel === 'council' ? '' : m.projectId ? `<a href="#/project/${esc(m.projectId)}/tasks">Xem việc đã giao</a>` : `<button type="button" class="ghost small" data-work-order="${m.id}" data-order-agent="${esc(m.meta?.agentId || '')}">Giao việc</button>`}</div>`;
     if (m.author === 'system') return `<div class="bubble sys">${esc(m.content)}</div>`;
     const verdict = m.meta?.phase === 'verdict';
-    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.via === 'handoff' ? ' · bán tự động' : ''} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${esc(m.content)}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}</div>`;
+    const conf = m.meta?.confidence ? ` · tin cậy: ${{ high: 'cao', medium: 'trung bình', low: 'thấp' }[m.meta.confidence] || m.meta.confidence}` : '';
+    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}</div>`;
   }
 }
 

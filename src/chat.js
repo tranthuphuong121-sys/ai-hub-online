@@ -274,8 +274,11 @@ Kết thúc bằng khối \`\`\`json {"answer": "kết luận ngắn", "evidence
     const res = await ask(agent, prompt, 'council', channel);
     if (!res) return;
     if (!res.ok) { post(channel, 'system', `${agent.name} không tham gia được: ${res.error}`); return; }
-    answers.push({ agent, text: res.text.trim(), json: extractJson(res.text) });
-    post(channel, agent.id, res.text.trim(), { phase: 'answer' });
+    const raw = res.text.trim();
+    const parsed = extractJson(raw);
+    const visible = raw.replace(/```json[\s\S]*?```\s*$/i, '').trim() || parsed?.answer || raw;
+    answers.push({ agent, text: raw, json: parsed });
+    post(channel, agent.id, visible, { phase: 'answer', ...(parsed?.confidence ? { confidence: parsed.confidence } : {}) });
   }));
   if (answers.length < 2) { post(channel, 'system', 'Chỉ có một ý kiến — không đủ để đối chiếu hội đồng.', { phase: 'close' }); return; }
   const prompt = `Bạn là CHỦ TỌA hội đồng AI. Đối chiếu các ý kiến độc lập dưới đây cho câu hỏi: "${question}".
