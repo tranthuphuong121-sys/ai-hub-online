@@ -355,7 +355,9 @@ function dayLabel(t) {
   if (diff === 1) return 'Hôm qua';
   return d.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
 }
+let CHAT_MSGS = new Map();
 function chatLogHtml(msgs, channel) {
+  CHAT_MSGS = new Map(msgs.map((m) => [m.id, m]));
   if (!msgs.length) return `<div class="empty">${channel === 'council' ? 'Đặt một chủ đề cần quyết định — các AI thuộc mô hình khác nhau tranh luận qua 5 vòng, chủ tọa tổng kết; kết luận có việc cần làm sẽ chờ bạn duyệt để thành dự án.' : 'Chưa có tin nhắn.'}</div>`;
   let prevDay = '';
   const out = msgs.map((m) => {
@@ -410,7 +412,7 @@ function bubbleHtml(m, channel) {
     if (m.author === 'system') return m.meta?.phase === 'round' ? `<div class="daysep debate-round"><span>${esc(m.content)}</span></div>` : `<div class="bubble sys">${esc(m.content)}</div>`;
     const verdict = m.meta?.phase === 'verdict';
     const conf = m.meta?.confidence ? ` · tin cậy: ${{ high: 'cao', medium: 'trung bình', low: 'thấp' }[m.meta.confidence] || m.meta.confidence}` : '';
-    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}</div>`;
+    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}</div>`;
   }
 }
 
@@ -482,6 +484,63 @@ function setupDebatePanel() {
 }
 async function refreshDebatePanel() { const el = $('#debate-panel'); if (el) el.innerHTML = await debatePanelHtml(); }
 
+// ---------- Giọng nói (web/voice.js) ----------
+const SPOKEN = { channel: '', last: 0 };
+const speakItem = (m) => ({ id: m.id, author: m.author, name: agentName(m.author), text: m.content });
+// Chỉ đọc phát biểu MỚI của AI sau khi mở kênh — không đọc lại cả lịch sử.
+function autoSpeak(msgs, channel) {
+  const maxId = msgs.reduce((x, m) => Math.max(x, m.id), 0);
+  if (SPOKEN.channel !== channel) { SPOKEN.channel = channel; SPOKEN.last = maxId; return; }
+  const fresh = msgs.filter((m) => m.id > SPOKEN.last && m.author !== 'user' && m.author !== 'system');
+  SPOKEN.last = Math.max(SPOKEN.last, maxId);
+  if (window.Voice?.prefs.auto) for (const m of fresh) Voice.enqueue(speakItem(m));
+}
+function voiceSettingsHtml() {
+  if (!window.Voice) return '';
+  const st = Voice.state();
+  if (!st.supported) return '<details id="voice-settings"><summary>Giọng đọc</summary><div class="small muted">Trình duyệt này không hỗ trợ đọc to. Dùng Chrome hoặc Edge.</div></details>';
+  const vi = Voice.viVoices(); const p = st.prefs;
+  const opts = (vi.length ? vi : Voice.voices()).map((v) => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === p.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+  return `<details id="voice-settings"><summary>Giọng đọc${p.auto ? ' · tự đọc' : ''}</summary>
+    <div class="voice-form">
+      <label class="row" style="gap:6px"><input type="checkbox" id="v-auto" style="width:auto" ${p.auto ? 'checked' : ''}> Tự đọc phát biểu mới của AI (lần lượt từng AI)</label>
+      <label>Giọng <select id="v-voice"><option value="">Tự chọn giọng tiếng Việt</option>${opts}</select></label>
+      ${vi.length ? '' : '<div class="small" style="color:var(--warn)">Máy chưa có giọng tiếng Việt — Windows: Cài đặt → Thời gian và ngôn ngữ → Giọng nói → Thêm giọng (Tiếng Việt). Edge có sẵn giọng tiếng Việt trực tuyến.</div>'}
+      <label>Tốc độ <input type="range" id="v-rate" min="0.6" max="1.8" step="0.1" value="${p.rate}"></label>
+      <label>Âm lượng <input type="range" id="v-volume" min="0" max="1" step="0.1" value="${p.volume}"></label>
+      <div class="row" style="gap:6px"><button type="button" id="v-test">Nghe thử</button><button type="button" id="v-stop">Dừng đọc</button></div>
+      <div class="small muted">Đọc bằng giọng có sẵn của trình duyệt, không gửi âm thanh ra ngoài. Điện thoại cần chạm một lần để mở âm thanh.</div>
+    </div></details>`;
+}
+function setupVoice(log, input) {
+  if (!window.Voice) return;
+  Voice.mountBar();
+  SPOKEN.channel = ''; autoSpeak([...CHAT_MSGS.values()], log.dataset.channel);
+  log.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-speak]'); if (!b) return;
+    const m = CHAT_MSGS.get(Number(b.dataset.speak)); if (m) Voice.replay(speakItem(m));
+  });
+  $('#v-auto')?.addEventListener('change', (e) => Voice.setPrefs({ auto: e.target.checked }));
+  $('#v-voice')?.addEventListener('change', (e) => Voice.setPrefs({ voiceURI: e.target.value }));
+  $('#v-rate')?.addEventListener('change', (e) => Voice.setPrefs({ rate: Number(e.target.value) }));
+  $('#v-volume')?.addEventListener('change', (e) => Voice.setPrefs({ volume: Number(e.target.value) }));
+  $('#v-test')?.addEventListener('click', () => Voice.replay({ id: 'test', author: 'system', name: 'Thử giọng', text: 'Xin chào Giám đốc. Đây là giọng đọc tiếng Việt của AI Hub.' }));
+  $('#v-stop')?.addEventListener('click', () => Voice.stop());
+  const mic = $('#mic-btn');
+  if (mic) {
+    let base = '';
+    mic.onclick = () => {
+      try {
+        base = input.value ? input.value.replace(/\s*$/, ' ') : '';
+        Voice.listen({
+          onText: (fin, interim) => { input.value = base + fin + interim; input.oninput?.(); },
+          onState: (s, msg) => { mic.setAttribute('aria-pressed', String(s === 'start')); mic.textContent = s === 'start' ? 'Đang nghe… (bấm để dừng)' : 'Micro'; if (msg) toast(msg); },
+        });
+      } catch (e) { toast(e.message); }
+    };
+  }
+}
+
 async function chatHtml(channel, topic = '') {
   if (channel !== 'general') topic = '';
   const isCouncil = channel === 'council';
@@ -519,6 +578,7 @@ async function chatHtml(channel, topic = '') {
       <details id="chat-search"><summary>Tìm trong lịch sử</summary>
         <form id="chat-search-form" class="row"><label>Từ khóa <input name="query" required maxlength="200" type="search"></label><button>Tìm</button></form>
         <div id="chat-search-result" aria-live="polite"></div></details>
+      ${voiceSettingsHtml()}
       <details id="chat-topics"><summary>Lĩnh vực đã hỏi</summary>
         <label>Khoảng thời gian <select id="topic-days"><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="0">Tất cả</option></select></label>
         <div id="topic-results"></div></details></header>
@@ -530,7 +590,7 @@ async function chatHtml(channel, topic = '') {
         <label>Model <input id="chat-model" list="chat-models" placeholder="Mặc định của AI" autocomplete="off"></label><datalist id="chat-models"></datalist>
         <span id="chat-target" class="small muted"></span>
         <div id="chat-workspace" class="row"></div></div>`}
-      <form class="chatform" id="chatf">${isCouncil ? '<select id="debate-mode" title="Chế độ tranh luận" style="width:auto"><option value="full">5 vòng</option><option value="quick">Nhanh (3 vòng)</option></select>' : ''}<textarea id="chatin" placeholder="${isCouncil ? 'Chủ đề tranh luận — hoặc ý kiến của Giám đốc khi đang họp…' : 'Nhập tin nhắn… (Enter để gửi, Shift+Enter xuống dòng)'}"></textarea><button class="primary">Gửi</button></form></div></div><dialog id="work-order-dialog"></dialog>`;
+      <form class="chatform" id="chatf">${isCouncil ? '<select id="debate-mode" title="Chế độ tranh luận" style="width:auto"><option value="full">5 vòng</option><option value="quick">Nhanh (3 vòng)</option></select>' : ''}${window.Voice?.state().micSupported ? '<button type="button" id="mic-btn" class="ghost" title="Nói để nhập (tiếng Việt)" aria-pressed="false">Micro</button>' : ''}<textarea id="chatin" placeholder="${isCouncil ? 'Chủ đề tranh luận — hoặc ý kiến của Giám đốc khi đang họp…' : 'Nhập tin nhắn… (Enter để gửi, Shift+Enter xuống dòng)'}"></textarea><button class="primary">Gửi</button></form></div></div><dialog id="work-order-dialog"></dialog>`;
 }
 function chatAfter() {
   const log = $('#chatlog'); log.scrollTop = log.scrollHeight;
@@ -542,6 +602,7 @@ function chatAfter() {
   setupChatSearch(channel, prefs);
   setupChatTopics(channel);
   if (channel === 'council') setupDebatePanel();
+  setupVoice(log, input);
   $('#new-thread')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
     const t = await api('POST', '/api/chat-threads', {});
     location.hash = `#/chat/thread:${t.id}`;
@@ -829,7 +890,9 @@ async function chatLive(ev) {
   if (ev.channel && ev.channel !== ch) return;
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const topic = log.dataset.topic || '';
-  log.innerHTML = chatLogHtml((await api('GET', `/api/chat/${encodeURIComponent(ch)}`)).filter((m) => inTopic(m, topic)), ch);
+  const fresh = (await api('GET', `/api/chat/${encodeURIComponent(ch)}`)).filter((m) => inTopic(m, topic));
+  log.innerHTML = chatLogHtml(fresh, ch);
+  autoSpeak(fresh, ch);
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 

@@ -591,9 +591,16 @@ window.Office = (() => {
     return out;
   }
 
+  // Nhân vật đang nói: chỉ khi trình duyệt THẬT SỰ đang đọc phát biểu của AI đó (web/voice.js báo).
+  let speakingId = null;
+  function applySpeaking() {
+    if (!svg) return;
+    svg.querySelectorAll('.char').forEach((el) => el.classList.toggle('speaking', !!speakingId && (el.dataset.id || el.dataset.mapAgent) === speakingId));
+  }
+  function setSpeaking(id) { speakingId = id || null; applySpeaking(); }
   function setPose(c, a) {
     const el = c.el;
-    el.setAttribute('class', `char pose-${a.pose || 'standing'} st-${a.state}${c.path.length ? ' walking' : ''}`);
+    el.setAttribute('class', `char pose-${a.pose || 'standing'} st-${a.state}${c.path.length ? ' walking' : ''}${speakingId === a.id ? ' speaking' : ''}`);
   }
 
   function ensureChar(a) {
@@ -773,6 +780,8 @@ window.Office = (() => {
   .officesvg .char.pose-inspecting .arm.r{transform:rotate(-40deg)}.officesvg .char.pose-inspecting .glass{animation:scan 2.2s ease-in-out infinite}
   @keyframes scan{0%,100%{transform:translateX(0)}50%{transform:translateX(-14px)}}
   .officesvg .char.pose-presenting .arm.r{transform:rotate(-120deg)}
+  .officesvg .char.speaking .head{transform-box:fill-box;transform-origin:50% 100%;animation:nod .45s ease-in-out infinite}
+  .officesvg .char.speaking{filter:drop-shadow(0 0 6px rgba(255,190,80,.9))}
   .officesvg .char.pose-talking .head{transform-box:fill-box;transform-origin:50% 100%;animation:nod 1.6s ease-in-out infinite}
   @keyframes nod{0%,100%{transform:rotate(0)}50%{transform:rotate(4deg)}}
   .officesvg .char.pose-sleeping .head{transform:rotate(12deg);transform-box:fill-box;transform-origin:50% 100%}
@@ -844,6 +853,7 @@ window.Office = (() => {
       if (prefs.style === 'isometric') drawIsometric(snapshot);
       else drawAnime(snapshot);
       applyPrefs();
+      applySpeaking();
       return;
     }
     const need = computeLayout(root.parentElement?.clientWidth || root.clientWidth || 1000, snapshot.agents.length);
@@ -854,6 +864,7 @@ window.Office = (() => {
       for (const m of snapshot.messages) seen.add(m.id);
     }
     sync(snapshot);
+    applySpeaking();
   }
   function relayout() { if (data) update(data); }
   function setPrefs(p) {
@@ -874,5 +885,5 @@ window.Office = (() => {
   function portrait(a, size = 44) {
     return `<svg viewBox="-22 -90 44 44" width="${size}" height="${size}" style="display:block"><g class="officesvg-portrait">${charSvg({ ...a, name: '' }).replace(/<g class="tag">[\s\S]*?<\/g>/, '')}</g></svg>`;
   }
-  return { mount, update, setPrefs, relayout, portrait, phase: () => PHASES[phaseNow()].label, lookFor };
+  return { mount, update, setPrefs, relayout, portrait, setSpeaking, phase: () => PHASES[phaseNow()].label, lookFor };
 })();

@@ -315,3 +315,16 @@ dialog::backdrop { background: rgba(50, 35, 20, .45); }
 .debate-steps span.done { background: color-mix(in srgb, var(--ok, #3a9) 18%, transparent); color: inherit; }
 .debate-steps span.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .daysep.debate-round span { font-weight: 600; text-transform: none; }
+
+/* Giọng nói: thanh phụ đề + cài đặt */
+#voice-bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 60; width: min(760px, calc(100% - 24px));
+  display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 14px; background: var(--panel); border: 2px solid var(--accent);
+  box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+#voice-bar[hidden] { display: none; }
+#voice-bar .vb-text { flex: 1; min-width: 0; line-height: 1.4; }
+#voice-bar .vb-btns { display: flex; gap: 6px; flex-shrink: 0; }
+#voice-bar button { padding: 4px 10px; font-size: 12.5px; }
+.voice-form { display: grid; gap: 8px; padding: 8px 0; max-width: 460px; }
+.speak-btn { margin-top: 6px; }
+#mic-btn[aria-pressed="true"] { border-color: var(--bad, #c44); color: var(--bad, #c44); }
+@media (max-width: 760px) { #voice-bar { bottom: 70px; flex-wrap: wrap; } }
