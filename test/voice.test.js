@@ -36,7 +36,7 @@ test('làm sạch Markdown, mã, JSON và đường dẫn trước khi đọc', 
   const t = V.cleanText('## Kết luận\n**Chọn A** → nhanh hơn. Xem https://x.vn/a\n```js\nconst a=1;\n```\n```json\n{"a":1}\n```\n| a | b |\n|---|---|\n| 1 | 2 |');
   assert.doesNotMatch(t, /[#*`]|https|const a|"a":1|---/);
   assert.match(t, /Kết luận/);
-  assert.match(t, /Chọn A , rồi nhanh hơn|Chọn A, rồi nhanh hơn/);
+  assert.match(t, /Chọn A, rồi nhanh hơn/);
   assert.match(t, /đoạn mã/);
 });
 
