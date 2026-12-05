@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { ROOT, PORT, HOST, SKILLS, accessToken, maskedSecrets, writeSecret } from './config.js';
 import { all, get, J, events, audit, getSettings, saveSettings, uid, update } from './db.js';
 import { PROVIDERS, supportsProfiles, startLogin, loginStatus, cancelLogin, sendLoginCode } from './providers.js';
@@ -36,6 +37,54 @@ function authorized(req, url) {
   const t = h.startsWith('Bearer ') ? h.slice(7) : url.searchParams.get('token') || '';
   const a = Buffer.from(t), b = Buffer.from(TOKEN);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+const runCmd = (cmd, args, timeout = 15000) => new Promise((resolve, reject) => {
+  execFile(cmd, args, { cwd: ROOT, timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    if (err) return reject(new Error((stderr || err.message || `Lỗi ${cmd}`).trim()));
+    resolve(String(stdout || ''));
+  });
+});
+const parseLog = (out) => out.trim().split('\n').filter(Boolean).map((line) => {
+  const [hash, date, ...rest] = line.split('\x1f');
+  return { hash, date, subject: rest.join('\x1f') };
+});
+async function systemUpdates(doFetch = true) {
+  let fetchError = null;
+  if (doFetch) {
+    try { await runCmd('git', ['fetch', 'origin', 'main'], 15000); } catch (e) { fetchError = e.message; }
+  }
+  const [branch, curOut, recentOut, statusOut] = await Promise.all([
+    runCmd('git', ['rev-parse', '--abbrev-ref', 'HEAD']).then((s) => s.trim()).catch(() => 'main'),
+    runCmd('git', ['log', '-1', '--format=%h%x1f%ci%x1f%s', 'HEAD']).catch(() => ''),
+    runCmd('git', ['log', '-n', '10', '--format=%h%x1f%ci%x1f%s', 'HEAD']).catch(() => ''),
+    runCmd('git', ['status', '--porcelain']).catch(() => ''),
+  ]);
+  const incomingOut = await runCmd('git', ['log', 'HEAD..origin/main', '-n', '15', '--format=%h%x1f%ci%x1f%s']).catch(() => '');
+  const incoming = parseLog(incomingOut);
+  const recent = parseLog(recentOut);
+  const current = parseLog(curOut)[0] || null;
+  const dirty = statusOut.trim().split('\n').filter(Boolean).length;
+  let version = '0.1.0';
+  try { version = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || version; } catch {}
+  return { version, branch, current, behind: incoming.length, incoming, recent, dirty, fetchError };
+}
+async function systemUpdatePull() {
+  const before = (await runCmd('git', ['rev-parse', '--short', 'HEAD'])).trim();
+  const dirty = (await runCmd('git', ['status', '--porcelain'])).trim();
+  if (dirty) throw new Error('Thư mục hiện có tệp chưa lưu (chưa commit). Hãy commit hoặc cất tạm trước khi cập nhật.');
+  await runCmd('git', ['fetch', 'origin', 'main'], 20000);
+  const pullOut = await runCmd('git', ['pull', '--ff-only', 'origin', 'main'], 30000);
+  const after = (await runCmd('git', ['rev-parse', '--short', 'HEAD'])).trim();
+  const changed = before !== after
+    ? (await runCmd('git', ['diff', '--name-only', `${before}..${after}`]).catch(() => '')).trim().split('\n').filter(Boolean)
+    : [];
+  if (changed.includes('package.json') || changed.includes('package-lock.json')) {
+    await runCmd(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install'], 120000);
+  }
+  const needsRestart = changed.some((f) => f.startsWith('src/') || f === 'package.json');
+  audit(null, null, 'user', 'system.update', { before, after, changedCount: changed.length });
+  return { ok: true, updated: before !== after, before, after, needsRestart, log: pullOut.trim(), updates: await systemUpdates(false) };
 }
 
 const agentView = (a) => ({ ...a, providerLabel: PROVIDERS[a.provider]?.label, usable: R.isUsable(a), metrics: R.metrics(a.id), account: PROVIDERS[a.provider]?.account?.(a) ?? null, multiAccount: supportsProfiles(a.provider), login: loginStatus(a.id) });
@@ -217,6 +266,8 @@ const routes = [
   ['POST', /^\/api\/connectors\/gmail\/send$/, (req, m, body) => INT.gmailSend(body)],
   ['GET', /^\/api\/connectors\/github\/repo$/, (req, m, body, url) => INT.githubRepoOverview(url.searchParams.get('repo') || '')],
   ['POST', /^\/api\/connectors\/github\/issue$/, (req, m, body) => INT.githubCreateIssue(body)],
+  ['GET', /^\/api\/system\/updates$/, (req, m, body, url) => systemUpdates(url.searchParams.get('fetch') !== '0')],
+  ['POST', /^\/api\/system\/update$/, (req) => { CW.localOnly(req); return systemUpdatePull(); }],
   ['GET', /^\/api\/memory$/, () => all('SELECT * FROM memory ORDER BY id DESC LIMIT 200')],
   ['GET', /^\/api\/settings$/, () => ({ settings: getSettings(), secrets: maskedSecrets() })],
   ['PUT', /^\/api\/settings$/, (req, m, body) => {

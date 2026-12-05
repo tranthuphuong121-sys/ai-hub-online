@@ -1127,12 +1127,37 @@ function currentAppearance() {
   return APPEARANCE_STYLES.find(({ id }) => id === store.get('aihub_style', 'retro')) || APPEARANCE_STYLES[0];
 }
 
+function renderUpdateCard(u) {
+  if (!u) return '<div class="card leafy" id="sys-updates"><h2>Cập nhật phiên bản</h2><p class="small muted">Không thể kiểm tra GitHub từ máy chủ.</p></div>';
+  const fmtIso = (d) => { const t = Date.parse(d); return Number.isFinite(t) ? fmtTime(t) : esc(d || ''); };
+  const row = (c) => `<div class="small" style="padding:5px 0;border-bottom:1px dashed var(--line)"><span class="mono pill">${esc(c.hash)}</span> <b>${esc(c.subject)}</b> <span class="muted">· ${fmtIso(c.date)}</span></div>`;
+  const badge = u.behind > 0
+    ? `<span class="pill acc">Có ${u.behind} bản cập nhật mới</span>`
+    : u.fetchError ? `<span class="pill warn">Chưa kết nối GitHub</span>` : '<span class="pill ok">Đã là bản mới nhất</span>';
+  return `<div class="card leafy" id="sys-updates"><div class="row spread"><h2 style="margin:0">Cập nhật phiên bản (GitHub)</h2>${badge}</div>
+    <p class="small muted">Phiên bản hiện tại: <b>v${esc(u.version)}</b> · nhánh <span class="mono">${esc(u.branch)}</span>${u.current ? ` · commit <span class="mono">${esc(u.current.hash)}</span> (${fmtIso(u.current.date)})` : ''}</p>
+    ${u.fetchError ? `<div class="small" style="color:var(--warn)">Không kiểm tra được bản mới trên GitHub: ${esc(u.fetchError)}</div>` : ''}
+    ${u.dirty ? `<div class="small" style="color:var(--warn)">Thư mục hiện có ${u.dirty} tệp chưa commit — cần lưu/commit trước khi cập nhật tự động.</div>` : ''}
+    <div class="row" style="margin:10px 0">
+      <button type="button" class="primary" data-act="sys-update" ${u.behind > 0 && !u.dirty ? '' : 'disabled'}>Cập nhật phiên bản mới nhất</button>
+      <button type="button" data-act="sys-check">Kiểm tra cập nhật</button>
+    </div>
+    ${u.incoming?.length ? `<h3>Nội dung bản cập nhật mới chưa tải về (${u.incoming.length})</h3><div style="margin-bottom:10px">${u.incoming.map(row).join('')}</div>` : ''}
+    <h3>Các bản cập nhật gần nhất</h3>
+    <div>${u.recent?.length ? u.recent.map(row).join('') : '<div class="small muted">Chưa có lịch sử cập nhật.</div>'}</div>
+  </div>`;
+}
+
 async function viewSettings() {
-  const { settings: s, secrets } = await api('GET', '/api/settings');
-  const grants = await api('GET', '/api/workspace-grants').catch(() => null);
+  const [{ settings: s, secrets }, grants, updates] = await Promise.all([
+    api('GET', '/api/settings'),
+    api('GET', '/api/workspace-grants').catch(() => null),
+    api('GET', '/api/system/updates').catch(() => null),
+  ]);
   const f = (k, label, v) => `<div><label>${label}</label><input name="${k}" type="number" value="${esc(v)}"></div>`;
   const theme = store.get('aihub_theme', 'auto');
-  return `<h1>Cài đặt</h1><p class="sub">Giới hạn tự động hóa, ngân sách mặc định, giao diện và API key (tùy chọn).</p>
+  return `<h1>Cài đặt</h1><p class="sub">Cập nhật phiên bản, giới hạn tự động hóa, ngân sách mặc định, giao diện và API key (tùy chọn).</p>
+  ${renderUpdateCard(updates)}
   <div class="card"><h2>Quyền hệ thống</h2><p class="small muted">Quyền đọc theo tệp được yêu cầu từ Chat và xem xét tại <a href="#/inbox">Phê duyệt</a>.</p>
     ${grants ? grants.map((g) => `<div class="row spread"><span>${esc(agentName(g.agent_id))} · ${esc(g.name)} / ${esc(g.file)} · ${esc(g.channel)} · ${g.remaining ? 'Một lượt' : 'Đến ' + fmtTime(g.expires_at)}</span>
     <button data-act="revoke-grant" data-id="${g.id}">Thu hồi</button></div>`).join('') || '<p class="small">Chưa có quyền đang hoạt động.</p>' : '<p class="small">Mở trên máy chạy Hub để quản lý quyền.</p>'}</div>
@@ -1216,6 +1241,16 @@ function bindCommon() {
     const pid = el.dataset.pid || route[1];
     if (a === 'unsel') { OFF.sel = null; drawSide(); }
     if (a === 'revoke-grant') act(el, () => api('DELETE', `/api/workspace-grants/${id}`), 'Đã thu hồi quyền');
+    if (a === 'sys-check') act(el, async () => {
+      const u = await api('GET', '/api/system/updates?fetch=1');
+      $('#sys-updates')?.replaceWith(Object.assign(document.createElement('div'), { innerHTML: renderUpdateCard(u) }).firstElementChild);
+      toast(u.behind > 0 ? `Có ${u.behind} bản cập nhật mới trên GitHub` : 'Bạn đang dùng phiên bản mới nhất');
+    }, null, false);
+    if (a === 'sys-update') act(el, async () => {
+      const r = await api('POST', '/api/system/update', {});
+      if (r.updates) $('#sys-updates')?.replaceWith(Object.assign(document.createElement('div'), { innerHTML: renderUpdateCard(r.updates) }).firstElementChild);
+      toast(r.updated ? (r.needsRestart ? `Đã cập nhật lên ${r.after} — hãy khởi động lại Mo-AI-Hub.cmd để áp dụng toàn bộ thay đổi` : `Đã cập nhật lên ${r.after} — bấm Ctrl+F5 để nạp giao diện mới`) : 'Đã là phiên bản mới nhất');
+    }, null, false);
     if (a === 'proj') { if (el.dataset.a === 'cancel' && !confirm('Hủy toàn bộ dự án? Các nhiệm vụ đang chạy sẽ dừng ở lượt kế tiếp.')) return; act(el, () => api('POST', `/api/projects/${pid}/${el.dataset.a}`)); }
     if (a === 'replan') act(el, () => api('POST', `/api/projects/${pid}/replan`), 'Đang lập lại kế hoạch');
     if (a === 'task') { const d = await api('GET', `/api/projects/${pid}`); const dlg = $('#taskdlg'); dlg.innerHTML = taskDialog(d.tasks.find((t) => t.id === id), d); dlg.showModal(); dlg.onclick = main.onclick; }
