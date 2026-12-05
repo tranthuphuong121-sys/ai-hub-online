@@ -283,7 +283,6 @@ window.Office = (() => {
       <g class="fgwrap wob">${grid.map(roomForeground).join('')}</g>
       <rect id="tint" x="0" y="0" width="${L.W}" height="${L.H}" fill="transparent" pointer-events="none" style="mix-blend-mode:multiply"/>
       ${rain}
-      <rect class="paper" x="0" y="0" width="${L.W}" height="${L.H}" filter="url(#paper)" opacity=".10" pointer-events="none"/>
       <g id="bubbles"></g>`;
     svg.setAttribute('viewBox', `0 0 ${L.W} ${L.H}`);
     svg.querySelectorAll('.room .hit').forEach((h) => h.addEventListener('click', () => opts.onRoom?.(h.parentNode.dataset.room)));
@@ -353,7 +352,7 @@ window.Office = (() => {
     const sofa = ['#e69a7a', '#cb7c5d', '#a95f44'];
     const rug = (c) => isoBlock(p, 24, 30, 96, 84, 0, 0, [c]);
     const block = (x, y, w, d, z, h, palette, cls = '') => isoBlock(p, x, y, w, d, z, h, palette, cls);
-    const plant = block(118, 18, 15, 15, 0, 12, ['#c9764a', '#a65a34', '#864526']) + `<g class="sway">${block(115, 15, 21, 21, 11, 18, leaf)}</g>`;
+    const plant = block(118, 18, 15, 15, 0, 12, ['#c9764a', '#a65a34', '#864526']) + block(115, 15, 21, 21, 11, 18, leaf);
     const [mx, my] = p(48, 34, 34);
     const screen = active ? ['#fff0a8', '#f5c45e', '#d69c3c'] : ['#8aa8b4', '#587482', '#445c69'];
     if (room === 'library' || room === 'research') {
@@ -733,13 +732,13 @@ window.Office = (() => {
   .officesvg text{font-family:var(--font)}
   .officesvg .room .hit{cursor:pointer}.officesvg .room:hover .wall{filter:brightness(1.04)}
   .officesvg .wob{filter:none}
-  .officesvg .sway{transform-box:fill-box;transform-origin:50% 100%;animation:sway 5s ease-in-out infinite}
-  .officesvg .curtain{transform-box:fill-box;transform-origin:50% 0;animation:curtain 6s ease-in-out infinite}.officesvg .curtain.r{animation-delay:-3s}
-  .officesvg .drift{animation:drift 40s linear infinite}.officesvg .drift.slow{animation-duration:120s}
-  .officesvg .cat .tail{transform-box:fill-box;transform-origin:100% 100%;animation:sway 3s ease-in-out infinite}
-  .officesvg .steam2,.officesvg .steam{animation:steam 2.4s ease-in-out infinite}
-  @keyframes sway{0%,100%{transform:rotate(-2.5deg)}50%{transform:rotate(2.5deg)}}
-  @keyframes curtain{0%,100%{transform:skewX(0)}50%{transform:skewX(3deg)}}
+  .officesvg .sway{transform-box:fill-box;transform-origin:50% 100%;animation:sway 7s ease-in-out infinite}
+  .officesvg .curtain{transform-box:fill-box;transform-origin:50% 0;animation:curtain 9s ease-in-out infinite}.officesvg .curtain.r{animation-delay:-4.5s}
+  .officesvg .drift{animation:drift 45s linear infinite}.officesvg .drift.slow{animation-duration:130s}
+  .officesvg .cat .tail{transform-box:fill-box;transform-origin:100% 100%;animation:sway 3.6s ease-in-out infinite}
+  .officesvg .steam2,.officesvg .steam{animation:steam 3s ease-in-out infinite}
+  @keyframes sway{0%,100%{transform:rotate(-1.1deg)}50%{transform:rotate(1.1deg)}}
+  @keyframes curtain{0%,100%{transform:skewX(0)}50%{transform:skewX(1deg)}}
   @keyframes drift{from{transform:translateX(-40px)}to{transform:translateX(120px)}}
   @keyframes steam{0%,100%{opacity:.2;transform:translateY(0)}50%{opacity:.8;transform:translateY(-3px)}}
   @keyframes fall{from{transform:translateY(-20px)}to{transform:translateY(110%)}}
@@ -806,11 +805,8 @@ window.Office = (() => {
   .officesvg .char:nth-of-type(2n) .eyes{animation-delay:-1.7s}
   .officesvg .char:nth-of-type(3n) .eyes{animation-delay:-3.1s}
   @keyframes blink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.08)}}
-  .officesvg .char:not(.walking) .bob{animation:breathe 3.4s ease-in-out infinite}
-  .officesvg .char:nth-of-type(2n):not(.walking) .bob{animation-delay:-1.2s}
-  @keyframes breathe{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.6px)}}
-  .officesvg .pulse-dot{transform-box:fill-box;transform-origin:50% 50%;animation:pdot 1.8s ease-in-out infinite}
-  @keyframes pdot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(1.32)}}
+  .officesvg .pulse-dot{transform-box:fill-box;transform-origin:50% 50%;animation:pdot 2.2s ease-in-out infinite}
+  @keyframes pdot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(1.22)}}
   .officesvg .iso-screen.live,.officesvg .screen{animation:scr 2.6s ease-in-out infinite}
   @keyframes scr{0%,100%{filter:brightness(1)}50%{filter:brightness(1.16)}}
   .officesvg .iso-glow{animation:glowp 2.4s ease-in-out infinite}
