@@ -312,8 +312,10 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': IMG_MIME[path.extname(file)], 'cache-control': 'private, max-age=86400' });
         return fs.createReadStream(file).pipe(res);
       }
+      let decodedPath = url.pathname;
+      try { decodedPath = decodeURIComponent(url.pathname); } catch { return send(res, 400, { error: 'URL không hợp lệ' }); }
       for (const [method, re, fn] of routes) {
-        const m = re.exec(url.pathname);
+        const m = re.exec(decodedPath);
         if (m && req.method === method) {
           const body = ['POST', 'PUT', 'PATCH'].includes(method) ? await readBody(req) : {};
           const out = await fn(req, m, body, url);
