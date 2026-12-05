@@ -1413,8 +1413,8 @@ async function viewSettings() {
     ${f('maxParallel', 'Số nhiệm vụ song song tối đa', s.maxParallel)}${f('maxFixRounds', 'Số vòng sửa lỗi tối đa', s.maxFixRounds)}${f('maxFinalRounds', 'Số vòng nghiệm thu cuối tối đa', s.maxFinalRounds)}
     ${f('agentTimeoutMin', 'Thời gian tối đa mỗi lượt AI (phút)', s.agentTimeoutMin)}${f('testTimeoutMin', 'Thời gian tối đa kiểm thử (phút)', s.testTimeoutMin)}${f('cooldownMin', 'Tạm nghỉ khi hết hạn mức (phút)', s.cooldownMin)}
     ${f('b_runs', 'Ngân sách mặc định: lượt gọi AI', s.defaultBudget.maxAgentRuns)}${f('b_min', 'Ngân sách mặc định: phút', s.defaultBudget.maxMinutes)}${f('b_api', 'Ngân sách mặc định: USD API', s.defaultBudget.maxApiCostUsd)}</div></div>
-  <div class="card"><h2>API key (tùy chọn)</h2><p class="small muted">Lưu trong <span class="mono">data/secrets.json</span> trên máy chủ, không gửi lại giao diện. Để trống = giữ nguyên. CLI luôn chạy bằng tài khoản đăng nhập và không dùng các key này.</p>
-    ${['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY'].map((k) => `<label>${k} ${secrets[k] ? `<span class="pill ok">${esc(secrets[k])}</span>` : ''}</label><div class="row" style="flex-wrap:nowrap"><input name="${k}" type="password" autocomplete="off" placeholder="${secrets[k] ? 'Đã lưu — nhập để thay' : 'Chưa có'}">${secrets[k] ? `<button type="button" data-act="delkey" data-k="${k}">Xóa</button>` : ''}</div>`).join('')}</div>
+  <div class="card"><h2>API key (tùy chọn)</h2><p class="small muted">Lưu trong <span class="mono">data/secrets.json</span> trên máy chủ, không gửi lại giao diện. Để trống = giữ nguyên. CLI và Ollama cục bộ không cần API key.</p>
+    ${['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'DEEPSEEK_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'CUSTOM_OPENAI_API_KEY'].map((k) => `<label>${k} ${secrets[k] ? `<span class="pill ok">${esc(secrets[k])}</span>` : ''}</label><div class="row" style="flex-wrap:nowrap"><input name="${k}" type="password" autocomplete="new-password" placeholder="${secrets[k] ? 'Đã lưu — nhập để thay' : 'Chưa có'}">${secrets[k] ? `<button type="button" data-act="delkey" data-k="${k}">Xóa</button>` : ''}</div>`).join('')}</div>
   <div class="row" style="margin-top:14px"><button class="primary">Lưu cài đặt</button><button type="button" data-act="logout">Đăng xuất</button></div></form>`;
 }
 function applyTheme() {
@@ -1462,7 +1462,7 @@ function bindCommon() {
   });
   $('#setf')?.addEventListener('submit', (e) => {
     e.preventDefault(); const f = new FormData(e.target); const n = (k) => Number(f.get(k));
-    const secrets = {}; for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY']) if (f.get(k)) secrets[k] = f.get(k);
+    const secrets = {}; for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'DEEPSEEK_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'CUSTOM_OPENAI_API_KEY']) if (f.get(k)) secrets[k] = f.get(k);
     act(e.submitter, () => api('PUT', '/api/settings', { secrets, settings: { defaultLevel: n('defaultLevel'), maxParallel: n('maxParallel'), maxFixRounds: n('maxFixRounds'), maxFinalRounds: n('maxFinalRounds'), agentTimeoutMin: n('agentTimeoutMin'), testTimeoutMin: n('testTimeoutMin'), cooldownMin: n('cooldownMin'), defaultBudget: { maxAgentRuns: n('b_runs'), maxMinutes: n('b_min'), maxApiCostUsd: n('b_api') } } }), 'Đã lưu');
   });
   $('#theme')?.addEventListener('change', (e) => { store.set('aihub_theme', e.target.value); applyTheme(); });

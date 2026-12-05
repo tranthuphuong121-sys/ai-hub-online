@@ -285,7 +285,8 @@ const routes = [
   ['GET', /^\/api\/settings$/, () => ({ settings: getSettings(), secrets: maskedSecrets() })],
   ['PUT', /^\/api\/settings$/, (req, m, body) => {
     if (body.settings) saveSettings(body.settings);
-    for (const [k, v] of Object.entries(body.secrets || {})) if (['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY'].includes(k)) writeSecret(k, v);
+    const allowedSecrets = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'DEEPSEEK_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'CUSTOM_OPENAI_API_KEY'];
+    for (const [k, v] of Object.entries(body.secrets || {})) if (allowedSecrets.includes(k)) writeSecret(k, v);
     audit(null, null, 'user', 'settings.update', { settings: body.settings, secretsChanged: Object.keys(body.secrets || {}) });
     return { settings: getSettings(), secrets: maskedSecrets() };
   }],

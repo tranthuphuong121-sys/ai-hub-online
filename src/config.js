@@ -36,7 +36,7 @@ export function maskedSecrets() {
   return Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v ? `${v.slice(0, 4)}…${v.slice(-4)}` : '']));
 }
 
-// 17 tiêu chí năng lực theo đặc tả.
+// 23 tiêu chí năng lực theo đặc tả (17 gốc + 6 mở rộng).
 export const SKILLS = {
   business_analysis: 'Phân tích nghiệp vụ',
   logic: 'Tư duy logic',
@@ -47,10 +47,16 @@ export const SKILLS = {
   testing: 'Kiểm thử phần mềm',
   research: 'Nghiên cứu tài liệu',
   data_analysis: 'Phân tích dữ liệu',
+  accounting: 'Kế toán & tài chính',
+  google_apps_script: 'Google Apps Script',
+  ocr: 'OCR & nhận diện tài liệu',
+  content_creation: 'Sáng tạo nội dung',
   image: 'Xử lý hình ảnh',
   security: 'Bảo mật',
   performance: 'Tối ưu hiệu năng',
   documentation: 'Viết tài liệu',
+  critique: 'Phản biện',
+  project_management: 'Quản lý dự án',
   tool_use: 'Khả năng sử dụng công cụ',
   speed: 'Tốc độ xử lý',
   accuracy: 'Độ chính xác',

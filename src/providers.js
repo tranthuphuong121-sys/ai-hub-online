@@ -393,6 +393,59 @@ const geminiApi = {
   },
 };
 
+// OpenAI-compatible Chat Completions (DeepSeek, Groq, OpenRouter, custom).
+function openAiCompat({ label, secret, defaultBase, defaultModel }) {
+  return {
+    kind: 'api', label, secret,
+    detect: () => (readSecrets()[secret] ? { status: 'installed', reason: 'Đã có API key — bấm Kiểm tra kết nối' } : { status: 'missing_key', reason: `Chưa nhập ${secret} trong Cài đặt` }),
+    async run(agent, { prompt, timeoutMs }) {
+      const key = readSecrets()[secret];
+      if (!key) return { ok: false, error: `Chưa có ${secret}`, errorKind: 'auth' };
+      const base = String(agent.config?.baseUrl || defaultBase).replace(/\/+$/, '');
+      const model = agent.model || defaultModel;
+      if (!model) return { ok: false, error: `Chưa đặt tên model cho ${label}`, errorKind: 'other' };
+      try {
+        const { status, data } = await httpJson(`${base}/chat/completions`, { authorization: `Bearer ${key}` },
+          { model, messages: [{ role: 'system', content: SYSTEM_API }, { role: 'user', content: prompt }] }, timeoutMs);
+        if (status >= 400) return { ok: false, error: `${label} ${status}: ${data.error?.message || ''}`, errorKind: httpKind(status) };
+        const text = String(data.choices?.[0]?.message?.content || '');
+        const u = data.usage || {};
+        return { ok: true, text, usage: { input: u.prompt_tokens ?? null, output: u.completion_tokens ?? null }, costUsd: apiCost(agent, u.prompt_tokens, u.completion_tokens) };
+      } catch (e) { return { ok: false, error: `${label}: ${e.message}`, errorKind: e.name === 'AbortError' ? 'timeout' : 'other' }; }
+    },
+  };
+}
+
+const deepseekApi = openAiCompat({ label: 'DeepSeek API', secret: 'DEEPSEEK_API_KEY', defaultBase: 'https://api.deepseek.com/v1', defaultModel: 'deepseek-chat' });
+const groqApi = openAiCompat({ label: 'Groq API (hạn mức miễn phí)', secret: 'GROQ_API_KEY', defaultBase: 'https://api.groq.com/openai/v1', defaultModel: 'llama-3.3-70b-versatile' });
+const openrouterApi = openAiCompat({ label: 'OpenRouter API', secret: 'OPENROUTER_API_KEY', defaultBase: 'https://openrouter.ai/api/v1', defaultModel: '' });
+const customCompatApi = openAiCompat({ label: 'API tương thích OpenAI', secret: 'CUSTOM_OPENAI_API_KEY', defaultBase: 'http://127.0.0.1:8000/v1', defaultModel: '' });
+
+// Phương thức D: AI chạy cục bộ qua Ollama (miễn phí, dữ liệu không rời máy).
+const ollamaLocal = {
+  kind: 'local', label: 'Ollama (AI cục bộ trên máy)',
+  async detect(agent) {
+    const base = String(agent?.config?.baseUrl || 'http://127.0.0.1:11434').replace(/\/+$/, '');
+    try {
+      const r = await fetch(`${base}/api/tags`, { signal: AbortSignal.timeout(3000) });
+      if (!r.ok) return { status: 'error', reason: `Ollama HTTP ${r.status}` };
+      const j = await r.json().catch(() => ({}));
+      const names = (j.models || []).map((m) => m.name);
+      return { status: 'installed', reason: names.length ? `Ollama đang chạy (${names.slice(0, 4).join(', ')})` : 'Ollama đang chạy — chưa tải model nào (chạy ollama pull)' };
+    } catch { return { status: 'not_installed', reason: 'Chưa thấy Ollama chạy tại http://127.0.0.1:11434' }; }
+  },
+  async run(agent, { prompt, timeoutMs }) {
+    const base = String(agent.config?.baseUrl || 'http://127.0.0.1:11434').replace(/\/+$/, '');
+    const model = agent.model || 'llama3.2';
+    try {
+      const { status, data } = await httpJson(`${base}/api/chat`, {},
+        { model, stream: false, messages: [{ role: 'system', content: SYSTEM_API }, { role: 'user', content: prompt }] }, timeoutMs);
+      if (status >= 400) return { ok: false, error: `Ollama ${status}: ${data.error || ''}`, errorKind: 'other' };
+      return { ok: true, text: String(data.message?.content || ''), usage: { input: data.prompt_eval_count ?? null, output: data.eval_count ?? null }, costUsd: 0 };
+    } catch (e) { return { ok: false, error: `Ollama: ${e.message}`, errorKind: e.name === 'AbortError' ? 'timeout' : 'other' }; }
+  },
+};
+
 // Bán tự động: không gọi AI nào cả — orchestrator tạo phiếu bàn giao và chờ người dùng.
 const manual = {
   kind: 'manual', label: 'Bán tự động (người dùng chuyển tiếp)',
@@ -402,5 +455,7 @@ const manual = {
 
 export const PROVIDERS = {
   'claude-cli': claudeCli, 'codex-cli': codexCli, 'gemini-cli': geminiCli,
-  'anthropic-api': anthropicApi, 'openai-api': openaiApi, 'gemini-api': geminiApi, manual,
+  'anthropic-api': anthropicApi, 'openai-api': openaiApi, 'gemini-api': geminiApi,
+  'deepseek-api': deepseekApi, 'groq-api': groqApi, 'openrouter-api': openrouterApi, 'openai-compat': customCompatApi,
+  ollama: ollamaLocal, manual,
 };

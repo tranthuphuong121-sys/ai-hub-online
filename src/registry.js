@@ -14,6 +14,11 @@ const SEED = [
   { id: 'chatgpt', name: 'ChatGPT (Codex CLI)', provider: 'codex-cli', model: '' },
   { id: 'gemini', name: 'Gemini (Gemini CLI)', provider: 'gemini-cli', model: '' },
   { id: 'antigravity', name: 'Antigravity (bán tự động)', provider: 'manual', model: '' },
+  { id: 'notebooklm', name: 'NotebookLM (nghiên cứu thủ công)', provider: 'manual', model: '', enabled: 0 },
+  { id: 'deepseek', name: 'DeepSeek API', provider: 'deepseek-api', model: 'deepseek-chat', enabled: 0 },
+  { id: 'groq-llama', name: 'Llama (Groq API miễn phí)', provider: 'groq-api', model: 'llama-3.3-70b-versatile', enabled: 0 },
+  { id: 'ollama-llama', name: 'Llama (Ollama cục bộ)', provider: 'ollama', model: 'llama3.2', enabled: 0 },
+  { id: 'ollama-qwen', name: 'Qwen (Ollama cục bộ)', provider: 'ollama', model: 'qwen2.5', enabled: 0 },
   { id: 'claude-api', name: 'Claude API', provider: 'anthropic-api', model: 'claude-opus-5-5', enabled: 0, config: { priceIn: 4, priceOut: 20, effort: 'high' } },
   { id: 'openai-api', name: 'OpenAI API', provider: 'openai-api', model: '', enabled: 0 },
   { id: 'gemini-api', name: 'Gemini API', provider: 'gemini-api', model: '', enabled: 0 },
@@ -21,8 +26,11 @@ const SEED = [
 
 export function seedAgents() {
   for (const a of SEED) {
-    if (get('SELECT id FROM agents WHERE id = ?', a.id)) continue;
-    addAgent(a);
+    if (!get('SELECT id FROM agents WHERE id = ?', a.id)) addAgent(a);
+  }
+  // Bảo đảm mọi AI cũ đều có đủ các tiêu chí năng lực mới mở rộng (điểm khởi đầu trung tính 50, 0 mẫu).
+  for (const { id } of all('SELECT id FROM agents')) {
+    for (const s of Object.keys(SKILLS)) run('INSERT OR IGNORE INTO capabilities (agent_id, skill) VALUES (?, ?)', id, s);
   }
 }
 
