@@ -182,11 +182,43 @@ events.on('event', (e) => {
     notifyOwners(`[AI Hub] Dự án "${p.title}" → ${p.status}`);
 });
 
-// ---------------------------------------------------------------- Composio (Gmail, Google Drive, ...)
-// API v3.1: https://backend.composio.dev/api/v3.1 — header x-api-key
+// ---------------------------------------------------------------- Composio (Gmail, Google Drive, 500+ app)
+// Hỗ trợ cả 2 loại key:
+//  - Key dự án (ak_...): API v3.1 (https://backend.composio.dev/api/v3.1, header x-api-key)
+//  - Consumer API Key (ck_...): Composio Connect MCP (https://connect.composio.dev/mcp, header x-consumer-api-key)
 const CX_BASE = 'https://backend.composio.dev/api/v3.1';
+const CX_MCP = 'https://connect.composio.dev/mcp';
 const READ_RE = /_(FETCH|LIST|GET|FIND|SEARCH|READ)(_|$)/;
 export const isReadAction = (slug) => READ_RE.test(slug);
+const isConsumerKey = (key) => /^ck_/i.test(String(key || '').trim());
+
+async function cxMcp(method, params = {}) {
+  const key = readSecrets().COMPOSIO_API_KEY;
+  if (!key) throw new Error('Chưa nhập Composio API key');
+  const r = await fetch(CX_MCP, {
+    method: 'POST',
+    headers: { 'x-consumer-api-key': key, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params }),
+    signal: AbortSignal.timeout(45000),
+  });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`Composio MCP HTTP ${r.status}: ${text.slice(0, 200)}`);
+  let msg = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith('data: ')) { try { msg = JSON.parse(line.slice(6)); } catch {} }
+  }
+  if (!msg) { try { msg = JSON.parse(text); } catch {} }
+  if (!msg) throw new Error('Phản hồi Composio MCP không hợp lệ');
+  if (msg.error) throw new Error(msg.error.message || JSON.stringify(msg.error));
+  return msg.result;
+}
+
+async function cxMcpTool(name, args = {}) {
+  const res = await cxMcp('tools/call', { name, arguments: args });
+  const raw = res?.content?.find((c) => c.type === 'text')?.text || '';
+  if (res?.isError) throw new Error(raw || `Composio tool ${name} báo lỗi`);
+  try { return JSON.parse(raw); } catch { return raw; }
+}
 
 async function cx(method, p, body) {
   const key = readSecrets().COMPOSIO_API_KEY;
@@ -200,13 +232,31 @@ async function cx(method, p, body) {
   return j;
 }
 
+let cxMcpCache = { at: 0, accounts: null };
 export async function composioAccounts() {
+  const key = readSecrets().COMPOSIO_API_KEY;
+  if (isConsumerKey(key)) {
+    if (cxMcpCache.accounts && Date.now() - cxMcpCache.at < 30000) return cxMcpCache.accounts;
+    const res = await cxMcp('tools/list', {});
+    const tools = res?.tools || [];
+    const accs = [{ id: 'composio-mcp', toolkit: 'composio_mcp', status: 'ACTIVE', tools: tools.length }];
+    cxMcpCache = { at: Date.now(), accounts: accs };
+    return accs;
+  }
   const { userId } = config('composio');
   const j = await cx('GET', `/connected_accounts?user_ids=${encodeURIComponent(userId)}&limit=100`);
   return (j.items || []).map((a) => ({ id: a.id, toolkit: a.toolkit?.slug, status: a.status, createdAt: a.created_at }));
 }
 
 export async function composioLink(toolkit) {
+  const key = readSecrets().COMPOSIO_API_KEY;
+  if (isConsumerKey(key)) {
+    const res = await cxMcpTool('COMPOSIO_MANAGE_CONNECTIONS', { toolkits: [toolkit] });
+    const str = typeof res === 'string' ? res : JSON.stringify(res);
+    const url = /https:\/\/[^\s"'<>]+/.exec(str)?.[0] || res?.redirect_url || res?.url || '';
+    audit(null, null, 'user', 'composio.link', { toolkit, via: 'mcp' });
+    return { url, id: toolkit };
+  }
   const c = config('composio');
   const authConfigId = c.authConfigs?.[toolkit];
   if (!authConfigId) throw new Error(`Chưa nhập Auth Config ID cho ${toolkit} (tạo trong Composio Dashboard → Auth Configs)`);
@@ -216,6 +266,12 @@ export async function composioLink(toolkit) {
 }
 
 async function composioExecuteNow(slug, args) {
+  const key = readSecrets().COMPOSIO_API_KEY;
+  if (isConsumerKey(key)) {
+    const res = await cxMcpTool('COMPOSIO_MULTI_EXECUTE_TOOL', { tools: [{ tool_slug: slug, arguments: args || {} }] });
+    audit(null, null, 'system', 'composio.execute', { slug, ok: true, via: 'mcp' });
+    return res?.data?.results?.[0]?.response?.data ?? res?.results?.[0]?.data ?? res;
+  }
   const c = config('composio');
   const toolkit = slug.split('_')[0].toLowerCase();
   const acc = (await composioAccounts()).find((a) => a.toolkit === toolkit && a.status === 'ACTIVE');
@@ -401,6 +457,7 @@ export async function configure(name, { secret, config: patch }) {
     writeSecret(keyName, String(secret).trim());
   }
   if (name === 'github') ghCache = { at: 0, data: null };
+  if (name === 'composio') cxMcpCache = { at: 0, accounts: null };
   audit(null, null, 'user', 'connector.configure', { name, level: patch?.level, secretChanged: secret !== undefined });
   if (name === 'zalo') await zaloRestart();
   return status();
