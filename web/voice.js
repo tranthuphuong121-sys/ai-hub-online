@@ -23,7 +23,7 @@
       .replace(/^\s{0,3}#{1,6}\s*/gm, '')
       .replace(/^\s*[-*+•]\s+/gm, '')
       .replace(/[*_~>#]+/g, ' ')
-      .replace(/s*(→|=>)s*/g, ', rồi ')
+      .replace(/\s*(→|=>)\s*/g, ', rồi ')
       .replace(/[ \t]+/g, ' ')
       .replace(/\s*\n\s*/g, '\n')
       .replace(/(,\s*){2,}/g, ', ')
