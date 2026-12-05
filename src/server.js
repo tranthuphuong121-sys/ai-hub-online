@@ -192,7 +192,8 @@ const routes = [
     const before = url.searchParams.get('before');
     return CHAT.searchHistory(m[1], url.searchParams.get('q'), { workspaceId, before: before === null ? undefined : Number(before) });
   }],
-  ['GET', /^\/api\/debates$/, () => ({ active: DEBATE.active(), list: DEBATE.list(), allowApi: !!getSettings().debateAllowApi })],
+  ['GET', /^\/api\/debates$/, () => ({ active: DEBATE.active(), list: DEBATE.list(), legacy: DEBATE.legacyCount(), allowApi: !!getSettings().debateAllowApi })],
+  ['DELETE', /^\/api\/debates\/([\w-]+)$/, (req, m) => DEBATE.remove(m[1])],
   ['GET', /^\/api\/debates\/([\w-]+)$/, (req, m) => { const d = DEBATE.view(m[1]); if (!d) throw new Error('Không tìm thấy cuộc họp'); return d; }],
   ['POST', /^\/api\/debates\/([\w-]+)\/(pause|resume|stop|summarize)$/, (req, m) => DEBATE.control(m[1], m[2])],
   ['GET', /^\/api\/debates\/([\w-]+)\/export$/, (req, m, body, url) => DEBATE.minutes(m[1], url.searchParams.get('format') === 'txt' ? 'txt' : 'md')],

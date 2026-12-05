@@ -151,3 +151,29 @@ test('máy chủ khởi động lại: cuộc họp dang dở thành bị gián 
   assert.equal(DEBATE.view('d_x').status, 'interrupted');
   assert.equal(DEBATE.active(), null);
 });
+
+test('mỗi cuộc họp một mục: danh sách có số phát biểu, tin cũ tách riêng, xóa cuộc đã kết thúc', () => {
+  const list = DEBATE.list();
+  const done = list.find((d) => d.status === 'completed' && d.mode === 'full');
+  assert.ok(done.entries >= 9, `số phát biểu ${done.entries}`);
+  assert.equal(done.recommended, 'Phương án A');
+  // tin trong kênh council đều gắn debateId, trừ thông báo không đủ mô hình
+  const own = CHAT.history('council').filter((m) => m.meta.debateId === done.id);
+  assert.ok(own.some((m) => m.meta.phase === 'topic'));
+  assert.equal(DEBATE.legacyCount(), CHAT.history('council').filter((m) => !m.meta.debateId).length);
+  // đang họp thì không xóa được
+  run("INSERT INTO debates (id, topic, mode, status, round, members, created_at, updated_at) VALUES ('d_live','t','full','paused',1,'[]',1,1)");
+  assert.throws(() => DEBATE.remove('d_live'), /đang diễn ra/);
+  run("DELETE FROM debates WHERE id = 'd_live'");
+  DEBATE.remove(done.id);
+  assert.equal(DEBATE.view(done.id), null);
+  assert.equal(CHAT.history('council').filter((m) => m.meta.debateId === done.id).length, 0);
+  assert.equal(all('SELECT * FROM debate_entries WHERE debate_id = ?', done.id).length, 0);
+});
+
+test('không đủ mô hình: trả về lời giải thích để giao diện hiện', () => {
+  only('chatgpt');
+  const r = CHAT.send('council', 'Thử');
+  assert.equal(r.ok, false);
+  assert.match(r.message, /ít nhất 2 MÔ HÌNH/);
+});

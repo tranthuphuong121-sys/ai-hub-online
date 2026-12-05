@@ -101,7 +101,30 @@ export function view(id) {
   return { ...d, rounds: MODES[d.mode].map((r) => ({ n: r, ...ROUNDS[r] })),
     interventions: all("SELECT content, round, created_at FROM debate_entries WHERE debate_id = ? AND kind = 'director' ORDER BY id", id) };
 }
-export const list = () => all('SELECT id, topic, mode, status, round, created_at, updated_at, project_id FROM debates ORDER BY created_at DESC LIMIT 50');
+export const list = () => all(`SELECT d.id, d.topic, d.mode, d.status, d.round, d.created_at, d.updated_at, d.project_id, d.approval_id,
+    json_extract(d.verdict, '$.recommended') AS recommended,
+    (SELECT COUNT(*) FROM debate_entries e WHERE e.debate_id = d.id AND e.kind IN ('answer','verdict')) AS entries
+  FROM debates d ORDER BY d.created_at DESC LIMIT 200`);
+// Số tin cũ của Hội đồng trước khi có phòng tranh luận (không thuộc cuộc họp nào).
+export const legacyCount = () => get("SELECT COUNT(*) AS n FROM chats WHERE channel = 'council' AND json_extract(meta, '$.debateId') IS NULL").n;
+
+// Xóa một cuộc họp đã kết thúc cùng toàn bộ phát biểu của nó.
+export function remove(id) {
+  const d = load(id);
+  if (!d) throw new Error('Không tìm thấy cuộc họp');
+  if (['running', 'paused'].includes(d.status)) throw new Error('Cuộc họp đang diễn ra — hãy kết thúc trước khi xóa');
+  db.exec('BEGIN');
+  try {
+    run('DELETE FROM debate_entries WHERE debate_id = ?', id);
+    run("DELETE FROM chats WHERE channel = 'council' AND json_extract(meta, '$.debateId') = ?", id);
+    run('DELETE FROM debates WHERE id = ?', id);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  controls.delete(id);
+  audit(null, null, 'user', 'debate.delete', { id });
+  emit('debate', { id }); emit('chat', { channel: CHANNEL });
+  return { ok: true };
+}
 
 // ---------------------------------------------------------------- Bắt đầu
 export function start(topic, { mode = 'full' } = {}) {
@@ -112,8 +135,9 @@ export function start(topic, { mode = 'full' } = {}) {
   const allowApi = !!getSettings().debateAllowApi;
   const members = pickMembers({ allowApi });
   if (members.length < 2) {
-    say('system', `Không đủ điều kiện tranh luận: cần ít nhất 2 MÔ HÌNH khác nhau đang kết nối, hiện chỉ có ${members.length ? `${members[0].name} (${modelFamily(members[0])})` : 'không có AI nào'}. Hai tài khoản cùng hãng (vd 2 tài khoản ChatGPT) là cùng một mô hình. Hãy kết nối thêm Claude, ChatGPT hoặc Gemini API${allowApi ? '' : ' (hoặc bật "Cho phép AI dạng API tham gia tranh luận" trong Cài đặt)'}.`, { phase: 'close' });
-    return { ok: false, reason: 'need_two_models' };
+    const message = `Không đủ điều kiện tranh luận: cần ít nhất 2 MÔ HÌNH khác nhau đang kết nối, hiện chỉ có ${members.length ? `${members[0].name} (${modelFamily(members[0])})` : 'không có AI nào'}. Hai tài khoản cùng hãng (vd 2 tài khoản ChatGPT) là cùng một mô hình. Hãy kết nối thêm Claude, ChatGPT hoặc Gemini API${allowApi ? '' : ' (hoặc bật "Cho phép AI dạng API tham gia tranh luận" trong Cài đặt)'}.`;
+    say('system', message, { phase: 'close' });
+    return { ok: false, reason: 'need_two_models', message };
   }
   const id = uid('d_');
   run(`INSERT INTO debates (id, topic, mode, status, round, members, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`,

@@ -309,7 +309,7 @@ export function send(channel, text, meta = {}, options = {}) {
     const live = DEBATE.active();
     if (live) { DEBATE.intervene(live.id, t); return { ok: true, debateId: live.id, intervention: true }; }
     const r = DEBATE.start(t, { mode: options.mode || 'full' });
-    return { ok: r.ok, debateId: r.id || null, reason: r.reason };
+    return { ok: r.ok, debateId: r.id || null, reason: r.reason, message: r.message };
   }
   const agent = agentId ? getAgent(agentId) : null;
   if (agentId && (!agent || !isUsable(agent))) throw new Error('AI đã chọn chưa kết nối');
