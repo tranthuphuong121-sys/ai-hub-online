@@ -639,10 +639,15 @@ async function chatHtml(channel, topic = '', debateSel = '') {
       <div style="height:1px;background:var(--line);margin:8px 0"></div>
       ${chans.map(([c, n, on]) => `<a href="#/chat/${encodeURIComponent(c)}" class="${c === channel && !topic ? 'on' : ''}">${c === 'general' ? icon('chat') : av(c.slice(6), 26)}<span>${esc(n)}${c === 'general' && channel === 'general' ? ' <span class="small muted">(tất cả)</span>' : ''}</span><span class="st ${on ? 'on' : ''}"></span></a>${c === 'general' && sections.length ? `<div class="topiclist">${sections.map((x) => `<a href="#/chat/general/${x.key}" class="${x.key === topic ? 'on' : ''}"><span>${esc(x.label)}</span><span class="small muted">${x.n} · ${esc(dayLabel(x.last))}</span></a>`).join('')}</div>` : ''}`).join('')}
       <a href="#/council">${icon('council')}<span>Hội đồng AI</span></a></div>`}
-    <div class="card chatbox"><header><b>${esc(title)}</b><div class="small muted">${hint}</div>
+    <div class="card chatbox"><header><b id="chat-title">${esc(title)}</b><div class="small muted">${hint}</div>
       <details id="chat-search"><summary>Tìm trong lịch sử</summary>
         <form id="chat-search-form" class="row"><label>Từ khóa <input name="query" required maxlength="200" type="search"></label><button>Tìm</button></form>
         <div id="chat-search-result" aria-live="polite"></div></details>
+      <details id="chat-export"><summary>Xuất file</summary>
+        <div class="row" style="gap:6px;padding:6px 0;flex-wrap:wrap">
+          <button type="button" data-export="md">Markdown (.md)</button><button type="button" data-export="txt">Văn bản (.txt)</button>
+          <button type="button" data-export="json">Dữ liệu (.json)</button><button type="button" data-export="pdf">In / Lưu PDF</button></div>
+        <div class="small muted">Xuất đúng những tin đang hiện trong khung này${topic ? ' (chỉ mục đang chọn)' : ''}. Tệp tạo ngay trên máy bạn, không gửi đi đâu.</div></details>
       ${voiceSettingsHtml()}
       <details id="chat-topics"><summary>Lĩnh vực đã hỏi</summary>
         <label>Khoảng thời gian <select id="topic-days"><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="0">Tất cả</option></select></label>
@@ -668,6 +673,7 @@ function chatAfter() {
   setupChatTopics(channel);
   if (channel === 'council') setupDebatePanel();
   setupVoice(log, input);
+  setupChatExport(channel);
   $('#new-thread')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
     const t = await api('POST', '/api/chat-threads', {});
     location.hash = `#/chat/thread:${t.id}`;
@@ -769,6 +775,80 @@ function setupWorkOrder(log, channel, prefs) {
     };
     dialog.showModal();
   };
+}
+
+// ---------- Xuất cuộc trò chuyện ra tệp (tạo trên trình duyệt từ đúng các tin đang hiện) ----------
+const stripJson = (t) => String(t || '').replace(/\n*```json[\s\S]*?```\s*$/i, '').trim(); // khối JSON máy đọc của chủ tọa
+const authorLabel = (a) => (a === 'user' ? 'Bạn' : a === 'system' ? 'Hệ thống' : agentName(a));
+const exportTime = (ts) => new Date(ts).toLocaleString('vi-VN', { hour12: false });
+const slugify = (t) => String(t || 'cuoc-tro-chuyen').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+  .replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 60) || 'cuoc-tro-chuyen';
+function chatExport(format, msgs, title) {
+  const stamp = new Date().toISOString().slice(0, 10);
+  const base = `${slugify(title)}-${stamp}`;
+  const extra = (m) => [m.meta?.round ? `Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ' – ' + DEBATE_ROUND_NAMES[m.meta.round] : ''}` : '', m.meta?.phase === 'verdict' ? 'Kết luận của chủ tọa' : '', m.meta?.phase === 'director' ? 'Giám đốc can thiệp' : '', m.meta?.model || '']
+    .filter(Boolean).join(' · ');
+  const imgs = (m) => (m.meta?.images || []).map((n) => `[Ảnh: ${n}]`).join(' ');
+  if (format === 'json') {
+    const data = { title, exportedAt: new Date().toISOString(), count: msgs.length,
+      messages: msgs.map((m) => ({ id: m.id, time: new Date(m.created_at).toISOString(), author: m.author, name: authorLabel(m.author), content: m.content,
+        ...(extra(m) ? { note: extra(m) } : {}), ...(m.meta?.images?.length ? { images: m.meta.images } : {}) })) };
+    return { filename: `${base}.json`, type: 'application/json', content: JSON.stringify(data, null, 2) };
+  }
+  if (format === 'md') {
+    const lines = [`# ${title}`, '', `Xuất lúc ${exportTime(Date.now())} · ${msgs.length} tin`, ''];
+    let day = '';
+    for (const m of msgs) {
+      const d = dayLabel(m.created_at);
+      if (d !== day) { lines.push(`## ${d}`, ''); day = d; }
+      if (m.author === 'system') { lines.push(`> _${m.content.replace(/\n/g, ' ')}_ (${exportTime(m.created_at)})`, ''); continue; }
+      lines.push(`### ${authorLabel(m.author)} — ${exportTime(m.created_at)}${extra(m) ? ` · ${extra(m)}` : ''}`, '', stripJson(m.content), ...(imgs(m) ? ['', imgs(m)] : []), '');
+    }
+    return { filename: `${base}.md`, type: 'text/markdown', content: lines.join('\n') };
+  }
+  const lines = [title, '='.repeat(Math.min(70, title.length)), `Xuất lúc ${exportTime(Date.now())} · ${msgs.length} tin`, ''];
+  for (const m of msgs) {
+    lines.push(`[${exportTime(m.created_at)}] ${authorLabel(m.author)}${extra(m) ? ` (${extra(m)})` : ''}:`, stripJson(m.content), ...(imgs(m) ? [imgs(m)] : []), '');
+  }
+  return { filename: `${base}.txt`, type: 'text/plain', content: lines.join('\r\n') };
+}
+function downloadText({ filename, type, content }) {
+  const url = URL.createObjectURL(new Blob(['\ufeff' + content], { type: `${type};charset=utf-8` }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function printChat(msgs, title, channel) {
+  const w = window.open('', '_blank');
+  if (!w) { toast('Trình duyệt chặn cửa sổ in — cho phép cửa sổ bật lên rồi thử lại'); return; }
+  w.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+    body{font:14px/1.55 "Segoe UI",Arial,sans-serif;color:#222;margin:28px}h1{font-size:20px;margin:0 0 4px}.meta{color:#777;font-size:12px;margin-bottom:18px}
+    .m{border-left:3px solid #c9b79a;padding:4px 12px;margin:10px 0;page-break-inside:avoid}.m.me{border-color:#5f8f4f;background:#f4f8f1}.m.sys{border-color:#ddd;color:#777;font-style:italic}
+    .by{font-weight:700;font-size:12.5px;margin-bottom:3px}.by span{font-weight:400;color:#888}pre{white-space:pre-wrap;background:#f6f6f6;padding:8px;border-radius:6px}
+    table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:3px 7px}.day{margin:18px 0 6px;color:#888;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+  </style></head><body><h1>${esc(title)}</h1><div class="meta">Xuất lúc ${esc(exportTime(Date.now()))} · ${msgs.length} tin</div>${(() => {
+    let day = '';
+    return msgs.map((m) => {
+      const d = dayLabel(m.created_at); const sep = d !== day ? `<div class="day">${esc(d)}</div>` : ''; day = d;
+      const cls = m.author === 'user' ? 'me' : m.author === 'system' ? 'sys' : '';
+      return `${sep}<div class="m ${cls}"><div class="by">${esc(authorLabel(m.author))} <span>${esc(exportTime(m.created_at))}${m.meta?.round ? ' · Vòng ' + m.meta.round : ''}</span></div>${m.author === 'user' || m.author === 'system' ? esc(m.content) : formatChatText(m.content, channel === 'council')}</div>`;
+    }).join('');
+  })()}</body></html>`);
+  w.document.close();
+  w.focus();
+  setTimeout(() => w.print(), 300);
+}
+function setupChatExport(channel) {
+  $('#chat-export')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-export]'); if (!b) return;
+    const msgs = [...CHAT_MSGS.values()].sort((x, y) => x.id - y.id);
+    if (!msgs.length) { toast('Chưa có tin nhắn để xuất'); return; }
+    const title = $('#chat-title')?.textContent.trim() || 'Cuộc trò chuyện';
+    if (b.dataset.export === 'pdf') { printChat(msgs, title, channel); return; }
+    const file = chatExport(b.dataset.export, msgs, title);
+    downloadText(file);
+    toast(`Đã xuất ${msgs.length} tin → ${file.filename}`);
+  });
 }
 
 function setupChatSearch(channel, prefs) {
