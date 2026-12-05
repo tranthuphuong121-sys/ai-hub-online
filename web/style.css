@@ -297,7 +297,9 @@ dialog::backdrop { background: rgba(50, 35, 20, .45); }
   .col { scroll-snap-align: start; }
   h1 { font-size: 21px; }
 }
-@media (prefers-reduced-motion: reduce) { * { animation-duration: .001s !important; transition-duration: .001s !important; } }
+@media (prefers-reduced-motion: reduce) {
+  *:not(.officesvg:not(.still) *) { animation-iteration-count: 1 !important; transition-duration: .001s !important; }
+}
 
 /* Chat chung: mục lĩnh vực + dòng chia theo ngày */
 .chanlist .topiclist { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 8px 22px; padding-left: 10px; border-left: 2px solid var(--line); }
