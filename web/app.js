@@ -1040,7 +1040,7 @@ async function viewConnectors() {
     <p class="small muted">Đăng nhập Zalo cá nhân độc lập trực tiếp trong AI Hub bằng mã QR. Phiên đăng nhập lưu riêng trong thư mục của Hub; mọi hành động gửi tin đều đi qua <a href="#/inbox">Phê duyệt</a>.</p>
     ${zp.error ? `<div class="small" style="color:var(--bad)">Lỗi: ${esc(zp.error)}</div>` : ''}
     ${zp.login?.error ? `<div class="small" style="color:var(--bad)">${esc(zp.login.error)}</div>` : ''}
-    ${zp.accounts?.length ? `<div class="small">Tài khoản: ${zp.accounts.map((a) => `<b>${esc(a.name || a.id)}</b>${a.id ? ` <span class="mono muted">${esc(a.id)}</span>` : ''}`).join(', ')}</div>` : ''}
+    ${zp.accounts?.length ? `<div class="small">Tài khoản: ${zp.accounts.map((a) => `<b>${esc(a.name || a.id)}</b>${a.id ? ` <span class="mono muted">${esc(a.id)}</span>` : ''}`).join(', ')}${zp.syncedMessages != null ? ` · <span class="muted">đã đồng bộ ${zp.syncedMessages} tin nhắn</span>` : ''}</div>` : ''}
     ${zp.login?.status === 'waiting' && zp.login.qr ? `<div style="text-align:center;margin:10px 0"><img src="${esc(zp.login.qr)}" alt="Mã QR Zalo" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:12px"><div class="small">Mở app Zalo trên điện thoại → Quét mã QR để đăng nhập. Mã hết hạn sau khoảng 3 phút.</div></div>` : ''}
     ${zp.login?.status === 'starting' ? '<div class="small muted">Đang tạo mã QR…</div>' : ''}
     <div class="row" style="margin-top:10px">

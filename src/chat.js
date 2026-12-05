@@ -13,6 +13,7 @@ import * as LIVE from './live.js';
 import { createProject, onHandoffResolved, requestApproval } from './orchestrator.js';
 import { workspace, readContext, readSnapshot, snapshotContext, replaceText } from './chat-workspace.js';
 import { classify, pickTopics, topicsOf, isTopic } from './chat-topics.js';
+import * as ZP from './zalo-personal.js';
 
 const CHAT_DIR = path.join(DATA_DIR, 'chat');
 fs.mkdirSync(CHAT_DIR, { recursive: true });
@@ -159,12 +160,13 @@ async function privateChat(agentId, turn, context, edit) {
   const channel = `agent:${agentId}`;
   if (!agent) throw new Error('Không có AI này');
   if (!isUsable(agent)) { post(channel, 'system', `${agent.name} chưa kết nối (${agent.status_reason || agent.status}). Không có câu trả lời nào được tạo.`); return; }
+  const zaloCtx = /\bzalo\b/i.test(turn.text || '') ? await ZP.chatContext(turn.text).catch(() => '') : '';
   const prompt = `Bạn là ${agent.name}, một thành viên của đội AI trong AI Hub. Đây là cuộc trò chuyện riêng với người dùng (giám đốc). ${teamContext()}
 Trả lời ngắn gọn, bằng tiếng Việt, trung thực; nếu không chắc thì nói rõ.
 
 Lịch sử gần đây:
 ${transcript(channel, turn)}
-${context}`;
+${context}${zaloCtx}`;
   await answer(agent, prompt, channel, turn, edit, { allowFailover: !edit });
 }
 
@@ -249,13 +251,14 @@ async function generalChat(text, turn, context, edit) {
     targets = [best];
     post(channel, 'system', `Bộ điều phối chọn ${best.name} trả lời (năng lực phù hợp nhất hiện tại). Gõ @id để gọi AI khác.`, turn);
   }
+  const zaloCtx = /\bzalo\b/i.test(text || '') ? await ZP.chatContext(text).catch(() => '') : '';
   await Promise.all(targets.map(async (agent) => {
     const prompt = `Bạn là ${agent.name} trong kênh chat chung của đội AI (AI Hub). ${teamContext()}
 Trả lời tin nhắn mới nhất, ngắn gọn, tiếng Việt, trung thực.
 
 Lịch sử kênh:
 ${transcript(channel, turn)}
-${context}`;
+${context}${zaloCtx}`;
     await answer(agent, prompt, channel, turn, edit, { allowFailover: !edit });
   }));
 }

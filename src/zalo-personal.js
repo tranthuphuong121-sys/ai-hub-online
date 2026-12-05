@@ -1,18 +1,31 @@
 // Zalo cá nhân độc lập của AI Hub (dùng trực tiếp thư viện zca-js, đăng nhập bằng mã QR).
 // Phiên đăng nhập lưu riêng tại data/zalo-personal/session.json (không phụ thuộc ứng dụng bên ngoài).
+// Tin nhắn đồng bộ vào bảng zalo_personal_msgs để AI đọc khi bạn hỏi về Zalo trong Chat.
 // Mọi hành động GỬI tin đều đi qua Phê duyệt trong Hub.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Zalo, LoginQRCallbackEventType, ThreadType } from 'zca-js';
 import { DATA_DIR } from './config.js';
-import { audit, emit } from './db.js';
+import { db, all, run, audit, emit } from './db.js';
 import * as O from './orchestrator.js';
+
+db.exec(`CREATE TABLE IF NOT EXISTS zalo_personal_msgs (
+  msg_id TEXT PRIMARY KEY,
+  thread_id TEXT,
+  thread_type INTEGER,
+  sender_id TEXT,
+  sender_name TEXT,
+  content TEXT,
+  ts INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_zpm_ts ON zalo_personal_msgs(ts DESC);`);
 
 const DIR = path.join(DATA_DIR, 'zalo-personal');
 const SESSION_FILE = path.join(DIR, 'session.json');
 const LOGIN_TIMEOUT = 180000;
 
 let api = null;
+let listening = false;
 let threadCache = { at: 0, data: [] };
 
 function readSession() {
@@ -23,18 +36,69 @@ function saveSession(data) {
   fs.writeFileSync(SESSION_FILE, JSON.stringify(data, null, 2));
 }
 function clearSession() {
+  try { api?.listener?.stop?.(); } catch {}
   api = null;
+  listening = false;
   threadCache = { at: 0, data: [] };
   try { fs.rmSync(SESSION_FILE, { force: true }); } catch {}
 }
 
+function extractText(content) {
+  if (typeof content === 'string') return content.trim();
+  if (content && typeof content === 'object') {
+    const parts = [content.title, content.description, content.text, content.href].filter((x) => typeof x === 'string' && x.trim());
+    if (parts.length) return parts.join(' — ').trim();
+  }
+  return '';
+}
+
+function saveIncoming(msg, fallbackType = 0) {
+  const d = msg?.data || msg;
+  if (!d) return;
+  const text = extractText(d.content);
+  if (!text) return;
+  const msgId = String(d.msgId || d.cliMsgId || `${d.ts || Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  const threadId = String(msg.threadId || d.idTo || d.uidFrom || '');
+  const threadType = msg.type === ThreadType.Group || fallbackType === ThreadType.Group ? 1 : 0;
+  const senderId = String(d.uidFrom || '');
+  const senderName = String(d.dName || d.senderName || '');
+  const ts = Number(d.ts) || Date.now();
+  try {
+    run(`INSERT OR REPLACE INTO zalo_personal_msgs (msg_id, thread_id, thread_type, sender_id, sender_name, content, ts)
+         VALUES (?,?,?,?,?,?,?)`, msgId, threadId, threadType, senderId, senderName, text.slice(0, 4000), ts);
+  } catch {}
+}
+
+function attachListener(loggedApi) {
+  if (listening || !loggedApi?.listener) return;
+  listening = true;
+  const L = loggedApi.listener;
+  L.on('message', (msg) => saveIncoming(msg));
+  L.on('old_messages', (msgs, type) => {
+    for (const m of Array.isArray(msgs) ? msgs : []) saveIncoming(m, type);
+  });
+  L.on('connected', () => {
+    try { L.requestOldMessages(ThreadType.User); } catch {}
+    try { L.requestOldMessages(ThreadType.Group); } catch {}
+  });
+  L.on('closed', () => { listening = false; });
+  L.on('error', () => {});
+  try { L.start({ retryOnClose: true }); } catch { listening = false; }
+}
+
 async function ensureApi() {
-  if (api) return api;
+  if (api) { attachListener(api); return api; }
   const s = readSession();
   if (!s?.cookie || !s?.imei || !s?.userAgent) throw new Error('Chưa đăng nhập Zalo cá nhân');
-  const zalo = new Zalo({ selfListen: false, logging: false });
+  const zalo = new Zalo({ selfListen: true, logging: false });
   api = await zalo.login({ cookie: s.cookie, imei: s.imei, userAgent: s.userAgent });
+  attachListener(api);
   return api;
+}
+
+export function start() {
+  if (!readSession()) return;
+  ensureApi().then(() => threads(true).catch(() => {})).catch(() => {});
 }
 
 // ---------------------------------------------------------------- Đăng nhập QR
@@ -46,7 +110,7 @@ export function loginState() {
 export function startLogin() {
   if (login.status === 'starting' || login.status === 'waiting') return loginState();
   Object.assign(login, { status: 'starting', qr: '', error: '', startedAt: Date.now(), abort: null });
-  const zalo = new Zalo({ selfListen: false, logging: false });
+  const zalo = new Zalo({ selfListen: true, logging: false });
   let creds = null;
   let scannedName = '';
   const finish = (status, error = '') => {
@@ -80,6 +144,7 @@ export function startLogin() {
     }
   }).then(async (loggedApi) => {
     api = loggedApi;
+    attachListener(loggedApi);
     let ownId = '';
     let name = scannedName;
     try { ownId = String(loggedApi.getOwnId?.() || ''); } catch {}
@@ -90,6 +155,7 @@ export function startLogin() {
     } catch {}
     if (creds) saveSession({ ...creds, ownId, name, savedAt: Date.now() });
     threadCache = { at: 0, data: [] };
+    threads(true).catch(() => {});
     audit(null, null, 'user', 'zalo_personal.login', { ownId, name });
     finish('done');
   }).catch((e) => {
@@ -115,7 +181,7 @@ export async function logout() {
   return status();
 }
 
-// ---------------------------------------------------------------- Danh sách chat & gửi tin
+// ---------------------------------------------------------------- Danh sách chat, đồng bộ ngữ cảnh & gửi tin
 export async function threads(force = false) {
   if (!readSession()) throw new Error('Chưa đăng nhập Zalo cá nhân');
   if (!force && threadCache.data.length && Date.now() - threadCache.at < 60000) return threadCache.data;
@@ -144,6 +210,34 @@ export async function threads(force = false) {
   return threadCache.data;
 }
 
+export async function chatContext(query = '') {
+  const s = readSession();
+  if (!s) return '';
+  try { await ensureApi(); } catch {}
+  const thList = await threads().catch(() => []);
+  const nameById = new Map(thList.map((t) => [t.id, t.name]));
+  const total = all('SELECT COUNT(*) n FROM zalo_personal_msgs')[0]?.n || 0;
+  const keywords = String(query).toLowerCase().match(/[\p{L}\d]{2,}/gu)?.filter((w) => !['zalo', 'xem', 'tim', 'bao', 'cac', 'tin', 'gan', 'day', 'thu', 'truy', 'cap'].includes(w)) || [];
+  let rows = [];
+  if (keywords.length) {
+    const like = keywords.slice(0, 4).map(() => 'LOWER(content) LIKE ?').join(' OR ');
+    rows = all(`SELECT * FROM zalo_personal_msgs WHERE ${like} ORDER BY ts DESC LIMIT 35`, ...keywords.slice(0, 4).map((k) => `%${k}%`));
+  }
+  const recent = all('SELECT * FROM zalo_personal_msgs ORDER BY ts DESC LIMIT 35');
+  const seen = new Set(rows.map((r) => r.msg_id));
+  for (const r of recent) if (!seen.has(r.msg_id) && rows.length < 50) rows.push(r);
+  const fmtTs = (ts) => new Date(ts).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const lines = rows.map((r) => {
+    const where = nameById.get(r.thread_id) || (r.thread_type ? `Nhóm ${r.thread_id}` : r.sender_name || r.thread_id);
+    const who = r.sender_name ? `${r.sender_name}: ` : '';
+    return `- [${fmtTs(r.ts)}] [${where}] ${who}${r.content.slice(0, 300)}`;
+  });
+  return `\n## Dữ liệu Zalo cá nhân đang kết nối (tài khoản: ${s.name || s.ownId || 'Zalo'})
+Đã đồng bộ ${total} tin nhắn gần đây trong bộ đệm AI Hub (cùng ${thList.length} bạn bè/nhóm).
+${lines.length ? `Các tin nhắn liên quan / gần nhất:\n${lines.join('\n')}` : 'Chưa có tin nhắn nào được đồng bộ từ Zalo về bộ đệm (Zalo chỉ gửi tin mới và một phần lịch sử gần đây sau khi kết nối; hãy chờ có tin mới hoặc mở lại sau ít phút).'}
+Lưu ý: Chỉ tổng hợp dựa trên các tin nhắn có thật ở trên, tuyệt đối không bịa thêm tin nhắn.`;
+}
+
 export async function requestSend(threadId, text, reason = 'Gửi Zalo cá nhân') {
   const t = String(text || '').trim();
   if (!/^\d{3,30}$/.test(String(threadId || ''))) throw new Error('Mã cuộc chat không hợp lệ');
@@ -166,9 +260,12 @@ export async function sendNow({ threadId, type, text }) {
 export function status() {
   const s = readSession();
   const accounts = s ? [{ id: String(s.ownId || ''), name: s.name || 'Zalo cá nhân' }] : [];
+  const syncedMessages = s ? (all('SELECT COUNT(*) n FROM zalo_personal_msgs')[0]?.n || 0) : 0;
   return {
     loggedIn: accounts.length > 0,
     accounts,
+    listening,
+    syncedMessages,
     login: loginState(),
   };
 }

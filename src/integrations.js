@@ -418,4 +418,4 @@ export function setOwner(chatId, owner) {
   return status();
 }
 
-export const start = () => zaloRestart().catch(() => {});
+export const start = () => { zaloRestart().catch(() => {}); ZP.start(); };
