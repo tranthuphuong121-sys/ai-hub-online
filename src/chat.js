@@ -99,6 +99,13 @@ export const history = (channel, limit = 200) =>
     (SELECT * FROM chats WHERE channel = ? ORDER BY id DESC LIMIT ?) c
     LEFT JOIN chat_work_orders w ON w.message_id = c.id ORDER BY c.id`, channel, limit).map(orderFields);
 
+export function exportHistory(channel) {
+  if (typeof channel !== 'string' || !/^[\w:-]+$/.test(channel)) throw new Error('Kênh không hợp lệ');
+  const messages = all('SELECT id, author, content, meta, created_at FROM chats WHERE channel = ? ORDER BY id', channel)
+    .map((message) => ({ ...message, meta: J(message.meta, {}) }));
+  return { format: 'aihub-chat-export', version: 1, channel, exportedAt: new Date().toISOString(), count: messages.length, messages };
+}
+
 export function searchHistory(channel, query, { workspaceId = '', before = Number.MAX_SAFE_INTEGER } = {}) {
   if (!/^(general|council|agent:[\w-]+)$/.test(channel)) throw new Error('Kênh không hợp lệ');
   const needle = String(query || '').trim();

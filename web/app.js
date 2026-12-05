@@ -647,7 +647,8 @@ async function chatHtml(channel, topic = '', debateSel = '') {
         <div class="row" style="gap:6px;padding:6px 0;flex-wrap:wrap">
           <button type="button" data-export="docx" class="primary">Word (.docx)</button><button type="button" data-export="md">Markdown (.md)</button><button type="button" data-export="txt">Văn bản (.txt)</button>
           <button type="button" data-export="json">Dữ liệu (.json)</button><button type="button" data-export="pdf">In / Lưu PDF</button></div>
-        <div class="small muted">Xuất đúng những tin đang hiện trong khung này${topic ? ' (chỉ mục đang chọn)' : ''}. Tệp tạo ngay trên máy bạn, không gửi đi đâu.</div></details>
+        <div class="small muted">Xuất đúng những tin đang hiện trong khung này${topic ? ' (chỉ mục đang chọn)' : ''}. Tệp tạo ngay trên máy bạn, không gửi đi đâu.
+          Cần cả lịch sử cũ hơn 200 tin gần nhất? <a href="/api/chat/${encodeURIComponent(channel)}/export?token=${encodeURIComponent(TOKEN)}" download>Tải toàn bộ lịch sử kênh (.json)</a></div></details>
       ${voiceSettingsHtml()}
       <details id="chat-topics"><summary>Lĩnh vực đã hỏi</summary>
         <label>Khoảng thời gian <select id="topic-days"><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="0">Tất cả</option></select></label>

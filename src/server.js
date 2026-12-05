@@ -323,6 +323,20 @@ const server = http.createServer(async (req, res) => {
       }
       let decodedPath = url.pathname;
       try { decodedPath = decodeURIComponent(url.pathname); } catch { return send(res, 400, { error: 'URL không hợp lệ' }); }
+      const chatExport = /^\/api\/chat\/([\w:-]+)\/export$/.exec(decodedPath);
+      if (chatExport && req.method === 'GET') {
+        const channel = chatExport[1];
+        const history = CHAT.exportHistory(channel);
+        const timestamp = history.exportedAt.slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+        const filename = 'chat-' + channel.replaceAll(':', '_') + '-' + timestamp + '.json';
+        const body = JSON.stringify(history, null, 2);
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'content-disposition': 'attachment; filename="' + filename + '"',
+          'cache-control': 'no-store',
+        });
+        return res.end(body, 'utf8');
+      }
       for (const [method, re, fn] of routes) {
         const m = re.exec(decodedPath);
         if (m && req.method === method) {

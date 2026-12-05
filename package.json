@@ -5,11 +5,11 @@
   "type": "module",
   "private": true,
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.13.0 <27"
   },
   "scripts": {
-    "start": "node --no-warnings=ExperimentalWarning src/server.js",
-    "dev": "node --no-warnings=ExperimentalWarning --watch src/server.js",
+    "start": "node --no-warnings=ExperimentalWarning src/start.js",
+    "dev": "node --no-warnings=ExperimentalWarning --watch src/start.js",
     "test": "node --no-warnings=ExperimentalWarning --test test/*.test.js"
   },
   "dependencies": {

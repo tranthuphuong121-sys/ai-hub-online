@@ -5,8 +5,13 @@ import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR, DEFAULT_SETTINGS } from './config.js';
 
+export const BUSY_TIMEOUT_MS = 5000;
 export const db = new DatabaseSync(path.join(DATA_DIR, 'aihub.db'));
-db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+db.exec(`
+  PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};
+  PRAGMA journal_mode = WAL;
+  PRAGMA foreign_keys = ON;
+`);
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
