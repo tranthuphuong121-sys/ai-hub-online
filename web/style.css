@@ -307,3 +307,11 @@ dialog::backdrop { background: rgba(50, 35, 20, .45); }
 .daysep { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; color: var(--muted); font-size: .82em; }
 .daysep::before, .daysep::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .daysep span { white-space: nowrap; text-transform: capitalize; }
+
+/* Phòng tranh luận AI */
+.debate-panel { margin: 0 0 8px; padding: 10px 12px; display: grid; gap: 6px; }
+.debate-steps { display: flex; flex-wrap: wrap; gap: 4px; }
+.debate-steps span { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.debate-steps span.done { background: color-mix(in srgb, var(--ok, #3a9) 18%, transparent); color: inherit; }
+.debate-steps span.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.daysep.debate-round span { font-weight: 600; text-transform: none; }

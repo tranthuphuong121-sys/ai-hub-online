@@ -356,7 +356,7 @@ function dayLabel(t) {
   return d.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 function chatLogHtml(msgs, channel) {
-  if (!msgs.length) return `<div class="empty">${channel === 'council' ? 'Đặt một câu hỏi quan trọng — mỗi AI trả lời độc lập kèm căn cứ, rồi chủ tọa tổng hợp theo bằng chứng.' : 'Chưa có tin nhắn.'}</div>`;
+  if (!msgs.length) return `<div class="empty">${channel === 'council' ? 'Đặt một chủ đề cần quyết định — các AI thuộc mô hình khác nhau tranh luận qua 5 vòng, chủ tọa tổng kết; kết luận có việc cần làm sẽ chờ bạn duyệt để thành dự án.' : 'Chưa có tin nhắn.'}</div>`;
   let prevDay = '';
   const out = msgs.map((m) => {
     const dk = dayKey(m.created_at);
@@ -405,12 +405,12 @@ function formatChatText(raw, isCouncil = false) {
 }
 function bubbleHtml(m, channel) {
   {
-    if (m.author === 'user') return `<div class="bubble me">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : ''}<span data-order-text>${esc(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)}</div>
+    if (m.author === 'user') return `<div class="bubble me">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : m.meta?.phase === 'director' ? '<div class="by">Giám đốc can thiệp · đưa vào vòng kế tiếp</div>' : m.meta?.phase === 'topic' ? '<div class="by">Chủ đề tranh luận</div>' : ''}<span data-order-text>${esc(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)}</div>
       ${channel === 'council' ? '' : m.projectId ? `<a href="#/project/${esc(m.projectId)}/tasks">Xem việc đã giao</a>` : `<button type="button" class="ghost small" data-work-order="${m.id}" data-order-agent="${esc(m.meta?.agentId || '')}">Giao việc</button>`}</div>`;
-    if (m.author === 'system') return `<div class="bubble sys">${esc(m.content)}</div>`;
+    if (m.author === 'system') return m.meta?.phase === 'round' ? `<div class="daysep debate-round"><span>${esc(m.content)}</span></div>` : `<div class="bubble sys">${esc(m.content)}</div>`;
     const verdict = m.meta?.phase === 'verdict';
     const conf = m.meta?.confidence ? ` · tin cậy: ${{ high: 'cao', medium: 'trung bình', low: 'thấp' }[m.meta.confidence] || m.meta.confidence}` : '';
-    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}</div>`;
+    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}</div>`;
   }
 }
 
@@ -437,6 +437,51 @@ function renderThreadList(threads, activeChannel, q = '') {
   }).join('')}`).join('');
 }
 
+const DEBATE_ROUND_NAMES = { 1: 'Quan điểm độc lập', 2: 'Phản biện', 3: 'Kiểm chứng', 4: 'Hoàn thiện phương án', 5: 'Tổng kết' };
+const DEBATE_STATUS = { running: ['Đang họp', 'ok'], paused: ['Tạm dừng', 'warn'], interrupted: ['Bị gián đoạn', 'warn'], completed: ['Đã tổng kết', 'ok'], stopped: ['Đã dừng', ''], failed: ['Lỗi', 'bad'] };
+async function debatePanelHtml() {
+  const st = await api('GET', '/api/debates').catch(() => null);
+  if (!st) return '';
+  const d = st.active || (st.list[0] && await api('GET', `/api/debates/${encodeURIComponent(st.list[0].id)}`).catch(() => null));
+  const usable = AGENTS.filter((a) => a.usable && a.kind !== 'manual' && (st.allowApi || a.kind !== 'api'));
+  const intro = `<div class="small muted">Mỗi <b>mô hình</b> một ghế (2 tài khoản ChatGPT = 1 mô hình), cần ít nhất 2 mô hình khác nhau. AI dạng API ${st.allowApi ? 'được phép tham gia' : 'không tham gia (bật trong Cài đặt)'}. Đang khả dụng: ${usable.map((a) => esc(a.name)).join(', ') || 'chưa có'}.</div>`;
+  if (!d) return `<div class="card debate-panel">${intro}</div>`;
+  const [label, cls] = DEBATE_STATUS[d.status] || [d.status, ''];
+  const total = d.rounds.length;
+  const idx = d.rounds.findIndex((r) => r.n === d.round) + 1;
+  const live = ['running', 'paused'].includes(d.status);
+  const btn = (a, t, primary) => `<button type="button" class="${primary ? 'primary ' : ''}small" data-debate-act="${a}" data-debate-id="${esc(d.id)}">${t}</button>`;
+  return `<div class="card debate-panel" data-debate="${esc(d.id)}">
+    <div class="row" style="gap:8px;align-items:center"><span class="pill ${cls}">${label}</span><b style="flex:1">${esc(d.topic.length > 120 ? d.topic.slice(0, 120) + '…' : d.topic)}</b>
+      <span class="small muted">${d.round ? `Vòng ${Math.max(idx, 1)}/${total}${DEBATE_ROUND_NAMES[d.round] ? ` – ${DEBATE_ROUND_NAMES[d.round]}` : ''}` : 'Chuẩn bị'}</span></div>
+    <div class="debate-steps">${d.rounds.map((r) => `<span class="${r.n < d.round || d.status === 'completed' ? 'done' : r.n === d.round && live ? 'on' : ''}">${r.n}. ${esc(r.name)}</span>`).join('')}</div>
+    <div class="small">Thành viên: ${d.members.map((m) => `${esc(m.name)} <span class="muted">[${esc(m.family)}${m.model ? ` · ${esc(m.model)}` : ''}]</span>`).join(', ')}${d.chair ? ` · Chủ tọa: <b>${esc(agentName(d.chair))}</b>` : ''}</div>
+    ${d.error && d.status !== 'completed' ? `<div class="small" style="color:var(--warn)">${esc(d.error)}</div>` : ''}
+    ${d.approval_id ? `<div class="small">Kết luận có việc cần làm → <a href="#/inbox">Phê duyệt #${d.approval_id}</a>${d.project_id ? ` · <a href="#/project/${esc(d.project_id)}">Mở dự án</a>` : ''}</div>` : ''}
+    <div class="row" style="gap:6px;margin-top:6px">
+      ${d.status === 'running' ? btn('pause', 'Tạm dừng') : ''}${['paused', 'interrupted'].includes(d.status) ? btn('resume', 'Tiếp tục', true) : ''}
+      ${live ? btn('summarize', 'Tổng kết ngay') + btn('stop', 'Kết thúc') : ''}
+      ${btn('export-md', 'Xuất biên bản .md')}${btn('export-txt', 'Xuất .txt')}</div>
+    ${live ? '<div class="small muted">Đang họp: tin nhắn bạn gửi là ý kiến của Giám đốc, được đưa vào vòng kế tiếp.</div>' : intro}</div>`;
+}
+function setupDebatePanel() {
+  $('#debate-panel')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-debate-act]'); if (!b) return;
+    const id = b.dataset.debateId; const a = b.dataset.debateAct;
+    if (a.startsWith('export-')) {
+      act(b, async () => {
+        const r = await api('GET', `/api/debates/${encodeURIComponent(id)}/export?format=${a.slice(7)}`);
+        const url = URL.createObjectURL(new Blob([r.content], { type: 'text/plain;charset=utf-8' }));
+        const link = Object.assign(document.createElement('a'), { href: url, download: r.filename }); link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }, null, false);
+      return;
+    }
+    if (a === 'stop' && !confirm('Kết thúc cuộc họp mà không tổng kết?')) return;
+    act(b, () => api('POST', `/api/debates/${encodeURIComponent(id)}/${a}`), null, false);
+  });
+}
+async function refreshDebatePanel() { const el = $('#debate-panel'); if (el) el.innerHTML = await debatePanelHtml(); }
+
 async function chatHtml(channel, topic = '') {
   if (channel !== 'general') topic = '';
   const isCouncil = channel === 'council';
@@ -457,7 +502,7 @@ async function chatHtml(channel, topic = '') {
   const a = agentId && AGENTS.find((x) => x.id === agentId);
   const chans = [['general', 'Chat chung', true], ...AGENTS.filter((x) => x.enabled && x.kind !== 'api').map((x) => [`agent:${x.id}`, x.name, x.usable])];
   const title = isCouncil ? 'Hội đồng AI' : curThread ? curThread.title : threadId ? 'Hội thoại mới' : agentId ? `Chat riêng với ${a?.name || agentId}` : topic ? `Chat chung · ${topicLabel(topic)}` : 'Chat chung của đội';
-  const hint = isCouncil ? 'Mỗi AI đã kết nối trả lời độc lập; quyết định dựa trên bằng chứng, không theo số đông.'
+  const hint = isCouncil ? 'Phòng tranh luận 5 vòng: độc lập → phản biện → kiểm chứng → hoàn thiện → chủ tọa tổng kết theo bằng chứng, không theo số đông.'
     : threadId ? 'Hội thoại riêng theo chủ đề này — lịch sử tách biệt với các hội thoại khác. Gõ @id để gọi AI đích danh.'
     : agentId ? (a?.usable ? `${esc(a.providerLabel)} · trả lời bằng lời gọi thật` : `${esc(a?.name || agentId)} chưa kết nối — sẽ không có câu trả lời.`)
       : `${topic ? `Chỉ hiện tin thuộc mục ${esc(topicLabel(topic))}; AI chỉ đọc lịch sử của mục này. ` : 'Tin nhắn tự xếp vào các mục lĩnh vực bên trái. '}Gõ @id (vd @claude, @chatgpt) để gọi đích danh; không thì bộ điều phối chọn AI phù hợp nhất.`;
@@ -477,6 +522,7 @@ async function chatHtml(channel, topic = '') {
       <details id="chat-topics"><summary>Lĩnh vực đã hỏi</summary>
         <label>Khoảng thời gian <select id="topic-days"><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="0">Tất cả</option></select></label>
         <div id="topic-results"></div></details></header>
+      ${isCouncil ? `<div id="debate-panel">${await debatePanelHtml()}</div>` : ''}
       <div class="chatlog" id="chatlog" data-channel="${esc(channel)}" data-topic="${esc(topic)}">${chatLogHtml(msgs, channel)}</div>
       ${isCouncil ? '' : `<div id="chat-controls" class="chat-controls">
         ${agentId ? `<span>AI: ${esc(a?.name || agentId)}</span>` : `<label>Chọn AI <input id="chat-agent" list="chat-agents" placeholder="Tự động" autocomplete="off"></label>
@@ -484,7 +530,7 @@ async function chatHtml(channel, topic = '') {
         <label>Model <input id="chat-model" list="chat-models" placeholder="Mặc định của AI" autocomplete="off"></label><datalist id="chat-models"></datalist>
         <span id="chat-target" class="small muted"></span>
         <div id="chat-workspace" class="row"></div></div>`}
-      <form class="chatform" id="chatf"><textarea id="chatin" placeholder="${isCouncil ? 'Câu hỏi cho hội đồng…' : 'Nhập tin nhắn… (Enter để gửi, Shift+Enter xuống dòng)'}"></textarea><button class="primary">Gửi</button></form></div></div><dialog id="work-order-dialog"></dialog>`;
+      <form class="chatform" id="chatf">${isCouncil ? '<select id="debate-mode" title="Chế độ tranh luận" style="width:auto"><option value="full">5 vòng</option><option value="quick">Nhanh (3 vòng)</option></select>' : ''}<textarea id="chatin" placeholder="${isCouncil ? 'Chủ đề tranh luận — hoặc ý kiến của Giám đốc khi đang họp…' : 'Nhập tin nhắn… (Enter để gửi, Shift+Enter xuống dòng)'}"></textarea><button class="primary">Gửi</button></form></div></div><dialog id="work-order-dialog"></dialog>`;
 }
 function chatAfter() {
   const log = $('#chatlog'); log.scrollTop = log.scrollHeight;
@@ -495,6 +541,7 @@ function chatAfter() {
   setupWorkOrder(log, channel, prefs);
   setupChatSearch(channel, prefs);
   setupChatTopics(channel);
+  if (channel === 'council') setupDebatePanel();
   $('#new-thread')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
     const t = await api('POST', '/api/chat-threads', {});
     location.hash = `#/chat/thread:${t.id}`;
@@ -538,7 +585,7 @@ function chatAfter() {
       return;
     }
     const topic = log.dataset.topic || undefined;
-    const result = await act(form.elements[1], () => api('POST', '/api/chat', { channel, text, ...options, topic }), null, false);
+    const result = await act(form.elements[1], () => api('POST', '/api/chat', { channel, text, ...options, topic, ...(channel === 'council' ? { mode: $('#debate-mode')?.value || 'full' } : {}) }), null, false);
     if (!result) return;
     if (input.value === draft) { input.value = ''; input.oninput(); }
     if (channel.startsWith('thread:')) {
@@ -776,8 +823,9 @@ function setupChatTopics(channel) {
 }
 async function chatLive(ev) {
   const log = $('#chatlog'); if (!log) return;
-  if (ev.type && ev.type !== 'chat' && ev.type !== 'handoff') return;
   const ch = log.dataset.channel;
+  if (ev.type === 'debate' || ev.type === 'approval') { if (ch === 'council') refreshDebatePanel(); return; }
+  if (ev.type && ev.type !== 'chat' && ev.type !== 'handoff') return;
   if (ev.channel && ev.channel !== ch) return;
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const topic = log.dataset.topic || '';
@@ -1412,7 +1460,8 @@ async function viewSettings() {
     <div><label>Cấp tự động hóa mặc định</label><select name="defaultLevel">${[3, 2, 1].map((l) => `<option ${s.defaultLevel == l ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     ${f('maxParallel', 'Số nhiệm vụ song song tối đa', s.maxParallel)}${f('maxFixRounds', 'Số vòng sửa lỗi tối đa', s.maxFixRounds)}${f('maxFinalRounds', 'Số vòng nghiệm thu cuối tối đa', s.maxFinalRounds)}
     ${f('agentTimeoutMin', 'Thời gian tối đa mỗi lượt AI (phút)', s.agentTimeoutMin)}${f('testTimeoutMin', 'Thời gian tối đa kiểm thử (phút)', s.testTimeoutMin)}${f('cooldownMin', 'Tạm nghỉ khi hết hạn mức (phút)', s.cooldownMin)}
-    ${f('b_runs', 'Ngân sách mặc định: lượt gọi AI', s.defaultBudget.maxAgentRuns)}${f('b_min', 'Ngân sách mặc định: phút', s.defaultBudget.maxMinutes)}${f('b_api', 'Ngân sách mặc định: USD API', s.defaultBudget.maxApiCostUsd)}</div></div>
+    ${f('b_runs', 'Ngân sách mặc định: lượt gọi AI', s.defaultBudget.maxAgentRuns)}${f('b_min', 'Ngân sách mặc định: phút', s.defaultBudget.maxMinutes)}${f('b_api', 'Ngân sách mặc định: USD API', s.defaultBudget.maxApiCostUsd)}</div>
+    <label class="row" style="margin-top:10px;gap:8px"><input type="checkbox" name="debateAllowApi" style="width:auto" ${s.debateAllowApi ? 'checked' : ''}> Cho phép AI dạng API (có thể tính phí) tham gia Phòng tranh luận</label></div>
   <div class="card"><h2>API key (tùy chọn)</h2><p class="small muted">Lưu trong <span class="mono">data/secrets.json</span> trên máy chủ, không gửi lại giao diện. Để trống = giữ nguyên. CLI và Ollama cục bộ không cần API key.</p>
     ${['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'DEEPSEEK_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'CUSTOM_OPENAI_API_KEY'].map((k) => `<label>${k} ${secrets[k] ? `<span class="pill ok">${esc(secrets[k])}</span>` : ''}</label><div class="row" style="flex-wrap:nowrap"><input name="${k}" type="password" autocomplete="new-password" placeholder="${secrets[k] ? 'Đã lưu — nhập để thay' : 'Chưa có'}">${secrets[k] ? `<button type="button" data-act="delkey" data-k="${k}">Xóa</button>` : ''}</div>`).join('')}</div>
   <div class="row" style="margin-top:14px"><button class="primary">Lưu cài đặt</button><button type="button" data-act="logout">Đăng xuất</button></div></form>`;
@@ -1463,7 +1512,7 @@ function bindCommon() {
   $('#setf')?.addEventListener('submit', (e) => {
     e.preventDefault(); const f = new FormData(e.target); const n = (k) => Number(f.get(k));
     const secrets = {}; for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'DEEPSEEK_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'CUSTOM_OPENAI_API_KEY']) if (f.get(k)) secrets[k] = f.get(k);
-    act(e.submitter, () => api('PUT', '/api/settings', { secrets, settings: { defaultLevel: n('defaultLevel'), maxParallel: n('maxParallel'), maxFixRounds: n('maxFixRounds'), maxFinalRounds: n('maxFinalRounds'), agentTimeoutMin: n('agentTimeoutMin'), testTimeoutMin: n('testTimeoutMin'), cooldownMin: n('cooldownMin'), defaultBudget: { maxAgentRuns: n('b_runs'), maxMinutes: n('b_min'), maxApiCostUsd: n('b_api') } } }), 'Đã lưu');
+    act(e.submitter, () => api('PUT', '/api/settings', { secrets, settings: { defaultLevel: n('defaultLevel'), maxParallel: n('maxParallel'), maxFixRounds: n('maxFixRounds'), maxFinalRounds: n('maxFinalRounds'), agentTimeoutMin: n('agentTimeoutMin'), testTimeoutMin: n('testTimeoutMin'), cooldownMin: n('cooldownMin'), debateAllowApi: f.get('debateAllowApi') === 'on', defaultBudget: { maxAgentRuns: n('b_runs'), maxMinutes: n('b_min'), maxApiCostUsd: n('b_api') } } }), 'Đã lưu');
   });
   $('#theme')?.addEventListener('change', (e) => { store.set('aihub_theme', e.target.value); applyTheme(); });
   $('#appearance-styles')?.addEventListener('change', (event) => {

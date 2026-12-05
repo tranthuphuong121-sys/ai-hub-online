@@ -18,6 +18,7 @@ import { snapshot as officeSnapshot } from './office.js';
 import * as INT from './integrations.js';
 import * as ZP from './zalo-personal.js';
 import * as SK from './skills.js';
+import * as DEBATE from './debate.js';
 
 const TOKEN = accessToken();
 const WEB = path.join(ROOT, 'web');
@@ -191,6 +192,10 @@ const routes = [
     const before = url.searchParams.get('before');
     return CHAT.searchHistory(m[1], url.searchParams.get('q'), { workspaceId, before: before === null ? undefined : Number(before) });
   }],
+  ['GET', /^\/api\/debates$/, () => ({ active: DEBATE.active(), list: DEBATE.list(), allowApi: !!getSettings().debateAllowApi })],
+  ['GET', /^\/api\/debates\/([\w-]+)$/, (req, m) => { const d = DEBATE.view(m[1]); if (!d) throw new Error('Không tìm thấy cuộc họp'); return d; }],
+  ['POST', /^\/api\/debates\/([\w-]+)\/(pause|resume|stop|summarize)$/, (req, m) => DEBATE.control(m[1], m[2])],
+  ['GET', /^\/api\/debates\/([\w-]+)\/export$/, (req, m, body, url) => DEBATE.minutes(m[1], url.searchParams.get('format') === 'txt' ? 'txt' : 'md')],
   ['GET', /^\/api\/chat-threads$/, () => CHAT.listThreads()],
   ['POST', /^\/api\/chat-threads$/, (req, m, body) => CHAT.createThread(body?.title)],
   ['PATCH', /^\/api\/chat-threads\/([\w-]+)$/, (req, m, body) => CHAT.renameThread(m[1], body?.title)],
@@ -337,6 +342,7 @@ const server = http.createServer(async (req, res) => {
 
 R.seedAgents();
 O.recover();
+DEBATE.recover();
 server.listen(PORT, HOST, () => {
   const lan = HOST === '0.0.0.0' ? Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => `http://${i.address}:${PORT}`) : [];
   console.log(`\nAI Hub đang chạy: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);

@@ -15,6 +15,7 @@ import { workspace, readContext, readSnapshot, snapshotContext, replaceText } fr
 import { classify, pickTopics, topicsOf, isTopic } from './chat-topics.js';
 import * as ZP from './zalo-personal.js';
 import * as SK from './skills.js';
+import * as DEBATE from './debate.js';
 
 const CHAT_DIR = path.join(DATA_DIR, 'chat');
 fs.mkdirSync(CHAT_DIR, { recursive: true });
@@ -265,56 +266,7 @@ ${context}${zaloCtx}${skillCtx}`;
   }));
 }
 
-// Hội đồng AI: mỗi AI trả lời độc lập kèm căn cứ; chủ tọa tổng hợp theo bằng chứng, không theo số đông.
-async function council(question) {
-  const channel = 'council';
-  const members = listAgents().filter((a) => isUsable(a) && a.kind === 'cli');
-  if (!members.length) { post(channel, 'system', 'Chưa có AI nào kết nối để họp hội đồng.'); return; }
-  post(channel, 'system', `Hội đồng gồm: ${members.map((m) => m.name).join(', ')}. Mỗi thành viên trả lời độc lập.`, { phase: 'open' });
-  const answers = [];
-  await Promise.all(members.map(async (agent) => {
-    const prompt = `Bạn là ${agent.name}, thành viên HỘI ĐỒNG AI. Trả lời câu hỏi sau một cách độc lập (bạn không thấy câu trả lời của thành viên khác).
-Câu hỏi: ${question}
-Kết thúc bằng khối \`\`\`json {"answer": "kết luận ngắn", "evidence": ["căn cứ cụ thể: tài liệu chính thức, kết quả kiểm chứng..."], "confidence": "low|medium|high", "uncertainties": ["..."]}`;
-    const res = await ask(agent, prompt, 'council', channel);
-    if (!res) return;
-    if (!res.ok) { post(channel, 'system', `${agent.name} không tham gia được: ${res.error}`); return; }
-    const raw = res.text.trim();
-    const parsed = extractJson(raw);
-    const visible = raw.replace(/```json[\s\S]*?```\s*$/i, '').trim() || parsed?.answer || raw;
-    answers.push({ agent, text: raw, json: parsed });
-    post(channel, agent.id, visible, { phase: 'answer', ...(parsed?.confidence ? { confidence: parsed.confidence } : {}) });
-  }));
-  if (answers.length < 2) { post(channel, 'system', 'Chỉ có một ý kiến — không đủ để đối chiếu hội đồng.', { phase: 'close' }); return; }
-  const prompt = `Bạn là CHỦ TỌA hội đồng AI. Đối chiếu các ý kiến độc lập dưới đây cho câu hỏi: "${question}".
-Quy tắc: quyết định dựa trên chất lượng bằng chứng (tài liệu chính thức, kiểm chứng thực tế), KHÔNG dựa trên số đông hay mức độ tự tin. Nêu rõ điểm đồng thuận, điểm bất đồng, phương án được chọn và lý do; nếu bằng chứng chưa đủ, nói rõ cần kiểm chứng gì.
-${answers.map((a, i) => `--- Ý kiến ${i + 1} (${a.agent.name}):\n${a.text.slice(0, 6000)}`).join('\n\n')}`;
-  const triedChairs = [];
-  for (let i = 0; i < 4; i++) {
-    const chair = rankAgents({ logic: 3, accuracy: 3, research: 1 }, { exclude: triedChairs, allowApi: false, allowManual: false })[0]?.agent;
-    if (!chair) { post(channel, 'system', 'Không có AI khả dụng để tổng hợp.', { phase: 'close' }); return; }
-    triedChairs.push(chair.id);
-    const res = await ask(chair, prompt, 'council', channel);
-    if (res?.ok) { post(channel, chair.id, res.text.trim(), { phase: 'verdict' }); return; }
-    if (res && ['quota', 'auth', 'timeout'].includes(res.errorKind)) {
-      post(channel, 'system', `Chủ tọa ${chair.name} hết hạn mức — tự chuyển sang AI khác tổng hợp…`);
-      continue;
-    }
-    if (res) { post(channel, 'system', `Chủ tọa ${chair.name} không tổng hợp được: ${res.error}`, { phase: 'close' }); return; }
-  }
-}
-
-db.exec(`CREATE TABLE IF NOT EXISTS chat_threads (
-  id TEXT PRIMARY KEY,
-  title TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-)`);
-
-function autoTitle(text) {
-  const clean = String(text || '').replace(/\s+/g, ' ').trim();
-  return clean.length > 52 ? `${clean.slice(0, 50).trimEnd()}…` : clean || 'Hội thoại mới';
-}
+// Hội đồng AI = Phòng tranh luận 5 vòng (src/debate.js). Tin nhắn ở kênh Hội đồng: mở cuộc họp mới, hoặc là ý kiến của Giám đốc khi đang họp.
 export function listThreads() {
   return all(`SELECT t.id, t.title, t.created_at, t.updated_at,
       (SELECT COUNT(*) FROM chats c WHERE c.channel = 'thread:' || t.id) AS count
@@ -353,6 +305,12 @@ export function send(channel, text, meta = {}, options = {}) {
   if (topic != null && topic !== '' && !isTopic(topic)) throw new Error('Mục lĩnh vực không hợp lệ');
   const agentId = privateId || options.agentId || null;
   if (channel === 'council' && (agentId || model || workspaceId)) throw new Error('Hội đồng dùng cấu hình riêng');
+  if (channel === 'council') {
+    const live = DEBATE.active();
+    if (live) { DEBATE.intervene(live.id, t); return { ok: true, debateId: live.id, intervention: true }; }
+    const r = DEBATE.start(t, { mode: options.mode || 'full' });
+    return { ok: r.ok, debateId: r.id || null, reason: r.reason };
+  }
   const agent = agentId ? getAgent(agentId) : null;
   if (agentId && (!agent || !isUsable(agent))) throw new Error('AI đã chọn chưa kết nối');
   if (options.agentId && privateId && options.agentId !== privateId) throw new Error('AI phải khớp kênh riêng');
@@ -382,7 +340,7 @@ export function send(channel, text, meta = {}, options = {}) {
   turn.sourceId = post(channel, 'user', t, turn);
   try { classify(turn.sourceId, t, turn.topics || topicsOf(t)); } catch (error) { console.error('Phân loại Chat:', error.message); }
   audit(null, null, 'user', 'chat.send', { channel });
-  const job = (channel === 'general' || threadId) ? generalChat(t, turn, context, edit, channel) : channel === 'council' ? council(t)
+  const job = (channel === 'general' || threadId) ? generalChat(t, turn, context, edit, channel)
     : privateChat(privateId, turn, context, edit);
   job.catch((e) => post(channel, 'system', `Lỗi: ${e.message}`, turn));
   return { ok: true, id: turn.sourceId };
@@ -406,6 +364,7 @@ function backfillTopics() {
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
+DEBATE.init({ post });
 try { backfillTopics(); } catch (e) { console.error('Xếp lĩnh vực Chat cũ:', e.message); }
 
 export const lastMessages = (sinceMs) => all('SELECT * FROM chats WHERE created_at >= ? ORDER BY id DESC LIMIT 30', sinceMs);

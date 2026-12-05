@@ -72,5 +72,6 @@ export const DEFAULT_SETTINGS = {
   testTimeoutMin: 10,
   cooldownMin: 15,
   leaderPlansOnly: true,
+  debateAllowApi: false, // cho AI dạng API (có thể tính phí) tham gia Phòng tranh luận
   defaultBudget: { maxAgentRuns: 80, maxApiCostUsd: 0, maxMinutes: 240 },
 };
