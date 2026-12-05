@@ -732,7 +732,7 @@ window.Office = (() => {
   const css = `
   .officesvg text{font-family:var(--font)}
   .officesvg .room .hit{cursor:pointer}.officesvg .room:hover .wall{filter:brightness(1.04)}
-  .officesvg .wob{filter:url(#wobble)} .officesvg.still .wob{filter:none}
+  .officesvg .wob{filter:none}
   .officesvg .sway{transform-box:fill-box;transform-origin:50% 100%;animation:sway 5s ease-in-out infinite}
   .officesvg .curtain{transform-box:fill-box;transform-origin:50% 0;animation:curtain 6s ease-in-out infinite}.officesvg .curtain.r{animation-delay:-3s}
   .officesvg .drift{animation:drift 40s linear infinite}.officesvg .drift.slow{animation-duration:120s}
