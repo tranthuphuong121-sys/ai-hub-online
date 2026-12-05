@@ -367,20 +367,39 @@ function chatLogHtml(msgs, channel) {
   if (last.author === 'user' && Date.now() - last.created_at < 10 * 60000) out.push('<div class="bubble sys">Đang chờ AI trả lời <span class="typing-dots"><span></span><span></span><span></span></span></div>');
   return out.join('');
 }
-function formatChatText(raw, isCouncil = false) {
-  let text = String(raw ?? '');
-  if (isCouncil) text = text.replace(/\n*```json[\s\S]*?```\s*$/i, '').trim();
-  const blocks = [];
-  text = text.replace(/```[\w-]*\n([\s\S]*?)```/g, (_, code) => {
-    const i = blocks.length;
-    blocks.push(`<pre>${esc(code.trimEnd())}</pre>`);
-    return `\u0000B${i}\u0000`;
-  });
-  let html = esc(text)
+function formatInlineMd(s) {
+  return esc(s)
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-    .replace(/^#{1,3}\s+(.+)$/gm, '<b>$1</b>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
     .replace(/`([^`\n]+)`/g, '<code class="mono">$1</code>');
+}
+function formatChatText(raw, isCouncil = false) {
+  let text = String(raw ?? '').replace(/\r\n/g, '\n');
+  if (isCouncil) text = text.replace(/\n*```json[\s\S]*?```\s*$/i, '').trim();
+  const blocks = [];
+  const stash = (html) => { const i = blocks.length; blocks.push(html); return `\u0000B${i}\u0000`; };
+  text = text.replace(/```[\w-]*\n([\s\S]*?)```/g, (_, code) => stash(`<pre>${esc(code.trimEnd())}</pre>`));
+  // Chuyển bảng Markdown (| a | b | + |---|---|) thành bảng HTML có kẻ khung rõ ràng.
+  const lines = text.split('\n');
+  const out = [];
+  const splitRow = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+  const isSep = (line) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(line);
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].includes('|') && i + 1 < lines.length && isSep(lines[i + 1])) {
+      const head = splitRow(lines[i]);
+      const rows = [];
+      i += 2;
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) { rows.push(splitRow(lines[i])); i++; }
+      i--;
+      out.push(stash(`<div class="tablewrap"><table class="md-table"><thead><tr>${head.map((c) => `<th>${formatInlineMd(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${head.map((_, idx) => `<td>${formatInlineMd(r[idx] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`));
+    } else {
+      out.push(lines[i]);
+    }
+  }
+  const html = out.join('\n')
+    .split('\n')
+    .map((line) => (/^\u0000B\d+\u0000$/.test(line) ? line : formatInlineMd(line).replace(/^#{1,3}\s+(.+)$/, '<b>$1</b>')))
+    .join('\n');
   return html.replace(/\u0000B(\d+)\u0000/g, (_, i) => blocks[Number(i)] || '');
 }
 function bubbleHtml(m, channel) {

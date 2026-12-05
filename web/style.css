@@ -198,6 +198,11 @@ dialog::backdrop { background: rgba(50, 35, 20, .45); }
 .chatbox header { padding: 10px 14px; border-bottom: 2px solid var(--line); background: var(--panel2); }
 .chatlog { flex: 1; min-height: 220px; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .bubble { max-width: min(680px, 88%); padding: 9px 13px; border-radius: 16px 16px 16px 4px; background: var(--paper); border: 2px solid var(--line); white-space: pre-wrap; word-break: break-word; }
+.bubble:has(.md-table) { max-width: min(920px, 96%); }
+.bubble .tablewrap { white-space: normal; margin: 8px 0; }
+.bubble .md-table { border-collapse: collapse; border: 1.5px solid var(--line2); font-size: 13px; background: var(--panel); }
+.bubble .md-table th, .bubble .md-table td { border: 1px solid var(--line2); padding: 6px 9px; position: static; }
+.bubble .md-table th { background: var(--panel2); color: var(--text); }
 .bubble.me { align-self: flex-end; background: var(--accent-soft); border-color: transparent; border-radius: 16px 16px 4px 16px; }
 .bubble.sys { align-self: center; background: transparent; border: 1px dashed var(--line2); color: var(--muted); font-size: 12.5px; border-radius: 12px; }
 .bubble.verdict { border-color: var(--leaf); background: var(--leaf-soft); }
