@@ -4,13 +4,16 @@
   "description": "AI Hub Online - Autonomous Multi-Agent System: đội ngũ AI tự tổ chức, phân công, kiểm tra chéo và tự sửa lỗi.",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node --no-warnings=ExperimentalWarning src/server.js",
     "dev": "node --no-warnings=ExperimentalWarning --watch src/server.js",
     "test": "node --no-warnings=ExperimentalWarning --test test/*.test.js"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.17.0"
+    "@anthropic-ai/sdk": "^1.17.0",
+    "zca-js": "^2.4.0"
   }
 }

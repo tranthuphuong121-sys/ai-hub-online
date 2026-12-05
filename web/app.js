@@ -1036,12 +1036,12 @@ async function viewConnectors() {
       <form id="zsend" class="chatform" style="border:0;background:none;padding:8px 0"><textarea name="text" maxlength="2000" placeholder="Nội dung (tối đa 2000 ký tự) — sẽ tạo yêu cầu phê duyệt nếu cần"></textarea><button class="primary">Gửi</button></form>` : ''}
   </div>
 
-  <div class="card leafy"><div class="row spread"><h2 style="margin:0">Zalo cá nhân (tài khoản phụ)</h2>${zp.loggedIn ? pill('connected') : zp.login?.status === 'waiting' ? '<span class="pill warn">Chờ quét QR</span>' : pill('unknown', 'Chưa đăng nhập')}</div>
-    <p class="small muted">Đăng nhập <b>tài khoản Zalo phụ</b> bằng mã QR qua <span class="mono">javis-zalo</span> (bản ${esc(zp.cli || '?')}). Dùng API Zalo <b>không chính thức</b>: tài khoản có thể bị hạn chế hoặc khoá. Không dùng tài khoản đang kết nối trong Javis OS. Gửi tin luôn cần <a href="#/inbox">Phê duyệt</a>.</p>
+  <div class="card leafy"><div class="row spread"><h2 style="margin:0">Zalo cá nhân</h2>${zp.loggedIn ? pill('connected') : zp.login?.status === 'waiting' ? '<span class="pill warn">Chờ quét QR</span>' : pill('unknown', 'Chưa đăng nhập')}</div>
+    <p class="small muted">Đăng nhập Zalo cá nhân độc lập trực tiếp trong AI Hub bằng mã QR. Phiên đăng nhập lưu riêng trong thư mục của Hub; mọi hành động gửi tin đều đi qua <a href="#/inbox">Phê duyệt</a>.</p>
     ${zp.error ? `<div class="small" style="color:var(--bad)">Lỗi: ${esc(zp.error)}</div>` : ''}
     ${zp.login?.error ? `<div class="small" style="color:var(--bad)">${esc(zp.login.error)}</div>` : ''}
-    ${zp.accounts?.length ? `<div class="small">Tài khoản: ${zp.accounts.map((a) => `<b>${esc(a.name || a.id)}</b> <span class="mono muted">${esc(a.id)}</span>${a.sharedWithJavis ? ' <span class="pill bad">trùng Javis</span>' : ''}`).join(', ')}</div>` : ''}
-    ${zp.login?.status === 'waiting' && zp.login.qr ? `<div style="text-align:center;margin:10px 0"><img src="${esc(zp.login.qr)}" alt="Mã QR Zalo" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:12px"><div class="small">Mở app Zalo trên điện thoại của <b>tài khoản phụ</b> → Quét mã QR. Mã hết hạn sau khoảng 3 phút.</div></div>` : ''}
+    ${zp.accounts?.length ? `<div class="small">Tài khoản: ${zp.accounts.map((a) => `<b>${esc(a.name || a.id)}</b>${a.id ? ` <span class="mono muted">${esc(a.id)}</span>` : ''}`).join(', ')}</div>` : ''}
+    ${zp.login?.status === 'waiting' && zp.login.qr ? `<div style="text-align:center;margin:10px 0"><img src="${esc(zp.login.qr)}" alt="Mã QR Zalo" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:12px"><div class="small">Mở app Zalo trên điện thoại → Quét mã QR để đăng nhập. Mã hết hạn sau khoảng 3 phút.</div></div>` : ''}
     ${zp.login?.status === 'starting' ? '<div class="small muted">Đang tạo mã QR…</div>' : ''}
     <div class="row" style="margin-top:10px">
       ${['starting', 'waiting'].includes(zp.login?.status) ? '<button data-act="zpcancel">Huỷ</button>' : `<button class="primary" data-act="zplogin">${zp.loggedIn ? 'Đăng nhập lại (QR)' : 'Hiện mã QR'}</button>`}
@@ -1279,7 +1279,7 @@ function bindCommon() {
     if (a === 'ghdel') { if (confirm('Xóa GitHub Token khỏi máy chủ? (Sẽ quay về dùng gh CLI nếu đã đăng nhập)')) act(el, () => api('PUT', '/api/connectors/github', { secret: '' }), 'Đã xóa token'); }
     if (a === 'zplogin') act(el, () => api('POST', '/api/connectors/zalo-personal/login'), 'Đang tạo mã QR…');
     if (a === 'zpcancel') act(el, () => api('DELETE', '/api/connectors/zalo-personal/login'), 'Đã huỷ');
-    if (a === 'zplogout') { if (confirm('Đăng xuất Zalo cá nhân khỏi AI Hub? (Không ảnh hưởng Javis OS)')) act(el, () => api('POST', '/api/connectors/zalo-personal/logout'), 'Đã đăng xuất'); }
+    if (a === 'zplogout') { if (confirm('Đăng xuất Zalo cá nhân khỏi AI Hub?')) act(el, () => api('POST', '/api/connectors/zalo-personal/logout'), 'Đã đăng xuất'); }
     if (a === 'zowner') act(el, () => api('POST', '/api/connectors/zalo/owner', { chatId: id, owner: !!el.dataset.v }), 'Đã cập nhật');
     if (a === 'clink') act(el, async () => { const r = await api('POST', '/api/connectors/composio/link', { toolkit: id }); if (r.url) window.open(r.url, '_blank', 'noopener'); }, 'Đã mở trang đăng nhập Google của Composio — quay lại và tải lại trang sau khi xong', false);
     if (a === 'logout') { store.set('aihub_token', ''); location.reload(); }
