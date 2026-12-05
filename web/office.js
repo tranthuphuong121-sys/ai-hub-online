@@ -28,9 +28,23 @@ window.Office = (() => {
     antigravity: { skin: '#dcab8a', hair: '#5b3a7a', top: '#8a5cc2', top2: '#6e45a3', pants: '#2f2b3d', acc: 'headphones', hairStyle: 'float' },
   };
   const GENERIC = [['#e07a5f', '#c4634a'], ['#81b29a', '#5f9479'], ['#f2cc8f', '#d9ad66'], ['#5e8bc0', '#476fa0'], ['#c06c84', '#a2526b']];
+  const VARIANT_TOPS = {
+    chatgpt: [['#3f9d8a', '#2f7e6e'], ['#3b82c4', '#2b6399'], ['#d69738', '#b37a24'], ['#c86382', '#a34a66']],
+    claude: [['#d9774b', '#b95d36'], ['#c45874', '#9e3f58'], ['#6f8f54', '#55703e'], ['#7f67b8', '#624c96']],
+    gemini: [['#6a7fd8', '#5065bd'], ['#4aa3b8', '#358094'], ['#9c6bc4', '#7b4ea3']],
+  };
+  function accountVariant(a) {
+    const m = /(\d+)\s*\)?$/.exec(String(a.id || '')) || /(\d+)\s*\)?$/.exec(String(a.name || ''));
+    return m ? Math.max(0, Number(m[1]) - 1) : 0;
+  }
   function lookFor(a) {
     const fam = FAMILY(a);
-    if (LOOKS[fam]) return { ...LOOKS[fam], api: a.kind === 'api' };
+    if (LOOKS[fam]) {
+      const pal = VARIANT_TOPS[fam];
+      const idx = accountVariant(a);
+      const [top, top2] = pal ? pal[idx % pal.length] : [LOOKS[fam].top, LOOKS[fam].top2];
+      return { ...LOOKS[fam], top, top2, api: a.kind === 'api' };
+    }
     const h = hash(a.id); const [top, top2] = GENERIC[h % GENERIC.length];
     return { skin: ['#f4cfae', '#e3b48f', '#c98f6a'][h % 3], hair: ['#2d2420', '#7a4b2a', '#c9a15a'][h % 3], top, top2, pants: '#4a4458', acc: ['glasses', 'scarf', 'none'][h % 3], hairStyle: ['curly', 'bun', 'float'][h % 3], api: a.kind === 'api' };
   }
@@ -91,7 +105,12 @@ window.Office = (() => {
     <g class="prop zzz" fill="#7a6aa8" font-weight="800"><text x="14" y="-80" font-size="9">z</text><text x="20" y="-89" font-size="11">Z</text></g>
     <g class="tag"><rect x="-30" y="-104" width="60" height="13" rx="6.5" fill="rgba(255,250,241,.92)" stroke="${INK}" stroke-width=".7"/><text x="0" y="-94.5" text-anchor="middle" font-size="8.4" font-weight="800" fill="#3b2e25">${esc(shortName(a.name))}</text></g>`;
   }
-  const shortName = (n) => String(n).replace(/\s*\(.*\)\s*/, '').slice(0, 14);
+  const shortName = (n) => {
+    const raw = String(n || '');
+    const m = /tài khoản\s*(\d+)/i.exec(raw);
+    const base = raw.replace(/\s*\(.*\)\s*/, '').trim();
+    return (m ? `${base} #${m[1]}` : base).slice(0, 14);
+  };
 
   // ---------------- tòa nhà ----------------
   function computeLayout(width, agentCount) {
@@ -473,89 +492,90 @@ window.Office = (() => {
   }
 
   function drawAnime(snapshot) {
-    const narrow = (root.parentElement?.clientWidth || root.clientWidth || 1000) < 630;
+    const narrow = (root.parentElement?.clientWidth || root.clientWidth || 1000) < 680;
     const agents = snapshot?.agents || [];
-    const byRoom = Object.fromEntries(ORDER.map((k) => [k, agents.filter((a) => a.room === k)]));
-    const busiest = ORDER.slice().sort((a, b) => byRoom[b].length - byRoom[a].length)[0];
-    const room = animeRoom || agents.find((a) => a.state === 'working' && a.room)?.room || (byRoom[busiest]?.length ? busiest : 'lounge');
-    const team = byRoom[room] || [];
-    const hasWorking = team.some((a) => a.state === 'working');
-    const width = narrow ? 600 : 960;
-    const columns = narrow ? 4 : 8;
-    const height = narrow ? 450 : 440;
-    const signature = JSON.stringify(['anime2', width, room, agents.map(({ id, room, state, pose, label }) => [id, room, state, pose, label])]);
+    const cols = narrow ? 2 : 4;
+    const rows = ORDER.length / cols;
+    const RW = 280, RH_A = 200, GAP = 10, PAD = 14, HEAD = 48;
+    const width = PAD * 2 + cols * RW + (cols - 1) * GAP;
+    const height = HEAD + PAD + rows * RH_A + (rows - 1) * GAP + PAD;
+    const signature = JSON.stringify(['anime3', cols, agents.map(({ id, name, room, state, pose, label }) => [id, name, room, state, pose, label])]);
     if (signature === mapSignature) return;
     mapSignature = signature;
-    const wallTone = { director: '#e4eadc', meeting: '#ebe2ef', coding: '#dce8f2', creative: '#f3e1ec', research: '#dceee5', testing: '#f4ecd6', library: '#ede1d4', lounge: '#f5e4dc' }[room] || '#e5dcec';
+    const byRoom = Object.fromEntries(ORDER.map((k) => [k, agents.filter((a) => a.room === k)]));
+    const active = agents.filter((a) => a.state === 'working').length;
+    const present = agents.filter((a) => a.room).length;
+    const wallMap = { director: '#e4eadc', meeting: '#ebe2ef', coding: '#dce8f2', creative: '#f3e1ec', research: '#dceee5', testing: '#f4ecd6', library: '#ede1d4', lounge: '#f5e4dc' };
+    const miniDeco = (k, hasWork) => {
+      const f = 146;
+      if (k === 'lounge') return `<g transform="translate(140 ${f + 22})"><rect x="-78" y="-30" width="156" height="20" rx="8" fill="#d98977" stroke="#5f4252" stroke-width="1.3"/><rect x="-82" y="-14" width="164" height="16" rx="6" fill="#e9a18f" stroke="#5f4252" stroke-width="1.3"/></g>
+        <g transform="translate(26 ${f + 16})"><rect x="-10" y="-38" width="20" height="38" rx="3" fill="#6b5266" stroke="#3f2d3e"/><rect x="-6" y="-32" width="12" height="9" rx="2" fill="#2e394d"/><path class="steam2" d="M-1 -18 q-2 -3 0 -6 q2 -3 0 -6" stroke="#bba58f" fill="none" stroke-width="1.1"/></g>
+        <g class="cat" transform="translate(242 ${f + 24})"><ellipse cx="0" cy="-4" rx="10" ry="5.5" fill="#f0ad68" stroke="#5f4252"/><circle cx="9" cy="-7" r="4.5" fill="#f0ad68" stroke="#5f4252"/><path class="tail" d="M-9 -4 q-7 1 -5 -6" stroke="#f0ad68" stroke-width="3" fill="none" stroke-linecap="round"/></g>`;
+      if (k === 'meeting') return `<rect x="16" y="42" width="66" height="44" rx="3" fill="#fffdf8" stroke="#625372" stroke-width="1.6"/><path d="M24 76 l12 -14 l10 8 l14 -16 l12 9" stroke="#d96b52" stroke-width="1.8" fill="none"/>
+        <rect x="44" y="${f + 10}" width="192" height="9" rx="4" fill="#b9866d" stroke="#5b4048" stroke-width="1.3"/>`;
+      if (k === 'coding' || k === 'testing') {
+        const scr = hasWork ? '#9ef0d6' : '#8aa8c4';
+        return `<rect x="16" y="42" width="56" height="36" rx="3" fill="#dfbe93" stroke="#625372"/><rect x="21" y="47" width="14" height="11" fill="#ffe08a"/><rect x="38" y="47" width="14" height="11" fill="#a8e0c8"/><rect x="55" y="47" width="12" height="11" fill="#ffb4a2"/>
+          <rect x="40" y="${f + 10}" width="200" height="8" rx="3" fill="#a87962" stroke="#533c44"/>
+          <rect x="64" y="${f - 16}" width="38" height="24" rx="3" fill="#3a425c"/><rect class="${hasWork ? 'iso-screen live' : ''}" x="68" y="${f - 12}" width="30" height="16" rx="1.5" fill="${scr}"/>
+          <rect x="176" y="${f - 16}" width="38" height="24" rx="3" fill="#3a425c"/><rect class="${hasWork ? 'iso-screen live' : ''}" x="180" y="${f - 12}" width="30" height="16" rx="1.5" fill="${scr}"/>`;
+      }
+      if (k === 'creative') return `<g transform="translate(52 ${f + 14})"><path d="M-15 0 L0 -62 L15 0 M0 -62 L0 0" stroke="#7d5647" stroke-width="2.4" fill="none"/><rect x="-18" y="-56" width="36" height="28" rx="2" fill="#fffaf2" stroke="#533c44"/><circle cx="-6" cy="-44" r="5" fill="#f3c669"/><path d="M-15 -31 q9 -10 17 -3 q7 -8 14 -1 v3 h-31z" fill="#7cb8a2"/></g>`;
+      return `<g transform="translate(14 38)"><rect width="54" height="96" rx="3" fill="#7c5b6e" stroke="#4c3849"/>${[0, 1, 2].map((r) => `<path d="M0 ${30 + r * 30} H54" stroke="#4c3849"/>` + [0, 1, 2, 3].map((c) => `<rect x="${4 + c * 12}" y="${9 + r * 30}" width="9" height="19" rx="1.5" fill="${ROOM_MATERIALS[(r + c) % ROOM_MATERIALS.length]}"/>`).join('')).join('')}</g>`;
+    };
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     svg.innerHTML = `<defs>
       <linearGradient id="anime-window" x2="0%" y2="100%"><stop id="sky1" stop-color="#9cc0f2"/><stop id="sky2" offset="1" stop-color="#ffe1c2"/></linearGradient>
       <linearGradient id="anime-floor" x2="0%" y2="100%"><stop stop-color="#d4b5a9"/><stop offset="1" stop-color="#f2cfb0"/></linearGradient>
-      <linearGradient id="anime-beam" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff4c4" stop-opacity=".42"/><stop offset="1" stop-color="#fff4c4" stop-opacity="0"/></linearGradient>
+      <linearGradient id="anime-beam" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff4c4" stop-opacity=".38"/><stop offset="1" stop-color="#fff4c4" stop-opacity="0"/></linearGradient>
     </defs>
     <rect width="${width}" height="${height}" fill="#22243e"/>
-    <g transform="translate(12 58)">
-      <rect width="${width - 24}" height="288" rx="8" fill="${wallTone}"/>
-      <path d="M0 194H${width - 24}v94H0Z" fill="url(#anime-floor)"/>
-      <g>
-        <svg x="${width * .24}" y="16" width="${width * .52}" height="150" viewBox="0 0 500 150" overflow="hidden">
-          <rect width="500" height="150" fill="url(#anime-window)"/>
-          <circle class="sun" cx="410" cy="40" r="22" fill="#ffe082" opacity=".92"/>
-          <g class="moon"><circle cx="410" cy="40" r="18" fill="#fff4cf"/><circle cx="418" cy="34" r="16" fill="url(#anime-window)"/></g>
-          <g class="stars" fill="#fffbe6"><circle cx="80" cy="28" r="2"/><circle cx="190" cy="20" r="1.6"/><circle cx="310" cy="34" r="2"/><circle cx="140" cy="54" r="1.4"/></g>
-          <g class="drift slow"><path d="M30 62 q12-22 34-12 q16-20 38-4 q22-4 24 16z" fill="#fff" opacity=".88"/><path d="M260 44 q10-16 28-8 q12-14 28-2 q18-2 18 10z" fill="#fff" opacity=".78"/></g>
-          <path d="M0 150v-36h44v-32h42v18h48v-52h38v62h54v-34h46v40h52v-48h44v26h48v-20h42v42h42v34Z" fill="#5e678d" opacity=".55"/>
-          <g class="city-lights" fill="#ffe694" opacity=".75"><rect x="54" y="96" width="6" height="8"/><rect x="68" y="108" width="6" height="8"/><rect x="148" y="64" width="6" height="8"/><rect x="148" y="80" width="6" height="8"/><rect x="242" y="94" width="6" height="8"/><rect x="336" y="76" width="6" height="8"/><rect x="352" y="92" width="6" height="8"/></g>
-        </svg>
-        <rect x="${width * .24}" y="16" width="${width * .52}" height="150" fill="none" stroke="#494360" stroke-width="7"/>
-        <path d="M${width * .41} 16v150m${width * .17} -150v150M${width * .24} 92h${width * .52}" stroke="#554b68" stroke-width="4"/>
-      </g>
-      <path d="M${width * .54} 166 ${width * .76} 166 ${width * .92} 288 ${width * .58} 288Z" fill="url(#anime-beam)"/>
-      <g class="motes" fill="#fff9db" opacity=".75">${[[.62, 198, 2.2], [.70, 224, 1.8], [.66, 250, 2.4], [.77, 212, 1.6], [.73, 266, 2]].map(([fx, y, r], i) => `<circle class="mote" style="animation-delay:-${i * 1.1}s" cx="${width * fx}" cy="${y}" r="${r}"/>`).join('')}</g>
-      <path d="M12 194H${width - 36}" stroke="#7c6477" stroke-width="3"/>
-      ${[0, 1, 2, 3, 4, 5].map((i) => `<path d="M${width * .5 + (i - 2.5) * 68} 194 ${width * .5 + (i - 2.5) * 183} 288" stroke="#a88896" stroke-opacity=".38"/>`).join('')}
-      ${animeInterior(room, width - 24, hasWorking)}
-      <g transform="translate(${width - 92} 174)"><g class="sway"><path d="M-12 3Q-4-38 16-46Q10-20 0 3m-5-2Q-28-32-32-19Q-28-4-8 6" fill="#6d9d91"/><path d="M-4 2 Q4 -26 24 -28 Q16 -8 2 4" fill="#84b5a6"/></g>
-        <path d="M-18 0H12L8 26H-12Z" fill="#ae6879" stroke="#65495f" stroke-width="2"/></g>
-      ${team.slice(0, 6).map((a, index) => {
-        const x = 140 + (team.length === 1 ? (width - 300) / 2 : index * (width - 300) / Math.max(1, Math.min(team.length, 6) - 1));
-        return `<g class="iso-target char pose-${esc(a.pose || 'standing')} st-${esc(a.state)}" tabindex="0" role="button" data-map-agent="${esc(a.id)}" aria-label="${esc(a.name + ' · ' + (a.label || ''))}" transform="translate(${x} 266) scale(1.48)">
-          <rect class="iso-agent-hit" x="-28" y="-108" width="56" height="112" rx="9" fill="transparent"/>
-          <g class="bob">${charSvg(a, 'anime')}</g>
-          <circle class="${a.state === 'working' ? 'pulse-dot' : ''}" cx="18" cy="-80" r="5" fill="${a.state === 'working' ? '#318366' : a.state === 'waiting_user' ? '#d48b28' : '#80708c'}" stroke="#fff" stroke-width="1.3"/>
-        </g>`;
-      }).join('')}
-      ${!team.length ? `<g transform="translate(${width / 2 - 12} 248)"><rect x="-110" y="-22" width="220" height="34" rx="17" fill="rgba(255,250,245,.82)"/><text text-anchor="middle" y="0" fill="#62465e" font-size="15" font-weight="800">Phòng đang trống · chọn phòng có AI bên dưới</text></g>` : ''}
-      ${team.length > 6 ? `<text x="${width - 135}" y="258" font-size="17" fill="#62465e">+${team.length - 6} AI</text>` : ''}
+    <rect x="${PAD}" y="10" width="${width - PAD * 2}" height="34" rx="8" fill="#303450"/>
+    <text x="${PAD + 14}" y="32" fill="#fff1ed" font-size="16" font-weight="800">AI HUB · ANIME STUDIO</text>
+    <g transform="translate(${width - PAD - 235} 15)" font-size="12" font-weight="800">
+      <rect width="110" height="24" rx="12" fill="#234a3c"/><circle cx="13" cy="12" r="4" fill="${active ? '#8fe08a' : '#9bb3a8'}" class="${active ? 'pulse-dot' : ''}"/><text x="23" y="16" fill="#fff">${active}/${present} đang làm</text>
+      <g transform="translate(118 0)"><rect width="110" height="24" rx="12" fill="#464568"/><text x="55" y="16" text-anchor="middle" fill="#f7e6f0">8 phòng</text></g>
     </g>
-    <rect x="12" y="12" width="${width - 24}" height="39" rx="7" fill="#303450"/>
-    <text x="27" y="38" fill="#fff1ed" font-size="20" font-weight="800">${esc(ROOM_LABEL[room])}${team.length ? ` · ${team.length} AI` : ''}</text>
-    ${ORDER.map((key, index) => {
-      const cell = (width - 24) / columns;
-      const pos = 12 + cell * (index % columns);
-      const row = 358 + Math.floor(index / columns) * 36;
-      const cnt = byRoom[key]?.length || 0;
-      const wk = byRoom[key]?.some((a) => a.state === 'working');
-      return `<g class="iso-target" role="button" tabindex="0" data-anime-room="${key}" aria-label="${esc(ROOM_LABEL[key])}" aria-pressed="${key === room}">
-        <rect class="iso-room-hit" x="${pos}" y="${row}" width="${cell - 4}" height="32" rx="7" fill="${key === room ? '#eac2d3' : cnt ? '#56557a' : '#3d3e58'}"/>
-        ${wk ? `<circle cx="${pos + 11}" cy="${row + 16}" r="4" fill="#8fe08a" class="pulse-dot"/>` : ''}
-        <text x="${pos + (cell - 4) / 2 + (wk ? 4 : 0)}" y="${row + 21}" text-anchor="middle" font-size="${narrow ? 14 : 13}" font-weight="750" fill="${key === room ? '#39253b' : '#fbecf2'}">${MAP_NAMES[index]}${cnt ? ` (${cnt})` : ''}</text></g>`;
+    ${ORDER.map((room, idx) => {
+      const c = idx % cols, r = Math.floor(idx / cols);
+      const x = PAD + c * (RW + GAP), y = HEAD + PAD + r * (RH_A + GAP);
+      const team = byRoom[room] || [];
+      const hasWork = team.some((a) => a.state === 'working');
+      return `<g transform="translate(${x} ${y})">
+        <g class="iso-target" tabindex="0" role="button" data-map-room="${room}" aria-label="${esc(ROOM_LABEL[room])}">
+          <rect class="iso-room-hit" width="${RW}" height="${RH_A}" rx="10" fill="${wallMap[room]}" stroke="${hasWork ? '#8fe08a' : '#4a4568'}" stroke-width="${hasWork ? 2.4 : 1.6}"/>
+          <path d="M1 142 H${RW - 1} v48 q0 9 -9 9 H10 q-9 0 -9 -9 Z" fill="url(#anime-floor)"/>
+          <svg x="108" y="34" width="136" height="72" viewBox="0 0 240 120" overflow="hidden">
+            <rect width="240" height="120" fill="url(#anime-window)"/>
+            <circle class="sun" cx="195" cy="30" r="14" fill="#ffe082"/>
+            <g class="moon"><circle cx="195" cy="30" r="12" fill="#fff4cf"/><circle cx="201" cy="26" r="11" fill="url(#anime-window)"/></g>
+            <g class="stars" fill="#fffbe6"><circle cx="40" cy="22" r="2"/><circle cx="110" cy="18" r="1.6"/><circle cx="155" cy="34" r="1.8"/></g>
+            <g class="drift slow" style="animation-delay:-${idx * 5}s"><path d="M18 48 q8-14 22-8 q10-12 24-2 q14-2 16 10z" fill="#fff" opacity=".88"/></g>
+            <path d="M0 120v-28h32v-22h30v14h34v-36h28v44h38v-24h32v28h46v24Z" fill="#5e678d" opacity=".52"/>
+            <g class="city-lights" fill="#ffe694" opacity=".8"><rect x="40" y="76" width="5" height="6"/><rect x="104" y="54" width="5" height="6"/><rect x="172" y="74" width="5" height="6"/></g>
+          </svg>
+          <rect x="108" y="34" width="136" height="72" fill="none" stroke="#494360" stroke-width="3.5"/>
+          <path d="M176 34v72 M108 70h136" stroke="#554b68" stroke-width="2"/>
+          <path d="M168 106 L244 106 L274 198 L192 198 Z" fill="url(#anime-beam)"/>
+          <circle class="mote" style="animation-delay:-${idx * 0.9}s" cx="215" cy="148" r="2" fill="#fff9db"/>
+          <path d="M2 142 H${RW - 2}" stroke="#7c6477" stroke-width="1.8"/>
+          ${miniDeco(room, hasWork)}
+          <g transform="translate(258 134)"><g class="sway"><path d="M-7 2 Q-2 -22 9 -26 Q6 -12 0 2 M-3 -1 Q-16 -18 -18 -10 Q-16 -2 -5 4" fill="#6d9d91"/></g><path d="M-10 0 H7 L5 14 H-7 Z" fill="#ae6879" stroke="#65495f"/></g>
+          <rect x="8" y="7" width="${MAP_NAMES[idx].length * 7.4 + (team.length ? 36 : 20)}" height="21" rx="10.5" fill="${hasWork ? '#245c44' : 'rgba(48,52,80,.88)'}"/>
+          ${hasWork ? '<circle cx="18" cy="17.5" r="3.5" fill="#8fe08a" class="pulse-dot"/>' : ''}
+          <text x="${hasWork ? 26 : 18}" y="21.5" font-size="11.5" font-weight="800" fill="#fff">${MAP_NAMES[idx]}${team.length ? ` · ${team.length}` : ''}</text>
+        </g>
+        ${team.slice(0, 6).map((a, j) => {
+          const ax = team.length === 1 ? RW / 2 : 42 + j * ((RW - 84) / Math.max(1, Math.min(team.length, 6) - 1));
+          return `<g class="iso-target char pose-${esc(a.pose || 'standing')} st-${esc(a.state)}" tabindex="0" role="button" data-map-agent="${esc(a.id)}" aria-label="${esc(a.name + ' · ' + (a.label || ''))}" transform="translate(${ax} 188) scale(.78)">
+            <rect class="iso-agent-hit" x="-26" y="-108" width="52" height="112" rx="9" fill="transparent"/>
+            <g class="bob">${charSvg(a, 'anime')}</g>
+            <circle class="${a.state === 'working' ? 'pulse-dot' : ''}" cx="18" cy="-80" r="5" fill="${a.state === 'working' ? '#318366' : a.state === 'waiting_user' ? '#d48b28' : '#80708c'}" stroke="#fff" stroke-width="1.3"/>
+          </g>`;
+        }).join('')}
+      </g>`;
     }).join('')}`;
     bindMapTargets();
-    for (const tab of svg.querySelectorAll('[data-anime-room]')) {
-      tab.onclick = () => {
-        animeRoom = tab.dataset.animeRoom;
-        drawAnime(data);
-        applyPrefs();
-        svg.querySelector(`[data-anime-room="${animeRoom}"]`)?.focus();
-        opts.onRoom?.(animeRoom);
-      };
-      tab.onkeydown = (event) => {
-        if (!['Enter', ' '].includes(event.key)) return;
-        event.preventDefault();
-        tab.onclick();
-      };
-    }
   }
 
   // ---------------- đồng bộ nhân vật theo trạng thái thật ----------------
