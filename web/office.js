@@ -220,12 +220,16 @@ window.Office = (() => {
     return `<g class="room" data-room="${r.key}">
       <rect class="wall" x="${x}" y="${y}" width="${w}" height="${RH}" fill="url(#wall-${r.key})"/>
       <rect x="${x}" y="${y}" width="${w}" height="${RH}" fill="url(#wash)" opacity=".5"/>
+      <rect class="roomdim" x="${x}" y="${y}" width="${w}" height="${RH}" fill="#1c2244" pointer-events="none"/>
+      <rect class="roomlight" x="${x}" y="${y}" width="${w}" height="${RH}" fill="url(#roomglow)" pointer-events="none"/>
+      <g class="ceil-lamp" pointer-events="none" transform="translate(${x + w / 2} ${y})"><path d="M0 0 V10" stroke="${INK}" stroke-width="1.4"/><path d="M-13 18 Q-13 9 0 9 Q13 9 13 18 Z" class="ceil-shade" fill="#e9dcc4" stroke="${INK}" stroke-width="1.2"/><ellipse class="ceil-bulb" cx="0" cy="19" rx="5" ry="2.5" fill="#cfc4ad"/></g>
       <path d="M${x} ${f - 34} h${w}" stroke="rgba(110,80,50,.25)" stroke-width="1.5"/>
       <rect x="${x}" y="${f - 34}" width="${w}" height="34" fill="rgba(255,255,255,.18)"/>
       ${windowSvg(winX, y + 34, r.key === 'library' ? 52 : 76, 58, r.key)}
       ${deco}
       <rect x="${x}" y="${f}" width="${w}" height="16" fill="url(#planks)" stroke="${INK}" stroke-width="1"/>
       <g class="sign" transform="translate(${x + 10} ${y + 8})"><rect width="${r.label.length * 7.2 + 20}" height="22" rx="5" fill="#fff4df" stroke="#8c5e3a" stroke-width="2"/><text x="10" y="15.5" font-size="12" font-weight="800" fill="#5a3d26">${esc(r.label)}</text></g>
+      <rect class="roomframe" x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${RH - 4}" rx="4" fill="none" pointer-events="none"/>
       <rect class="hit" x="${x}" y="${y}" width="${w}" height="${RH}" fill="transparent"/>
     </g>`;
   }
@@ -250,6 +254,7 @@ window.Office = (() => {
     const right = E + L.cols * L.RW;
     const defs = `<defs>
       <linearGradient id="skyg" x1="0" y1="0" x2="0" y2="1"><stop id="sky1" offset="0" stop-color="#9fd0ea"/><stop id="sky2" offset="1" stop-color="#eaf5f4"/></linearGradient>
+      <radialGradient id="roomglow" cx=".5" cy="0" r="1.05"><stop offset="0" stop-color="#fff3b0" stop-opacity=".95"/><stop offset=".6" stop-color="#ffe08a" stop-opacity=".45"/><stop offset="1" stop-color="#ffe08a" stop-opacity="0"/></radialGradient>
       <radialGradient id="lampglow"><stop offset="0" stop-color="#ffe7a0" stop-opacity=".85"/><stop offset="1" stop-color="#ffe7a0" stop-opacity="0"/></radialGradient>
       ${ORDER.map((k) => `<linearGradient id="wall-${k}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${WALL[k][0]}"/><stop offset="1" stop-color="${WALL[k][1]}"/></linearGradient>`).join('')}
       <pattern id="planks" width="60" height="16" patternUnits="userSpaceOnUse"><rect width="60" height="16" fill="#c99a6b"/><path d="M0 8 H60 M20 0 V8 M48 8 V16" stroke="#a97a4c" stroke-width="1.2"/></pattern>
@@ -423,6 +428,7 @@ window.Office = (() => {
           ${isoBlock(at, 0, 0, tile, tile, 0, 0, [color], 'iso-room-hit')}
           ${isoBlock(at, 0, 0, tile, 6, 0, 24, ['#fff7e6', '#f1e9d7', '#c7beaf'])}
           ${isoBlock(at, 0, 6, 6, tile - 6, 0, 24, ['#fff7e6', '#f1e9d7', '#c7beaf'])}
+          ${isWorking ? `<g class="iso-light" pointer-events="none">${isoBlock(at, 6, 6, tile - 6, tile - 6, 0, 0, ['rgba(255,222,110,.58)'])}</g>` : ''}
           ${isoFurniture(at, room, isWorking)}
         </g>
         ${team.slice(0, 6).map((a, j) => {
@@ -542,8 +548,9 @@ window.Office = (() => {
       const hasWork = team.some((a) => a.state === 'working');
       return `<g transform="translate(${x} ${y})">
         <g class="iso-target" tabindex="0" role="button" data-map-room="${room}" aria-label="${esc(ROOM_LABEL[room])}">
-          <rect class="iso-room-hit" width="${RW}" height="${RH_A}" rx="10" fill="${wallMap[room]}" stroke="${hasWork ? '#8fe08a' : '#4a4568'}" stroke-width="${hasWork ? 2.4 : 1.6}"/>
+          <rect class="iso-room-hit" width="${RW}" height="${RH_A}" rx="10" fill="${wallMap[room]}" stroke="${hasWork ? '#ffcf4d' : '#4a4568'}" stroke-width="${hasWork ? 3.2 : 1.6}"/>
           <path d="M1 142 H${RW - 1} v48 q0 9 -9 9 H10 q-9 0 -9 -9 Z" fill="url(#anime-floor)"/>
+          ${hasWork ? `<g class="anime-light" pointer-events="none"><rect width="${RW}" height="${RH_A}" rx="10" fill="#ffe7a0" opacity=".24"/><path d="M${RW / 2 - 12} 14 L${RW / 2 - 70} ${RH_A - 4} H${RW / 2 + 70} L${RW / 2 + 12} 14 Z" fill="#fff3b0" opacity=".22"/><path d="M${RW / 2 - 12} 14 Q${RW / 2} 4 ${RW / 2 + 12} 14 Z" fill="#ffd25e" stroke="#4a4568" stroke-width="1"/></g>` : ''}
           <svg x="108" y="34" width="136" height="72" viewBox="0 0 240 120" overflow="hidden">
             <rect width="240" height="120" fill="url(#anime-window)"/>
             <circle class="sun" cx="195" cy="30" r="14" fill="#ffe082"/>
@@ -645,6 +652,10 @@ window.Office = (() => {
       place(c);
     }
     for (const [id, c] of chars) if (!present.find((a) => a.id === id)) { c.el.remove(); chars.delete(id); }
+    // Phòng có AI đang làm việc THẬT thì bật đèn trần, các phòng khác dịu đi.
+    const busy = new Set(present.filter((a) => a.state === 'working').map((a) => a.room));
+    svg.querySelectorAll('.room[data-room]').forEach((g) => g.classList.toggle('lit', busy.has(g.dataset.room)));
+    svg.classList.toggle('has-lit', busy.size > 0);
     // Đèn bàn: bật khi người ngồi ở ghế đó đang làm việc thật.
     svg.querySelectorAll('.lamp').forEach((l) => l.classList.remove('on'));
     for (const a of present) {
@@ -757,6 +768,14 @@ window.Office = (() => {
   .officesvg .moon,.officesvg .stars{display:none}.officesvg.t-night .moon,.officesvg.t-night .stars,.officesvg.t-evening .moon{display:inline}.officesvg.t-night .sun,.officesvg.t-evening .sun{display:none}
   .officesvg .lamp .glow{opacity:0;transition:opacity .6s}.officesvg .lamp.on .glow{opacity:.65}.officesvg.t-evening .lamp.on .glow,.officesvg.t-night .lamp.on .glow{opacity:1}
   .officesvg .lamp.on .shade{fill:#ffe08a}
+  .officesvg .room .roomlight,.officesvg .room .roomdim{opacity:0;transition:opacity .6s}
+  .officesvg .room.lit .roomlight{opacity:1}
+  .officesvg .room .roomframe{stroke:#ffcf4d;stroke-width:4;opacity:0;transition:opacity .6s}
+  .officesvg .room.lit .roomframe{opacity:.95}
+  .officesvg .room.lit .ceil-shade{fill:#ffd25e}.officesvg .room.lit .ceil-bulb{fill:#fff6c8}
+  .officesvg.has-lit .room:not(.lit) .roomdim{opacity:.12}
+  .officesvg.t-evening .room:not(.lit) .roomdim{opacity:.22}.officesvg.t-night .room:not(.lit) .roomdim{opacity:.34}
+  .officesvg.t-evening .room.lit .roomlight,.officesvg.t-night .room.lit .roomlight{filter:brightness(1.15)}
   .officesvg .tmon .tick,.officesvg .tmon .cross{display:none}.officesvg.test-pass .tmon .tick{display:inline}.officesvg.test-fail .tmon .cross{display:inline}
   .officesvg.still *{animation:none!important;transition:none!important}
   .officesvg .char .prop,.officesvg .char .closed,.officesvg .char .m{display:none}
