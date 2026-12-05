@@ -236,10 +236,17 @@ let cxMcpCache = { at: 0, accounts: null };
 export async function composioAccounts() {
   const key = readSecrets().COMPOSIO_API_KEY;
   if (isConsumerKey(key)) {
-    if (cxMcpCache.accounts && Date.now() - cxMcpCache.at < 30000) return cxMcpCache.accounts;
-    const res = await cxMcp('tools/list', {});
-    const tools = res?.tools || [];
-    const accs = [{ id: 'composio-mcp', toolkit: 'composio_mcp', status: 'ACTIVE', tools: tools.length }];
+    if (cxMcpCache.accounts && Date.now() - cxMcpCache.at < 60000) return cxMcpCache.accounts;
+    const res = await cxMcpTool('COMPOSIO_MANAGE_CONNECTIONS', { action: 'list', toolkits: ['gmail', 'googledrive', 'googlesheets', 'notion', 'slack'] });
+    const results = res?.data?.results || {};
+    const accs = [];
+    for (const [tk, info] of Object.entries(results)) {
+      const list = Array.isArray(info?.accounts) ? info.accounts : [];
+      const active = list.find((a) => String(a.status).toLowerCase() === 'active' && a.is_default)
+        || list.find((a) => String(a.status).toLowerCase() === 'active');
+      if (active) accs.push({ id: active.id, toolkit: tk, status: 'ACTIVE' });
+    }
+    if (!accs.length) accs.push({ id: 'composio-mcp', toolkit: 'composio_mcp', status: 'ACTIVE' });
     cxMcpCache = { at: Date.now(), accounts: accs };
     return accs;
   }
@@ -251,9 +258,9 @@ export async function composioAccounts() {
 export async function composioLink(toolkit) {
   const key = readSecrets().COMPOSIO_API_KEY;
   if (isConsumerKey(key)) {
+    cxMcpCache = { at: 0, accounts: null };
     const res = await cxMcpTool('COMPOSIO_MANAGE_CONNECTIONS', { toolkits: [toolkit] });
-    const str = typeof res === 'string' ? res : JSON.stringify(res);
-    const url = /https:\/\/[^\s"'<>]+/.exec(str)?.[0] || res?.redirect_url || res?.url || '';
+    const url = res?.data?.results?.[toolkit]?.redirect_url || /https:\/\/[^\s"'<>]+/.exec(typeof res === 'string' ? res : JSON.stringify(res))?.[0] || '';
     audit(null, null, 'user', 'composio.link', { toolkit, via: 'mcp' });
     return { url, id: toolkit };
   }
