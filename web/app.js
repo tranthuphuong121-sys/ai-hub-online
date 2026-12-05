@@ -645,7 +645,7 @@ async function chatHtml(channel, topic = '', debateSel = '') {
         <div id="chat-search-result" aria-live="polite"></div></details>
       <details id="chat-export"><summary>Xuất file</summary>
         <div class="row" style="gap:6px;padding:6px 0;flex-wrap:wrap">
-          <button type="button" data-export="md">Markdown (.md)</button><button type="button" data-export="txt">Văn bản (.txt)</button>
+          <button type="button" data-export="docx" class="primary">Word (.docx)</button><button type="button" data-export="md">Markdown (.md)</button><button type="button" data-export="txt">Văn bản (.txt)</button>
           <button type="button" data-export="json">Dữ liệu (.json)</button><button type="button" data-export="pdf">In / Lưu PDF</button></div>
         <div class="small muted">Xuất đúng những tin đang hiện trong khung này${topic ? ' (chỉ mục đang chọn)' : ''}. Tệp tạo ngay trên máy bạn, không gửi đi đâu.</div></details>
       ${voiceSettingsHtml()}
@@ -789,6 +789,18 @@ function chatExport(format, msgs, title) {
   const extra = (m) => [m.meta?.round ? `Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ' – ' + DEBATE_ROUND_NAMES[m.meta.round] : ''}` : '', m.meta?.phase === 'verdict' ? 'Kết luận của chủ tọa' : '', m.meta?.phase === 'director' ? 'Giám đốc can thiệp' : '', m.meta?.model || '']
     .filter(Boolean).join(' · ');
   const imgs = (m) => (m.meta?.images || []).map((n) => `[Ảnh: ${n}]`).join(' ');
+  if (format === 'docx') {
+    const blocks = [{ type: 'title', text: title }, { type: 'meta', text: `Xuất từ AI Hub lúc ${exportTime(Date.now())} · ${msgs.length} tin` }];
+    let day = '';
+    for (const m of msgs) {
+      const d = dayLabel(m.created_at);
+      if (d !== day) { blocks.push({ type: 'heading', text: d }); day = d; }
+      if (m.author === 'system') { blocks.push({ type: 'system', text: `${m.content} (${exportTime(m.created_at)})` }); continue; }
+      blocks.push({ type: 'author', text: `${authorLabel(m.author)} — ${exportTime(m.created_at)}`, note: extra(m), me: m.author === 'user' });
+      blocks.push({ type: 'text', text: stripJson(m.content) + (imgs(m) ? `\n${imgs(m)}` : '') });
+    }
+    return { filename: `${base}.docx`, type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', bytes: Docx.build(blocks) };
+  }
   if (format === 'json') {
     const data = { title, exportedAt: new Date().toISOString(), count: msgs.length,
       messages: msgs.map((m) => ({ id: m.id, time: new Date(m.created_at).toISOString(), author: m.author, name: authorLabel(m.author), content: m.content,
@@ -812,8 +824,8 @@ function chatExport(format, msgs, title) {
   }
   return { filename: `${base}.txt`, type: 'text/plain', content: lines.join('\r\n') };
 }
-function downloadText({ filename, type, content }) {
-  const url = URL.createObjectURL(new Blob(['\ufeff' + content], { type: `${type};charset=utf-8` }));
+function downloadText({ filename, type, content, bytes }) {
+  const url = URL.createObjectURL(bytes ? new Blob([bytes], { type }) : new Blob(['\ufeff' + content], { type: `${type};charset=utf-8` }));
   const a = Object.assign(document.createElement('a'), { href: url, download: filename });
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
