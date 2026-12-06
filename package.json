@@ -1,6 +1,6 @@
 {
   "name": "ai-hub-online",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "AI Hub Online - Autonomous Multi-Agent System: đội ngũ AI tự tổ chức, phân công, kiểm tra chéo và tự sửa lỗi.",
   "type": "module",
   "private": true,

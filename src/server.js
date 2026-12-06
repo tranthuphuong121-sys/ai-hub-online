@@ -58,19 +58,22 @@ async function systemUpdates(doFetch = true) {
   if (doFetch) {
     try { await runCmd('git', ['fetch', 'origin', 'main'], 15000); } catch (e) { fetchError = e.message; }
   }
-  const [branch, curOut, recentOut, statusOut] = await Promise.all([
+  const [branch, curOut, recentOut, statusOut, countOut] = await Promise.all([
     runCmd('git', ['rev-parse', '--abbrev-ref', 'HEAD']).then((s) => s.trim()).catch(() => 'main'),
     runCmd('git', ['log', '-1', '--format=%h%x1f%ci%x1f%s', 'HEAD']).catch(() => ''),
     runCmd('git', ['log', '-n', '10', '--format=%h%x1f%ci%x1f%s', 'HEAD']).catch(() => ''),
     runCmd('git', ['status', '--porcelain']).catch(() => ''),
+    runCmd('git', ['rev-list', '--count', 'HEAD']).then((s) => Number(s.trim()) || 0).catch(() => 0),
   ]);
   const incomingOut = await runCmd('git', ['log', 'HEAD..origin/main', '-n', '15', '--format=%h%x1f%ci%x1f%s']).catch(() => '');
   const incoming = parseLog(incomingOut);
   const recent = parseLog(recentOut);
   const current = parseLog(curOut)[0] || null;
   const dirty = statusOut.trim().split('\n').filter(Boolean).length;
-  let version = '0.1.0';
-  try { version = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || version; } catch {}
+  let baseVer = '0.2.0';
+  try { baseVer = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || baseVer; } catch {}
+  const [maj = '0', min = '2'] = baseVer.split('.');
+  const version = countOut ? `${maj}.${min}.${countOut}` : baseVer;
   return { version, branch, current, behind: incoming.length, incoming, recent, dirty, fetchError };
 }
 async function systemUpdatePull() {
