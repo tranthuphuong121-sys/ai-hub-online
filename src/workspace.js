@@ -46,6 +46,14 @@ export async function commitMain(workspace, message) {
 
 export async function createWorktree(workspace, projectId, taskId, branch) {
   const wt = path.join(WORKTREES_DIR, projectId, taskId);
+  if (fs.existsSync(wt)) {
+    const branchInfo = await git(wt, ['symbolic-ref', '--quiet', '--short', 'HEAD'], { allowFail: true });
+    const common = await git(wt, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { allowFail: true });
+    const rootCommon = await git(workspace, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+    if (branchInfo.code === 0 && branchInfo.stdout.trim() === branch && common.code === 0 &&
+        fs.realpathSync.native(common.stdout.trim()) === fs.realpathSync.native(rootCommon.stdout.trim())) return wt;
+    throw new Error('Thư mục làm việc cũ không thuộc nhánh của nhiệm vụ này');
+  }
   if (fs.existsSync(wt)) return wt;
   fs.mkdirSync(path.dirname(wt), { recursive: true });
   const exists = (await git(workspace, ['rev-parse', '--verify', '--quiet', branch], { allowFail: true })).code === 0;

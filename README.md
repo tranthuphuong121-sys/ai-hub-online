@@ -99,6 +99,12 @@ Quy tắc an toàn:
 
 ## Kiến trúc
 
+### Kiểm tra môi trường build Android
+
+Trong **Dự án**, bấm **Kiểm tra môi trường Android** để xem Java và Android SDK có sẵn cho tiến trình Hub. Khi giao mục tiêu Android, Hub hiển thị kết quả để bạn quyết định có cho AI viết mã trước hay chờ chuẩn bị công cụ.
+
+Nếu nhiệm vụ Gradle bị chặn, mở nhiệm vụ và chọn **Kiểm tra lại và chạy tiếp build** sau khi cài công cụ và hoàn chỉnh Gradle Wrapper. Hub dùng lại worktree hiện có để kiểm thử và nghiệm thu. Chọn **Chạy lại** nếu cần AI sửa mã hoặc bổ sung Gradle Wrapper trước.
+
 ### Chat với AI và thư mục cục bộ
 
 - Trong **Chat**, chọn AI theo ID hoặc để **Tự động**. Có thể dùng `@id` khi để tự động. Với một AI cụ thể, để trống ô **Model** để dùng mặc định hoặc nhập ID model cho lượt gửi. Hub gợi ý model đã lưu cho các hồ sơ cùng provider.

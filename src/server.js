@@ -11,6 +11,7 @@ import { PROVIDERS, supportsProfiles, startLogin, loginStatus, cancelLogin, send
 import * as R from './registry.js';
 import * as O from './orchestrator.js';
 import * as W from './workspace.js';
+import { checkAndroidBuild } from './android-build.js';
 import * as CHAT from './chat.js';
 import * as CW from './chat-workspace.js';
 import { stats as chatStats } from './chat-topics.js';
@@ -255,7 +256,8 @@ const routes = [
     return { path: url.searchParams.get('path'), content: fs.readFileSync(full, 'utf8') };
   }],
   ['POST', /^\/api\/tasks\/([\w-]+)\/cancel$/, (req, m) => { O.cancelTask(m[1]); return { ok: true }; }],
-  ['POST', /^\/api\/tasks\/([\w-]+)\/retry$/, (req, m) => { O.retryTask(m[1]); return { ok: true }; }],
+  ['GET', /^\/api\/system\/android-build$/, () => checkAndroidBuild()],
+  ['POST', /^\/api\/tasks\/([\w-]+)\/retry$/, (req, m, body) => { O.retryTask(m[1], { buildOnly: body.buildOnly === true }); return { ok: true }; }],
   ['POST', /^\/api\/tasks\/([\w-]+)\/reassign$/, (req, m, body) => { O.reassignTask(m[1], body); return { ok: true }; }],
   ['GET', /^\/api\/approvals$/, () => all("SELECT a.*, p.title project_title FROM approvals a LEFT JOIN projects p ON p.id = a.project_id WHERE a.status = 'pending' ORDER BY a.id DESC")],
   ['POST', /^\/api\/approvals\/(\d+)$/, (req, m, body) => {

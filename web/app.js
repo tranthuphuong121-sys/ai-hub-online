@@ -1154,7 +1154,8 @@ async function viewProjects() {
         <div><label>Ngân sách API (USD, 0 = không dùng API)</label><input name="api" type="number" min="0" step="0.5" value="0"></div>
         <div><label>Tối đa lượt gọi AI</label><input name="runs" type="number" min="1" value="80"></div>
       </div>
-      <div class="row" style="margin-top:12px"><button class="primary">Giao cho đội AI</button><span class="small muted">Cấp 3 chạy tự động trong môi trường thử nghiệm (git worktree cục bộ); hành động rủi ro luôn cần phê duyệt.</span></div>
+      <div class="row" style="margin-top:12px"><button class="primary">Giao cho đội AI</button><button type="button" data-act="android-check">Kiểm tra môi trường Android</button></div>
+      <div id="android-check-result" class="small muted" aria-live="polite"></div>
     </form></div>
   <div class="grid" style="margin-top:14px">${ps.map((p) => {
     const total = Object.values(p.counts).reduce((a, b) => a + b, 0); const done = p.counts.done || 0;
@@ -1229,6 +1230,9 @@ function taskDialog(t, d) {
       <div><label>AI kiểm tra</label><select id="rr">${opts(t.pinned_reviewer ? t.reviewer_id : '', t.executor_id)}</select></div></div>
     <div class="row" style="margin-top:14px"><button data-act="reassign" data-id="${t.id}">Lưu phân công</button>
       ${['blocked', 'cancelled'].includes(t.status) ? `<button class="primary" data-act="retry" data-id="${t.id}">Chạy lại</button>` : ''}
+      ${t.status === 'blocked' && t.worktree && /gradle/i.test(t.test_command || d.project?.test_command || '') &&
+        /\b(?:android|apk|assembleDebug|testDebugUnitTest|bundleRelease)\b/i.test((t.test_command || '') + ' ' + (d.project?.goal || ''))
+        ? `<button data-act="retry-build" data-id="${t.id}">Kiểm tra lại và chạy tiếp build</button>` : ''}
       ${t.status !== 'done' && t.status !== 'cancelled' ? `<button class="danger" data-act="canceltask" data-id="${t.id}">Hủy nhiệm vụ</button>` : ''}
       <a class="btn" href="#/project/${t.project_id}/tasks">Mở dự án</a><button data-act="close">Đóng</button></div>
     ${active ? '<p class="small muted">Đổi phân công áp dụng cho lượt kế tiếp (lượt đang chạy không bị ngắt).</p>' : ''}`;
@@ -1798,15 +1802,28 @@ const VIEWS = {
   settings: { html: viewSettings },
 };
 
+function showAndroidCheck(result) {
+  const box = $('#android-check-result');
+  if (!box) return;
+  box.innerHTML = result.checks.map(({ label, ok, hint }) =>
+    `<div><b>${esc(label)}</b> · ${ok ? 'Có sẵn' : esc(hint)}</div>`).join('');
+}
+
 // ---------- sự kiện chung ----------
 function bindCommon() {
   const main = $('#main');
   $('#newp')?.addEventListener('submit', (e) => {
     e.preventDefault(); const f = new FormData(e.target);
     act(e.submitter, async () => {
+      if (/\b(?:android|apk|assembleDebug|testDebugUnitTest|bundleRelease)\b/i.test(f.get('goal') + ' ' + f.get('testCommand'))) {
+        const result = await api('GET', '/api/system/android-build');
+        showAndroidCheck(result);
+        if (!result.ready && !confirm('Máy chưa sẵn sàng build Android. Bạn muốn giao cho AI viết mã trước và kiểm thử sau?')) return;
+      }
       const p = await api('POST', '/api/projects', { goal: f.get('goal'), title: f.get('title'), level: Number(f.get('level')), testCommand: f.get('testCommand'), budget: { maxApiCostUsd: Number(f.get('api')) || 0, maxAgentRuns: Number(f.get('runs')) || 80 } });
+      toast('Đã giao việc — đội AI đang phân tích mục tiêu');
       location.hash = `#/project/${p.id}`;
-    }, 'Đã giao việc — đội AI đang phân tích mục tiêu', false);
+    }, null, false);
   });
   $('#adda')?.addEventListener('submit', (e) => {
     e.preventDefault(); const f = new FormData(e.target);
@@ -1851,6 +1868,8 @@ function bindCommon() {
     if (a === 'close') el.closest('dialog').close();
     if (a === 'reassign') act(el, () => api('POST', `/api/tasks/${id}/reassign`, { executorId: $('#rx').value || null, reviewerId: $('#rr').value || null }).then(() => el.closest('dialog').close()), 'Đã đổi phân công');
     if (a === 'retry') act(el, () => api('POST', `/api/tasks/${id}/retry`).then(() => el.closest('dialog').close()), 'Đã xếp hàng chạy lại');
+    if (a === 'retry-build') act(el, () => api('POST', `/api/tasks/${id}/retry`, { buildOnly: true }).then(() => el.closest('dialog').close()), 'Đã xếp hàng kiểm thử bản hiện tại');
+    if (a === 'android-check') act(el, async () => showAndroidCheck(await api('GET', '/api/system/android-build')), null, false);
     if (a === 'canceltask') { if (!confirm('Hủy nhiệm vụ này?')) return; act(el, () => api('POST', `/api/tasks/${id}/cancel`).then(() => el.closest('dialog').close())); }
     if (a === 'approve' || a === 'reject') act(el, () => api('POST', `/api/approvals/${id}`, { decision: a, note: $(`[data-note="${id}"]`)?.value || '' }), a === 'approve' ? 'Đã phê duyệt' : 'Đã từ chối');
     if (a === 'copy') { await navigator.clipboard.writeText($(`#hp${id}`).textContent); toast('Đã sao chép'); }

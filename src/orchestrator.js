@@ -10,12 +10,14 @@ import { getAgent, listAgents, pickAgent, isUsable, markFailure, learn } from '.
 import * as P from './prompts.js';
 import * as W from './workspace.js';
 import * as LIVE from './live.js';
+import { isGradleCommand, isAndroidBuild, checkAndroidBuild, buildBlockReason } from './android-build.js';
 
 const ACTIVE = new Set(); // task id đang chạy trong tiến trình này
 const waiters = new Map(); // 'approval:<id>' | 'handoff:<id>' -> {resolve, reject, taskId}
 const mainLocks = new Map();
 class Cancelled extends Error {}
 class Blocked extends Error {}
+class BuildEnvironmentBlocked extends Blocked {}
 class BudgetStop extends Error {}
 
 // ---------- tiện ích ----------
@@ -466,7 +468,12 @@ async function runTask(taskId) {
       setTask(taskId, { round, status: fix ? 'fixing' : 'running' });
 
       // 1) Thực hiện (có failover và đề nghị chuyển việc).
-      const { agent: executor, report } = await executeWithFailover(project, task, wt, fix);
+      const buildOnly = task.result.resumeBuild === true;
+      const executorBeforeRetry = buildOnly ? getAgent(task.executor_id) : null;
+      if (buildOnly && !executorBeforeRetry) throw new Blocked('Chưa xác định được AI phụ trách lần trước');
+      const { agent: executor, report } = buildOnly
+        ? { agent: executorBeforeRetry, report: { status: 'done', summary: task.result.summary || 'Kiểm thử lại bản đã có trong worktree', files: task.result.files || [] } }
+        : await executeWithFailover(project, task, wt, fix);
       task = alive(taskId);
       message(project.id, taskId, executor.id, task.reviewer_id, 'report', `[${report.status}] ${report.summary || ''}`);
 
@@ -508,10 +515,12 @@ async function runTask(taskId) {
         // 6) Phê duyệt hợp nhất ở cấp 1, rồi hợp nhất vào main.
         if (project.level === 1) {
           const d = await approvalGate(project.id, taskId, 'merge', `Hợp nhất nhiệm vụ ${task.key} vào main?`, { summary: report.summary, review: review.summary });
+          if (!d.approved && buildOnly) throw new Blocked(`Bạn yêu cầu sửa trước khi hợp nhất. ${d.note || ''}`);
           if (!d.approved) { fix = { round: round + 1, reviewer: 'Người dùng', issues: [{ severity: 'major', title: 'Người dùng yêu cầu sửa', description: d.note || '' }] }; firstPass = false; continue; }
         }
         const merged = await withMainLock(project.id, () => W.mergeToMain(project.workspace, task.branch, `Hợp nhất ${task.key}: ${task.title}`));
         if (!merged.ok) {
+          if (buildOnly) throw new Blocked(`Không hợp nhất được bản đã kiểm thử: ${merged.error}`);
           fix = { round: round + 1, reviewer: 'Orchestrator', issues: [{ severity: 'major', title: 'Không hợp nhất được vào main', description: merged.error }] };
           firstPass = false;
           if (round + 1 > s.maxFixRounds) throw new Blocked(`Không hợp nhất được vào main: ${merged.error}`);
@@ -535,6 +544,7 @@ async function runTask(taskId) {
       if (!testsOk) problems.push({ severity: 'critical', title: 'Kiểm thử tự động thất bại', description: `Lệnh "${tests.command}" trả về exit ${tests.exitCode}`, evidence: tests.output.slice(-1500) });
       if (markers.length) problems.push({ severity: 'critical', title: 'Còn xung đột Git', description: `Tệp: ${markers.join(', ')}` });
       if (!problems.length) problems.push(...issues.map((i) => ({ ...i, severity: 'major' })), ...(issues.length ? [] : [{ severity: 'major', title: 'Chưa được nghiệm thu', description: review.summary || 'Người kiểm tra từ chối mà không nêu chi tiết' }]));
+      if (buildOnly) throw new BuildEnvironmentBlocked(`Bản hiện tại chưa đạt: ${problems.map((p) => p.description).join('; ')}`);
       if (round + 1 > s.maxFixRounds) {
         throw new Blocked(`Vượt giới hạn ${s.maxFixRounds} vòng sửa lỗi. Vấn đề còn lại: ${problems.map((p) => p.title).join('; ')}`);
       }
@@ -547,7 +557,7 @@ async function runTask(taskId) {
     if (e instanceof BudgetStop) { setTask(taskId, { status: 'queued', note: e.message }); return; }
     const reason = e instanceof Blocked ? e.message : `Lỗi hệ thống: ${e.message}`;
     setTask(taskId, { status: 'blocked', note: reason });
-    if (t?.executor_id) learn(t.executor_id, t.skills, 15, 'không hoàn thành nhiệm vụ', t.project_id, taskId);
+    if (t?.executor_id && !(e instanceof BuildEnvironmentBlocked)) learn(t.executor_id, t.skills, 15, 'không hoàn thành nhiệm vụ', t.project_id, taskId);
     remember(null, 'lesson', `Nhiệm vụ bị chặn: ${t?.title}`, reason);
     requestApproval(t.project_id, taskId, 'help', `Nhiệm vụ ${t.key} cần hỗ trợ`, `${reason}\n\nBạn có thể: đổi AI phụ trách rồi chạy lại, chạy lại với cùng AI, hoặc hủy nhiệm vụ.`);
     message(t.project_id, taskId, 'orchestrator', 'user', 'escalate', reason);
@@ -630,6 +640,10 @@ async function arbitrate(project, task, executor, fix, disputes, wt, invalidIssu
 
 async function runTaskTests(project, task, wt) {
   const cmd = task.test_command || project.test_command;
+  if (isGradleCommand(cmd) && isAndroidBuild(cmd, project.goal)) {
+    const report = checkAndroidBuild({ cwd: wt, command: cmd });
+    if (!report.ready) throw new BuildEnvironmentBlocked(`Chờ môi trường Android. ${buildBlockReason(report)} Bản làm việc được giữ lại.`);
+  }
   if (!cmd) return null;
   const s = getSettings();
   const r = await W.runTests(wt, cmd, s.testTimeoutMin * 60000);
@@ -769,12 +783,21 @@ export function cancelTask(taskId) {
   audit(t.project_id, taskId, 'user', 'task.cancel', {});
   tick();
 }
-export function retryTask(taskId) {
+export function retryTask(taskId, { buildOnly = false } = {}) {
   const t = loadTask(taskId);
+  if (!t) throw new Error('Không tìm thấy nhiệm vụ');
   if (ACTIVE.has(taskId)) throw new Error('Nhiệm vụ đang chạy');
-  setTask(taskId, { status: 'queued', round: 0, note: 'Chạy lại theo yêu cầu người dùng' });
-  run("UPDATE approvals SET status = 'expired', decided_at = ? WHERE task_id = ? AND status = 'pending'", now(), taskId);
   const p = loadProject(t.project_id);
+  if (buildOnly) {
+    const command = t.test_command || p.test_command;
+    if (t.status !== 'blocked' || !t.worktree || !isGradleCommand(command) || !isAndroidBuild(command, p.goal))
+      throw new Error('Chỉ có thể chạy tiếp build Android từ nhiệm vụ bị chặn có worktree');
+    const report = checkAndroidBuild({ cwd: t.worktree, command });
+    if (!report.ready) throw new Error(buildBlockReason(report));
+  }
+  setTask(taskId, { status: 'queued', round: 0, note: buildOnly ? 'Chạy tiếp kiểm thử từ bản đã có' : 'Chạy lại theo yêu cầu người dùng',
+    result: { ...t.result, resumeBuild: buildOnly } });
+  run("UPDATE approvals SET status = 'expired', decided_at = ? WHERE task_id = ? AND status = 'pending'", now(), taskId);
   if (['needs_attention', 'paused'].includes(p.status)) setProject(p.id, { status: 'running' });
   audit(t.project_id, taskId, 'user', 'task.retry', {});
   tick();
