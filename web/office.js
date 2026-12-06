@@ -3,13 +3,13 @@
 // (/api/office). Hiệu ứng trang trí (cây, rèm, mây, mưa, ánh sáng theo giờ) có thể tắt toàn bộ.
 window.Office = (() => {
   const NS = 'http://www.w3.org/2000/svg';
-  const ORDER = ['director', 'meeting', 'coding', 'creative', 'research', 'testing', 'library', 'lounge'];
-  const ROOM_LABEL = { director: 'Phòng giám đốc', meeting: 'Phòng họp', coding: 'Phòng lập trình', creative: 'Phòng sáng tạo', research: 'Phòng nghiên cứu', testing: 'Phòng kiểm thử', library: 'Thư viện tri thức', lounge: 'Phòng nghỉ' };
+  const ORDER = ['director', 'meeting', 'debate', 'coding', 'creative', 'research', 'testing', 'library', 'lounge'];
+  const ROOM_LABEL = { director: 'Phòng giám đốc', meeting: 'Phòng họp', debate: 'Phòng tranh luận', coding: 'Phòng lập trình', creative: 'Phòng sáng tạo', research: 'Phòng nghiên cứu', testing: 'Phòng kiểm thử', library: 'Thư viện tri thức', lounge: 'Phòng nghỉ' };
   const WALL = {
-    director: ['#e3ecd3', '#cddcb9'], meeting: ['#f8e2cb', '#efcfae'], coding: ['#dde9f0', '#c6d9e5'], creative: ['#f1dfe9', '#e4c8d8'],
+    director: ['#e3ecd3', '#cddcb9'], meeting: ['#f8e2cb', '#efcfae'], debate: ['#e9def4', '#d3bde9'], coding: ['#dde9f0', '#c6d9e5'], creative: ['#f1dfe9', '#e4c8d8'],
     research: ['#dcede3', '#c3e0cf'], testing: ['#f7eecd', '#ecdca5'], library: ['#eee0cf', '#dfc9ae'], lounge: ['#f8e4cd', '#efcda8'],
   };
-  const DESK_ROOMS = ['director', 'coding', 'creative', 'research', 'testing', 'library'];
+  const DESK_ROOMS = ['coding', 'creative', 'research', 'testing', 'library'];
   const INK = '#6b4b33';
   const E = 64, ROOF = 78, GROUND = 92, RH = 236;
   let root, svg, opts = {}, layout = null, chars = new Map(), seen = new Set(), bubbles = [], data = null;
@@ -114,8 +114,8 @@ window.Office = (() => {
 
   // ---------------- tòa nhà ----------------
   function computeLayout(width, agentCount) {
-    const cols = width < 680 ? 2 : 4;
-    const rows = ORDER.length / cols;
+    const cols = width < 680 ? 2 : 3;
+    const rows = Math.ceil(ORDER.length / cols);
     const seats = Math.max(2, Math.ceil(agentCount / 2));
     const RW = Math.max(300, 86 * seats + 70);
     const W = E + cols * RW + 16, H = ROOF + rows * RH + GROUND;
@@ -171,6 +171,24 @@ window.Office = (() => {
       ${monitor}${lamp(x - wide + 6, top, key)}</g>`;
   }
 
+  function debatePodium(x, floor, color) {
+    return `<g transform="translate(${x} ${floor})" stroke="${INK}" stroke-width="1.5">
+      <path d="M-24 -52 H24 L17 -5 H-17Z" fill="${color}"/>
+      <rect x="-28" y="-57" width="56" height="8" rx="3" fill="#e2b98f"/>
+      <rect x="-23" y="-6" width="46" height="6" rx="2" fill="#594151"/>
+      <path d="M9 -57 V-70 Q9 -76 2 -76" fill="none" stroke-width="2"/>
+      <ellipse cx="0" cy="-76" rx="5" ry="3" fill="#514757"/>
+    </g>`;
+  }
+
+  function debateEmblem(x, y) {
+    return `<g transform="translate(${x} ${y})" stroke="${INK}" stroke-width="1.5">
+      <path d="M4 0 H43 Q47 0 47 4 V20 Q47 24 43 24 H17 L9 31 V24 H4 Q0 24 0 20 V4 Q0 0 4 0Z" fill="#b8dce4"/>
+      <path d="M34 12 H73 Q77 12 77 16 V32 Q77 36 73 36 H68 V43 L59 36 H34 Q30 36 30 32 V16 Q30 12 34 12Z" fill="#efd0a0"/>
+      <path d="M9 9 H32 M9 15 H23 M39 21 H68 M46 27 H68" fill="none" stroke-linecap="round"/>
+    </g>`;
+  }
+
   function roomBackground(r) {
     const [c1, c2] = WALL[r.key];
     const { x, y, w } = r; const f = r.floor;
@@ -180,6 +198,10 @@ window.Office = (() => {
         deco = `<g><rect x="${x + 16}" y="${y + 40}" width="56" height="${f - y - 40}" fill="#9a6a44" stroke="${INK}" stroke-width="1.4"/>${[0, 1, 2, 3].map((i) => `<path d="M${x + 16} ${y + 76 + i * 34} h56" stroke="${INK}" stroke-width="1.4"/>` + [0, 1, 2, 3, 4].map((j) => `<rect x="${x + 20 + j * 10}" y="${y + 52 + i * 34}" width="7" height="24" fill="${['#c0643c', '#5f8f4f', '#4a7aa3', '#e9c46a', '#a85b8a'][(i + j) % 5]}" stroke="${INK}" stroke-width=".6"/>`).join('')).join('')}</g>
           <rect x="${x + 96}" y="${y + 44}" width="44" height="34" rx="2" fill="#fff8ea" stroke="#9a6a44" stroke-width="4"/><path d="M${x + 102} ${y + 70} l10 -12 l8 8 l6 -6 l8 10" stroke="#5f8f4f" stroke-width="2" fill="none"/>
           <ellipse cx="${x + w / 2}" cy="${f + 4}" rx="${w * .34}" ry="7" fill="#c98a6a" opacity=".5"/>`;
+        break;
+      case 'debate':
+        deco = `<ellipse cx="${x + w / 2}" cy="${f - 5}" rx="${w * .32}" ry="15" fill="#806294" opacity=".8"/>`
+          + debateEmblem(x + w / 2 - 38, y + 42);
         break;
       case 'meeting':
         deco = `<rect x="${x + 22}" y="${y + 40}" width="${Math.min(150, w - 150)}" height="70" rx="3" fill="#fffdf6" stroke="#8c8c8c" stroke-width="3"/>
@@ -235,7 +257,13 @@ window.Office = (() => {
   }
   function roomForeground(r) {
     let s = '';
-    if (DESK_ROOMS.includes(r.key)) {
+    if (r.key === 'director') {
+      s = deskSvg(r, r.x + r.w / 2, 0);
+    } else if (r.key === 'debate') {
+      s = debatePodium(r.x + r.w * .25, r.floor, '#648da1')
+        + debatePodium(r.x + r.w * .5, r.floor, '#786198')
+        + debatePodium(r.x + r.w * .75, r.floor, '#b87960');
+    } else if (DESK_ROOMS.includes(r.key)) {
       for (let i = 0; i < layout.seats; i++) s += deskSvg(r, seatX(r, i, 0), i);
     } else if (r.key === 'meeting') {
       const t = r.floor - 40;
@@ -244,7 +272,7 @@ window.Office = (() => {
     }
     if (r.key === 'lounge') s += plant(r.x + r.w - 20, r.floor, 1.1, 1);
     if (r.key === 'director' || r.key === 'research') s += plant(r.x + r.w - 18, r.floor, 0.9, 0);
-    if (r.key === 'meeting') s += plant(r.x + 22, r.floor, 0.95, 1);
+    if (['meeting', 'debate'].includes(r.key)) s += plant(r.x + 22, r.floor, 0.95, 1);
     return `<g class="fg" data-room="${r.key}">${s}</g>`;
   }
 
@@ -374,7 +402,17 @@ window.Office = (() => {
         + `<circle cx="${cx}" cy="${cy}" r="4.5" fill="#fff4df" stroke="#6b4b33" stroke-width="1"/><path class="steam" d="M${cx} ${cy - 6} q-2 -4 0 -8 q2 -4 0 -8" stroke="#9e8772" fill="none" stroke-width="1.2"/>`
         + plant;
     }
-    if (room === 'meeting' || room === 'director') {
+    if (room === 'debate') {
+      return rug('#a88cbb')
+        + block(21, 64, 23, 19, 0, 30, ['#91b9c8', '#658ea6', '#4e7388'])
+        + block(62, 29, 23, 19, 0, 34, ['#b49acb', '#8c6fac', '#695382'])
+        + block(100, 65, 23, 19, 0, 30, ['#e2a48e', '#ba7b64', '#955945']);
+    }
+    if (room === 'director') {
+      return rug('#d9e6d5') + block(30, 38, 76, 34, 0, 24, wood)
+        + block(56, 20, 24, 17, 0, 17, seat) + plant;
+    }
+    if (room === 'meeting') {
       return rug('#d9e6d5') + block(30, 28, 76, 36, 0, 24, wood)
         + block(40, 72, 20, 15, 0, 15, seat) + block(74, 72, 20, 15, 0, 15, seat)
         + (active ? `<circle cx="${mx + 22}" cy="${my + 8}" r="14" fill="#ffe79e" opacity=".45" class="iso-glow"/>` : '')
@@ -391,13 +429,13 @@ window.Office = (() => {
 
   function drawIsometric(snapshot) {
     const mobile = (root.parentElement?.clientWidth || root.clientWidth || 1000) < 630;
-    const cols = mobile ? 2 : 4;
+    const cols = mobile ? 2 : 3;
     const agents = snapshot?.agents || [];
     const pending = (snapshot?.pending?.approvals || 0) + (snapshot?.pending?.handoffs || 0);
     const signature = JSON.stringify(['iso2', cols, pending, agents.map(({ id, name, room, state, pose, label }) => [id, name, room, state, pose, label])]);
     if (signature === mapSignature) return;
     mapSignature = signature;
-    const rows = ORDER.length / cols;
+    const rows = Math.ceil(ORDER.length / cols);
     const tile = 148, step = 156, depth = rows * step, span = cols * step;
     const width = Math.ceil((span + depth) * .866) + 78;
     const height = 166 + (span + depth) / 2;
@@ -477,6 +515,10 @@ window.Office = (() => {
         <g transform="translate(52 ${f + 22})"><rect x="-18" y="-70" width="36" height="70" rx="5" fill="#6b5266" stroke="#3f2d3e" stroke-width="2"/><rect x="-12" y="-60" width="24" height="16" rx="3" fill="#2e394d"/><rect x="-8" y="-32" width="16" height="12" rx="3" fill="#fff4df" stroke="#5f4252"/><path class="steam2" d="M-2 -36 q-3 -5 0 -10 q3 -5 0 -10 M4 -36 q-3 -5 0 -10" stroke="#bba58f" fill="none" stroke-width="1.6"/></g>
         <g class="cat" transform="translate(${width - 175} ${f + 36})"><ellipse cx="0" cy="-7" rx="16" ry="9" fill="#f0ad68" stroke="#5f4252" stroke-width="1.5"/><circle cx="14" cy="-12" r="7.5" fill="#f0ad68" stroke="#5f4252" stroke-width="1.5"/><path d="M10 -18 l1 -6 l4 5 M16 -18 l2 -6 l3 6" fill="#f0ad68" stroke="#5f4252" stroke-width="1"/><path d="M12 -12 q2 1.5 4 0" stroke="#5f4252" fill="none" stroke-width="1.2"/><path class="tail" d="M-15 -7 q-12 2 -8 -10" stroke="#f0ad68" stroke-width="4.5" fill="none" stroke-linecap="round"/></g>`;
     }
+    if (room === 'debate') {
+      return debateEmblem(width / 2 - 38, 78) + debatePodium(width * .25, f + 33, '#648da1')
+        + debatePodium(width * .5, f + 33, '#786198') + debatePodium(width * .75, f + 33, '#b87960');
+    }
     if (room === 'meeting') {
       return `<rect x="26" y="72" width="128" height="82" rx="5" fill="#fffdf8" stroke="#625372" stroke-width="3"/>
         <path d="M40 138 l24 -26 l20 14 l28 -32 l26 18" stroke="#d96b52" stroke-width="3" fill="none" stroke-linecap="round"/>
@@ -499,8 +541,8 @@ window.Office = (() => {
   function drawAnime(snapshot) {
     const narrow = (root.parentElement?.clientWidth || root.clientWidth || 1000) < 680;
     const agents = snapshot?.agents || [];
-    const cols = narrow ? 2 : 4;
-    const rows = ORDER.length / cols;
+    const cols = narrow ? 2 : 3;
+    const rows = Math.ceil(ORDER.length / cols);
     const RW = 280, RH_A = 200, GAP = 10, PAD = 14, HEAD = 48;
     const width = PAD * 2 + cols * RW + (cols - 1) * GAP;
     const height = HEAD + PAD + rows * RH_A + (rows - 1) * GAP + PAD;
@@ -510,12 +552,18 @@ window.Office = (() => {
     const byRoom = Object.fromEntries(ORDER.map((k) => [k, agents.filter((a) => a.room === k)]));
     const active = agents.filter((a) => a.state === 'working').length;
     const present = agents.filter((a) => a.room).length;
-    const wallMap = { director: '#e4eadc', meeting: '#ebe2ef', coding: '#dce8f2', creative: '#f3e1ec', research: '#dceee5', testing: '#f4ecd6', library: '#ede1d4', lounge: '#f5e4dc' };
+    const wallMap = { director: '#e4eadc', meeting: '#ebe2ef', debate: '#e4d5f1', coding: '#dce8f2', creative: '#f3e1ec', research: '#dceee5', testing: '#f4ecd6', library: '#ede1d4', lounge: '#f5e4dc' };
     const miniDeco = (k, hasWork) => {
       const f = 146;
       if (k === 'lounge') return `<g transform="translate(140 ${f + 22})"><rect x="-78" y="-30" width="156" height="20" rx="8" fill="#d98977" stroke="#5f4252" stroke-width="1.3"/><rect x="-82" y="-14" width="164" height="16" rx="6" fill="#e9a18f" stroke="#5f4252" stroke-width="1.3"/></g>
         <g transform="translate(26 ${f + 16})"><rect x="-10" y="-38" width="20" height="38" rx="3" fill="#6b5266" stroke="#3f2d3e"/><rect x="-6" y="-32" width="12" height="9" rx="2" fill="#2e394d"/><path class="steam2" d="M-1 -18 q-2 -3 0 -6 q2 -3 0 -6" stroke="#bba58f" fill="none" stroke-width="1.1"/></g>
         <g class="cat" transform="translate(242 ${f + 24})"><ellipse cx="0" cy="-4" rx="10" ry="5.5" fill="#f0ad68" stroke="#5f4252"/><circle cx="9" cy="-7" r="4.5" fill="#f0ad68" stroke="#5f4252"/><path class="tail" d="M-9 -4 q-7 1 -5 -6" stroke="#f0ad68" stroke-width="3" fill="none" stroke-linecap="round"/></g>`;
+      if (k === 'debate') return debateEmblem(24, 48)
+        + debatePodium(65, f + 30, '#648da1') + debatePodium(140, f + 30, '#786198')
+        + debatePodium(215, f + 30, '#b87960');
+      if (k === 'director') return `<rect x="112" y="100" width="56" height="58" rx="10" fill="#648877" stroke="#435a53"/>
+        <rect x="79" y="142" width="122" height="9" rx="3" fill="#c08a5a" stroke="#5b4048"/>
+        <rect x="85" y="151" width="110" height="24" rx="3" fill="#a97446" stroke="#5b4048"/>`;
       if (k === 'meeting') return `<rect x="16" y="42" width="66" height="44" rx="3" fill="#fffdf8" stroke="#625372" stroke-width="1.6"/><path d="M24 76 l12 -14 l10 8 l14 -16 l12 9" stroke="#d96b52" stroke-width="1.8" fill="none"/>
         <rect x="44" y="${f + 10}" width="192" height="9" rx="4" fill="#b9866d" stroke="#5b4048" stroke-width="1.3"/>`;
       if (k === 'coding' || k === 'testing') {
@@ -539,7 +587,7 @@ window.Office = (() => {
     <text x="${PAD + 14}" y="32" fill="#fff1ed" font-size="16" font-weight="800">AI HUB · ANIME STUDIO</text>
     <g transform="translate(${width - PAD - 235} 15)" font-size="12" font-weight="800">
       <rect width="110" height="24" rx="12" fill="#234a3c"/><circle cx="13" cy="12" r="4" fill="${active ? '#8fe08a' : '#9bb3a8'}" class="${active ? 'pulse-dot' : ''}"/><text x="23" y="16" fill="#fff">${active}/${present} đang làm</text>
-      <g transform="translate(118 0)"><rect width="110" height="24" rx="12" fill="#464568"/><text x="55" y="16" text-anchor="middle" fill="#f7e6f0">8 phòng</text></g>
+      <g transform="translate(118 0)"><rect width="110" height="24" rx="12" fill="#464568"/><text x="55" y="16" text-anchor="middle" fill="#f7e6f0">${ORDER.length} phòng</text></g>
     </g>
     ${ORDER.map((room, idx) => {
       const c = idx % cols, r = Math.floor(idx / cols);
@@ -592,7 +640,18 @@ window.Office = (() => {
     for (const [room, list] of Object.entries(byRoom)) {
       const R = layout.rooms[room];
       const seated = list.filter((a) => a.pose !== 'waiting').sort((x, y) => x.id.localeCompare(y.id));
-      seated.forEach((a, i) => { out[a.id] = { x: seatX(R, i, seated.length), y: R.floor, room, seat: i }; });
+      seated.forEach((a, i) => {
+        let x = seatX(R, i, seated.length);
+        if (room === 'director') {
+          const side = i % 2 ? -1 : 1;
+          x = R.x + R.w / 2 + side * Math.ceil(i / 2) * (R.w / (2 * Math.ceil(seated.length / 2) + 2));
+        }
+        if (room === 'debate' && seated.length <= 3) {
+          const podiums = seated.length === 2 ? [.25, .75] : seated.length === 1 ? [.5] : [.25, .5, .75];
+          x = R.x + R.w * podiums[i];
+        }
+        out[a.id] = { x, y: R.floor, room, seat: i };
+      });
       list.filter((a) => a.pose === 'waiting').forEach((a, i) => { out[a.id] = { x: R.x + R.w - 30 - i * 30, y: R.floor, room, seat: -1 }; });
     }
     return out;

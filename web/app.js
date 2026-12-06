@@ -29,7 +29,7 @@ const ICONS = {
 };
 const icon = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ''}</svg>`;
 const NAV_MAIN = [['office', 'Văn phòng'], ['chat', 'Chat'], ['projects', 'Dự án'], ['inbox', 'Phê duyệt']];
-const NAV_EXTRA = [['council', 'Hội đồng AI'], ['memory', 'Ghi nhớ'], ['kanban', 'Kanban'], ['agents', 'Đội AI'], ['code', 'Mã nguồn'], ['reports', 'Báo cáo'], ['audit', 'Nhật ký'], ['connectors', 'Kết nối'], ['store', 'AI Hub Store'], ['settings', 'Cài đặt']];
+const NAV_EXTRA = [['council', 'Phòng tranh luận'], ['memory', 'Ghi nhớ'], ['kanban', 'Kanban'], ['agents', 'Đội AI'], ['code', 'Mã nguồn'], ['reports', 'Báo cáo'], ['audit', 'Nhật ký'], ['connectors', 'Kết nối'], ['store', 'AI Hub Store'], ['settings', 'Cài đặt']];
 const BRAND = `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 14 16 5l11 9v13H5z" fill="#fff4df" stroke="#5a3d26" stroke-width="2" stroke-linejoin="round"/><rect x="13" y="18" width="6" height="9" rx="1" fill="#c0643c"/><circle cx="24" cy="9" r="4" fill="#7fb06c"/></svg>`;
 
 function buildNav() {
@@ -272,7 +272,7 @@ function officeAfter() {
   scroller.onpointerup = scroller.onpointercancel = () => { pan = null; };
   Office.mount($('#scene'), {
     onAgent: (id) => { OFF.sel = { type: 'agent', id }; drawSide(); },
-    onRoom: (id) => { OFF.sel = { type: 'room', id }; drawSide(); },
+    onRoom: (id) => { if (id === 'debate') { location.hash = '#/council'; return; } OFF.sel = { type: 'room', id }; drawSide(); },
     onMessage: (m) => { OFF.sel = { type: 'msg', m }; drawSide(); },
   });
   Office.setPrefs(OFF.prefs);
@@ -352,7 +352,7 @@ function detailHtml() {
     <h3 style="margin-top:10px">Kiểm tra độc lập</h3>${s.quality.reviews.map((r) => `<div class="small">${who(r.reviewer_id)} ${pill(r.verdict === 'accept' ? 'approved' : 'rejected')} ${esc(r.task_key || '')} — ${esc(String(r.summary).slice(0, 120))}</div>`).join('') || '<div class="small muted">Chưa có.</div>'}`;
   else if (room === 'library') extra = `<h3 style="margin-top:10px">Bài học & quyết định đã ghi nhớ</h3>${s.lessons.map((l) => `<div class="small"><b>${esc(l.title)}</b> — ${esc(String(l.content).slice(0, 140))}</div>`).join('') || '<div class="small muted">Chưa có bài học nào.</div>'}`;
   else if (room === 'director') extra = `<h3 style="margin-top:10px">Dự án đang mở</h3>${s.projects.map((p) => `<div class="small row spread"><span>${esc(p.title)} · trưởng nhóm ${esc(agentName(p.leader_id))}</span>${pill(p.status)}</div>`).join('') || '<div class="small muted">Không có.</div>'}`;
-  else if (room === 'meeting') extra = `<h3 style="margin-top:10px">Phản biện / phân xử gần đây</h3>${s.messages.filter((m) => ['critique', 'ruling', 'council', 'plan_review'].includes(m.type)).map((m) => `<div class="small"><b>${esc(agentName(m.from))}</b>: ${esc(String(m.content).slice(0, 140))}</div>`).join('') || '<div class="small muted">Không có cuộc họp nào trong 10 phút qua.</div>'}<a class="small" href="#/council">Mở Hội đồng AI →</a>`;
+  else if (room === 'meeting') extra = `<h3 style="margin-top:10px">Phản biện / phân xử gần đây</h3>${s.messages.filter((m) => ['critique', 'ruling', 'plan_review'].includes(m.type)).map((m) => `<div class="small"><b>${esc(agentName(m.from))}</b>: ${esc(String(m.content).slice(0, 140))}</div>`).join('') || '<div class="small muted">Không có cuộc họp nào trong 10 phút qua.</div>'}`;
   else if (room === 'lounge') extra = '<div class="small muted" style="margin-top:8px">Phòng nghỉ: AI rảnh hoặc đang tạm nghỉ do hết hạn mức.</div>';
   else extra = `<h3 style="margin-top:10px">Việc đang làm ở đây</h3>${here.filter((a) => a.task).map((a) => `<div class="small">${who(a.id)} ${esc(a.task.key)} ${esc(a.task.title)}</div>`).join('') || '<div class="small muted">Không có ai đang làm việc ở phòng này.</div>'}`;
   return `<h2>${esc(name)}</h2><div class="small muted">${here.length ? `${here.length} AI đang ở đây` : 'Phòng trống'}</div>

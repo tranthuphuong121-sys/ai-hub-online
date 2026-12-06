@@ -5,7 +5,7 @@ import * as LIVE from './live.js';
 import { lastMessages } from './chat.js';
 
 export const ROOMS = {
-  director: 'Phòng giám đốc', meeting: 'Phòng họp', coding: 'Phòng lập trình', creative: 'Phòng sáng tạo',
+  director: 'Phòng giám đốc', meeting: 'Phòng họp', debate: 'Phòng tranh luận', coding: 'Phòng lập trình', creative: 'Phòng sáng tạo',
   research: 'Phòng nghiên cứu', testing: 'Phòng kiểm thử', library: 'Thư viện tri thức', lounge: 'Phòng nghỉ',
 };
 
@@ -26,7 +26,7 @@ function fromRole(role, skills) {
     case 'report': return { room: 'director', pose: 'typing', verb: 'Đang viết báo cáo bàn giao' };
     case 'plan_review': return { room: 'meeting', pose: 'presenting', verb: 'Đang phản biện kế hoạch' };
     case 'arbitrate': return { room: 'meeting', pose: 'presenting', verb: 'Đang làm trọng tài phân xử' };
-    case 'council': return { room: 'meeting', pose: 'presenting', verb: 'Đang họp hội đồng AI' };
+    case 'council': return { room: 'debate', pose: 'presenting', verb: 'Đang tranh luận trong Hội đồng AI' };
     case 'execute': return { room: workRoom(skills), pose: 'typing', verb: 'Đang thực hiện' };
     case 'fix': return { room: workRoom(skills), pose: 'typing', verb: 'Đang sửa lỗi' };
     case 'review': return { room: 'testing', pose: 'inspecting', verb: 'Đang kiểm tra độc lập' };
