@@ -1730,7 +1730,7 @@ function renderUpdateCard(u) {
     ${u.fetchError ? `<div class="small" style="color:var(--warn)">Không kiểm tra được bản mới trên GitHub: ${esc(u.fetchError)}</div>` : ''}
     ${u.dirty ? `<div class="small" style="color:var(--warn)">Thư mục hiện có ${u.dirty} tệp chưa commit — cần lưu/commit trước khi cập nhật tự động.</div>` : ''}
     <div class="row" style="margin:10px 0">
-      <button type="button" class="primary" data-act="sys-update" ${u.behind > 0 && !u.dirty ? '' : 'disabled'}>Cập nhật phiên bản mới nhất</button>
+      <button type="button" class="primary" data-act="sys-update">Cập nhật phiên bản mới nhất</button>
       <button type="button" data-act="sys-check">Kiểm tra cập nhật</button>
     </div>
     ${u.incoming?.length ? `<h3>Nội dung bản cập nhật mới chưa tải về (${u.incoming.length})</h3><div style="margin-bottom:10px">${u.incoming.map(row).join('')}</div>` : ''}
