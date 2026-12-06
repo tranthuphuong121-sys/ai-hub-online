@@ -1219,9 +1219,11 @@ function taskDialog(t, d) {
   const opts = (sel, excl) => `<option value="">(tự động theo năng lực)</option>${AGENTS.filter((a) => a.enabled).map((a) => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''} ${a.id === excl ? 'disabled' : ''}>${esc(a.name)}${a.usable ? '' : ' — không khả dụng'}</option>`).join('')}`;
   const deps = t.depends.map((x) => d.tasks.find((o) => o.id === x)?.key || x).join(', ');
   const active = ['running', 'fixing', 'testing', 'reviewing', 'waiting_manual', 'waiting_approval'].includes(t.status);
+  const reviewOnly = t.result?.testPolicy === 'review_only';
+  const testCommand = t.test_command || (reviewOnly ? 'Chỉ nghiệm thu đầu ra' : '(theo dự án)');
   return `<div class="row spread"><h2>${esc(t.key)} · ${esc(t.title)}</h2>${pill(t.status)}</div>
     <div style="white-space:pre-wrap">${esc(t.goal)}</div>
-    <div class="small muted" style="margin-top:6px">Đầu vào: ${esc(t.inputs || '—')}<br>Đầu ra: ${esc(t.outputs || '—')}<br>Phụ thuộc: ${esc(deps || '—')} · Ưu tiên: ${t.priority} · Kỹ năng: ${esc(Object.entries(t.skills).map(([k, v]) => `${META.skills[k] || k} ${v}`).join(', '))}<br>Branch: <span class="mono">${esc(t.branch)}</span> · Kiểm thử: <span class="mono">${esc(t.test_command || '(theo dự án)')}</span></div>
+    <div class="small muted" style="margin-top:6px">Đầu vào: ${esc(t.inputs || '—')}<br>Đầu ra: ${esc(t.outputs || '—')}<br>Phụ thuộc: ${esc(deps || '—')} · Ưu tiên: ${t.priority} · Kỹ năng: ${esc(Object.entries(t.skills).map(([k, v]) => `${META.skills[k] || k} ${v}`).join(', '))}<br>Branch: <span class="mono">${esc(t.branch)}</span> · Kiểm thử: <span class="mono">${esc(testCommand)}</span></div>
     <h3 style="margin-top:10px">Tiêu chí nghiệm thu</h3><ol>${t.acceptance.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
     ${t.result?.summary ? `<h3>Kết quả</h3><div class="small" style="white-space:pre-wrap">${esc(t.result.summary)}</div>` : ''}
     ${t.note ? `<h3>Ghi chú</h3><div class="small">${esc(t.note)}</div>` : ''}
@@ -1230,7 +1232,8 @@ function taskDialog(t, d) {
       <div><label>AI kiểm tra</label><select id="rr">${opts(t.pinned_reviewer ? t.reviewer_id : '', t.executor_id)}</select></div></div>
     <div class="row" style="margin-top:14px"><button data-act="reassign" data-id="${t.id}">Lưu phân công</button>
       ${['blocked', 'cancelled'].includes(t.status) ? `<button class="primary" data-act="retry" data-id="${t.id}">Chạy lại</button>` : ''}
-      ${t.status === 'blocked' && t.worktree && /gradle/i.test(t.test_command || d.project?.test_command || '') &&
+      ${t.status === 'blocked' && t.worktree && !t.test_command && t.acceptance.length ? `<button data-act="retry-review" data-id="${t.id}">Chỉ nghiệm thu đầu ra</button>` : ''}
+      ${t.status === 'blocked' && t.worktree && !reviewOnly && /gradle/i.test(t.test_command || d.project?.test_command || '') &&
         /\b(?:android|apk|assembleDebug|testDebugUnitTest|bundleRelease)\b/i.test((t.test_command || '') + ' ' + (d.project?.goal || ''))
         ? `<button data-act="retry-build" data-id="${t.id}">Kiểm tra lại và chạy tiếp build</button>` : ''}
       ${t.status !== 'done' && t.status !== 'cancelled' ? `<button class="danger" data-act="canceltask" data-id="${t.id}">Hủy nhiệm vụ</button>` : ''}
@@ -1264,6 +1267,12 @@ const projFiles = filesHtml;
 const projLog = () => '<div class="card" id="plog">Đang tải…</div>';
 
 function approvalItem(a) {
+  if (a.kind === 'help' && a.task_id && a.project_id) {
+    return `<article class="card" style="box-shadow:none"><h2>${esc(a.title)}</h2>
+      <pre>${esc(a.detail)}</pre>
+      <div class="row" style="margin-top:8px"><a class="btn" href="#/project/${esc(a.project_id)}/tasks">Mở nhiệm vụ</a>
+        <button data-act="approve" data-id="${a.id}">Đã xem</button></div></article>`;
+  }
   if (a.kind === 'workspace_edit') {
     let edit;
     try { edit = JSON.parse(a.detail); } catch { edit = {}; }
@@ -1869,6 +1878,9 @@ function bindCommon() {
     if (a === 'reassign') act(el, () => api('POST', `/api/tasks/${id}/reassign`, { executorId: $('#rx').value || null, reviewerId: $('#rr').value || null }).then(() => el.closest('dialog').close()), 'Đã đổi phân công');
     if (a === 'retry') act(el, () => api('POST', `/api/tasks/${id}/retry`).then(() => el.closest('dialog').close()), 'Đã xếp hàng chạy lại');
     if (a === 'retry-build') act(el, () => api('POST', `/api/tasks/${id}/retry`, { buildOnly: true }).then(() => el.closest('dialog').close()), 'Đã xếp hàng kiểm thử bản hiện tại');
+    if (a === 'retry-review' && confirm('Nghiệm thu bản làm việc hiện tại theo tiêu chí nhiệm vụ, không chạy lệnh build chung của dự án?')) {
+      act(el, () => api('POST', `/api/tasks/${id}/retry`, { reviewOnly: true }).then(() => el.closest('dialog').close()), 'Đã xếp hàng nghiệm thu đầu ra');
+    }
     if (a === 'android-check') act(el, async () => showAndroidCheck(await api('GET', '/api/system/android-build')), null, false);
     if (a === 'canceltask') { if (!confirm('Hủy nhiệm vụ này?')) return; act(el, () => api('POST', `/api/tasks/${id}/cancel`).then(() => el.closest('dialog').close())); }
     if (a === 'approve' || a === 'reject') act(el, () => api('POST', `/api/approvals/${id}`, { decision: a, note: $(`[data-note="${id}"]`)?.value || '' }), a === 'approve' ? 'Đã phê duyệt' : 'Đã từ chối');

@@ -257,7 +257,10 @@ const routes = [
   }],
   ['POST', /^\/api\/tasks\/([\w-]+)\/cancel$/, (req, m) => { O.cancelTask(m[1]); return { ok: true }; }],
   ['GET', /^\/api\/system\/android-build$/, () => checkAndroidBuild()],
-  ['POST', /^\/api\/tasks\/([\w-]+)\/retry$/, (req, m, body) => { O.retryTask(m[1], { buildOnly: body.buildOnly === true }); return { ok: true }; }],
+  ['POST', /^\/api\/tasks\/([\w-]+)\/retry$/, (req, m, body) => {
+    O.retryTask(m[1], { buildOnly: body.buildOnly === true, reviewOnly: body.reviewOnly === true });
+    return { ok: true };
+  }],
   ['POST', /^\/api\/tasks\/([\w-]+)\/reassign$/, (req, m, body) => { O.reassignTask(m[1], body); return { ok: true }; }],
   ['GET', /^\/api\/approvals$/, () => all("SELECT a.*, p.title project_title FROM approvals a LEFT JOIN projects p ON p.id = a.project_id WHERE a.status = 'pending' ORDER BY a.id DESC")],
   ['POST', /^\/api\/approvals\/(\d+)$/, (req, m, body) => {

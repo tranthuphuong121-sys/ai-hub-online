@@ -17,6 +17,13 @@ const { stats } = await import('../src/chat-topics.js');
 const { onUpdate, setOwner } = await import('../src/integrations.js');
 const O = await import('../src/orchestrator.js');
 
+test('nghiệm thu riêng đầu ra giữ lệnh kiểm thử riêng và chỉ bỏ lệnh kế thừa', () => {
+  const project = { test_command: 'gradlew.bat assembleDebug' };
+  assert.equal(O.taskTestCommand(project, { test_command: '', result: {} }), project.test_command);
+  assert.equal(O.taskTestCommand(project, { test_command: '', result: { testPolicy: 'review_only' } }), '');
+  assert.equal(O.taskTestCommand(project, { test_command: 'npm test', result: { testPolicy: 'review_only' } }), 'npm test');
+});
+
 seedAgents();
 run("UPDATE agents SET status = 'connected' WHERE id IN ('chatgpt','claude')");
 const originalCodex = PROVIDERS['codex-cli'].run;
