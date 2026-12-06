@@ -137,4 +137,16 @@ test('ưu tiên dùng hai chất giọng tiếng Việt khác nhau nếu có', (
   V.setAuthors(['chatgpt', 'codex-2']);
   for (const author of ['chatgpt', 'codex-2']) V.replay({ id: author, author, text: 'Xin chào.' });
   assert.deepEqual(spoken.map((item) => item.voice.voiceURI), ['an', 'linh']);
+  V.setAuthorVoice('codex-2', 'an');
+  V.replay({ id: 'override', author: 'codex-2', text: 'Xin chào.' });
+  assert.equal(spoken.at(-1).voice.voiceURI, 'an');
+});
+
+test('hai tài khoản ChatGPT có tốc độ chênh rõ khi trình đọc dùng chung một giọng', () => {
+  const { V } = fakeBrowser();
+  V.setAuthors(['claude', 'gemini', 'codex-2', 'chatgpt']);
+  const first = V.voiceProfile('chatgpt');
+  const second = V.voiceProfile('codex-2');
+  assert.equal(first.voice.voiceURI, second.voice.voiceURI);
+  assert.ok(second.rate - first.rate > 0.4);
 });

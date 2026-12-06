@@ -542,6 +542,7 @@ async function refreshDebatePanel() { await refreshCouncilSide(); const el = $('
 
 // ---------- Giọng nói (web/voice.js) ----------
 const SPOKEN = { channel: '', last: 0 };
+let voiceListListener;
 const speakItem = (m) => ({ id: m.id, author: m.author, name: agentName(m.author), text: m.content });
 // Chỉ đọc phát biểu MỚI của AI sau khi mở kênh — không đọc lại cả lịch sử.
 function autoSpeak(msgs, channel) {
@@ -565,7 +566,11 @@ function voiceSettingsHtml() {
       <label>Tốc độ <input type="range" id="v-rate" min="0.6" max="1.8" step="0.1" value="${p.rate}"></label>
       <label>Âm lượng <input type="range" id="v-volume" min="0" max="1" step="0.1" value="${p.volume}"></label>
       <label>AI nghe thử <select id="v-preview-agent">${AGENTS.filter((a) => a.enabled).map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>
-      <div class="row" style="gap:6px"><button type="button" id="v-test">Nghe thử</button><button type="button" id="v-stop">Dừng đọc</button></div>
+      <label>Giọng riêng cho AI đang chọn <select id="v-agent-voice"></select></label>
+      <div class="small muted" id="v-agent-profile"></div>
+      <div class="row" style="gap:6px"><button type="button" id="v-test">Nghe thử</button>
+        ${['chatgpt','codex-2'].every((id) => AGENTS.some((a) => a.id === id && a.enabled)) ? '<button type="button" id="v-compare">So sánh hai ChatGPT</button>' : ''}
+        <button type="button" id="v-stop">Dừng đọc</button></div>
       <div class="small muted">Đọc bằng giọng có sẵn của trình duyệt, không gửi âm thanh ra ngoài. Điện thoại cần chạm một lần để mở âm thanh.</div>
     </div></details>`;
 }
@@ -579,12 +584,40 @@ function setupVoice(log, input) {
     const m = CHAT_MSGS.get(Number(b.dataset.speak)); if (m) Voice.replay(speakItem(m));
   });
   $('#v-auto')?.addEventListener('change', (e) => Voice.setPrefs({ auto: e.target.checked }));
-  $('#v-voice')?.addEventListener('change', (e) => Voice.setPrefs({ voiceURI: e.target.value }));
-  $('#v-rate')?.addEventListener('change', (e) => Voice.setPrefs({ rate: Number(e.target.value) }));
+  const refreshProfile = () => {
+    const author = $('#v-preview-agent')?.value;
+    const select = $('#v-agent-voice');
+    if (!select) return;
+    const profile = Voice.voiceProfile(author);
+    const current = Voice.prefs.authorVoices?.[author] || '';
+    const preferred = Voice.viVoices();
+    const choices = preferred.length ? preferred : Voice.voices();
+    select.innerHTML = '<option value="">Tự phân giọng</option>' + choices.map((v) =>
+      `<option value="${esc(v.voiceURI)}" ${v.voiceURI === current ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+    $('#v-agent-profile').textContent = `${profile.voice?.name || 'Giọng mặc định của trình duyệt'} · tốc độ ${profile.rate.toFixed(2)}×`;
+  };
+  refreshProfile();
+  voiceListListener?.abort();
+  voiceListListener = new AbortController();
+  window.speechSynthesis?.addEventListener('voiceschanged', refreshProfile, { signal: voiceListListener.signal });
+  $('#v-preview-agent')?.addEventListener('change', refreshProfile);
+  $('#v-agent-voice')?.addEventListener('change', (e) => {
+    Voice.setAuthorVoice($('#v-preview-agent').value, e.target.value);
+    refreshProfile();
+  });
+  $('#v-voice')?.addEventListener('change', (e) => { Voice.setPrefs({ voiceURI: e.target.value }); refreshProfile(); });
+  $('#v-rate')?.addEventListener('change', (e) => { Voice.setPrefs({ rate: Number(e.target.value) }); refreshProfile(); });
   $('#v-volume')?.addEventListener('change', (e) => Voice.setPrefs({ volume: Number(e.target.value) }));
   $('#v-test')?.addEventListener('click', () => {
     const author = $('#v-preview-agent').value || 'system';
     Voice.replay({ id: 'test', author, name: agentName(author), text: 'Xin chào. Đây là giọng đọc tiếng Việt của AI Hub.' });
+  });
+  $('#v-compare')?.addEventListener('click', () => {
+    const sample = 'Xin chào. Tôi đang đọc cùng một câu để bạn so sánh hai giọng.';
+    const comparison = (author) => ({ id: `compare:${author}`, author, name: agentName(author), text: sample });
+    Voice.stop();
+    Voice.enqueue(comparison('chatgpt'));
+    Voice.enqueue(comparison('codex-2'));
   });
   $('#v-stop')?.addEventListener('click', () => Voice.stop());
   const mic = $('#mic-btn');

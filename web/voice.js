@@ -6,7 +6,8 @@
 (function (root) {
   const KEY = 'aihub_voice';
   const AUTHORS_KEY = 'aihub_voice_authors';
-  const DEFAULTS = { auto: false, voiceURI: '', rate: 1, volume: 1, pitch: 1 };
+  const DEFAULTS = { auto: false, voiceURI: '', authorVoices: {}, rate: 1, volume: 1, pitch: 1 };
+  const PRIORITY_AUTHORS = ['chatgpt', 'codex-2'];
   const MAX_CHUNK = 220; // Chrome hay cắt câu đọc quá dài → chia nhỏ theo câu
 
   // ---------------------------------------------------------- Xử lý văn bản (thuần, có kiểm thử)
@@ -85,26 +86,37 @@
 
   function voiceProfile(author) {
     setAuthors([author]);
-    const slot = Math.max(0, authors.indexOf(author));
+    const priority = PRIORITY_AUTHORS.indexOf(author);
+    const slot = priority >= 0 ? priority : authors.includes(author)
+      ? PRIORITY_AUTHORS.length + authors.filter((id) => !PRIORITY_AUTHORS.includes(id)).indexOf(author) : 0;
     const all = voices();
     const selected = all.find((v) => v.voiceURI === prefs.voiceURI);
     const choices = [...new Map([selected, ...viVoices().sort((a, b) => a.voiceURI.localeCompare(b.voiceURI))]
       .filter(Boolean).map((voice) => [voice.voiceURI, voice])).values()];
-    const voice = choices.length ? choices[slot % choices.length] : null;
-    // Trộn cao độ và nhịp để phân biệt cả trên máy chỉ có một giọng tiếng Việt.
-    const pitches = [0, -.23, .25, -.38, .4, -.13, .13, -.3, .33];
-    const rates = [1, .94, 1.06, .86, 1.14, .9, 1.1];
+    const assigned = prefs.authorVoices?.[author];
+    const voice = all.find((v) => assigned && v.voiceURI === assigned) || (choices.length ? choices[slot % choices.length] : null);
+    // Hai tài khoản ChatGPT có nhịp đối lập ngay cả với bộ đọc bỏ qua cao độ.
+    const pitches = [-.28, .36, 0, -.17, .2, -.38, .4, -.08, .09, -.32, .28];
+    const rates = [.76, 1.25, 1, .89, 1.12, .82, 1.34, .96, 1.19, .93, 1.06];
     const pitch = Math.max(.5, Math.min(1.5, Number(prefs.pitch) || 1));
     return {
       voice,
-      pitch: pitch + pitches[slot % pitches.length] + .04 * (1 - 1 / (1 + Math.floor(slot / (pitches.length * rates.length)))),
-      rate: (Number(prefs.rate) || 1) * rates[(slot * 2 + Math.floor(slot / pitches.length)) % rates.length],
+      pitch: pitch + pitches[(slot + Math.floor(slot / rates.length)) % pitches.length]
+        + .03 * (1 - 1 / (1 + Math.floor(slot / (pitches.length * rates.length)))),
+      rate: (Number(prefs.rate) || 1) * rates[slot % rates.length],
     };
   }
   function setPrefs(p) {
     prefs = { ...prefs, ...p };
     try { root.localStorage?.setItem(KEY, JSON.stringify(prefs)); } catch { /* bỏ qua */ }
     notify();
+  }
+  function setAuthorVoice(author, voiceURI) {
+    if (!author) return;
+    const authorVoices = { ...prefs.authorVoices };
+    if (voiceURI) authorVoices[author] = voiceURI;
+    else delete authorVoices[author];
+    setPrefs({ authorVoices });
   }
 
   function speakNext() {
@@ -207,5 +219,5 @@
   }
 
   if (synth && typeof synth.addEventListener === 'function') synth.addEventListener('voiceschanged', notify);
-  root.Voice = { cleanText, splitChunks, enqueue, replay, pause, resume, skip, stop, onChange, state, voices, viVoices, setPrefs, setAuthors, get prefs() { return { ...prefs }; }, listen, listening, mountBar };
+  root.Voice = { cleanText, splitChunks, enqueue, replay, pause, resume, skip, stop, onChange, state, voices, viVoices, setPrefs, setAuthors, setAuthorVoice, voiceProfile, get prefs() { return { ...prefs }; }, listen, listening, mountBar };
 })(typeof window !== 'undefined' ? window : globalThis);
