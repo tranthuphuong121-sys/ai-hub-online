@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnCapture } from './providers.js';
 import { WORKSPACES_DIR, WORKTREES_DIR } from './config.js';
+import { androidBuildEnv, isGradleCommand } from './android-build.js';
 
 export async function git(cwd, args, opts = {}) {
   const r = await spawnCapture('git', ['-c', 'core.quotepath=false', ...args], { cwd, timeoutMs: opts.timeoutMs || 120000 });
@@ -148,7 +149,8 @@ export function applyFileChanges(dir, files = []) {
 }
 
 export async function runTests(cwd, command, timeoutMs) {
-  const r = await spawnCapture(command, [], { cwd, timeoutMs, shell: true, env: { ...process.env, CI: '1' } });
+  const env = isGradleCommand(command) ? androidBuildEnv() : process.env;
+  const r = await spawnCapture(command, [], { cwd, timeoutMs, shell: true, env: { ...env, CI: '1' } });
   let output = (r.stdout + (r.stderr ? `\n[stderr]\n${r.stderr}` : '')).trim();
   if (output.length > 20000) output = '…' + output.slice(-20000);
   return { command, exitCode: r.code, passed: r.code === 0, output: r.timedOut ? `${output}\n[QUÁ THỜI GIAN]` : output, ms: r.ms };

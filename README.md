@@ -103,6 +103,8 @@ Quy tắc an toàn:
 
 Trong **Dự án**, bấm **Kiểm tra môi trường Android** để xem Java và Android SDK có sẵn cho tiến trình Hub. Khi giao mục tiêu Android, Hub hiển thị kết quả để bạn quyết định có cho AI viết mã trước hay chờ chuẩn bị công cụ.
 
+Trên máy Windows chạy Hub, **Chuẩn bị môi trường Android** có thể tải JDK 17 vào thư mục người dùng và kiểm tra SHA-256. Trong nhiệm vụ bị chặn, **Chuẩn bị công cụ build** có thể bổ sung Gradle Wrapper JAR còn thiếu cho phiên bản đã được Hub xác minh. Khi SDK Manager đã có sẵn giấy phép, Hub có thể bổ sung Android API 36 và Build Tools 36.0.0. Xem và chấp thuận giấy phép mới trong SDK Manager của Google.
+
 Nếu nhiệm vụ Gradle bị chặn, mở nhiệm vụ và chọn **Kiểm tra lại và chạy tiếp build** sau khi cài công cụ và hoàn chỉnh Gradle Wrapper. Hub dùng lại worktree hiện có để kiểm thử và nghiệm thu. Chọn **Chạy lại** nếu cần AI sửa mã hoặc bổ sung Gradle Wrapper trước.
 
 ### Chat với AI và thư mục cục bộ

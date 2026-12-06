@@ -11,7 +11,7 @@ import { PROVIDERS, supportsProfiles, startLogin, loginStatus, cancelLogin, send
 import * as R from './registry.js';
 import * as O from './orchestrator.js';
 import * as W from './workspace.js';
-import { checkAndroidBuild } from './android-build.js';
+import { checkAndroidBuild, isGradleCommand, isAndroidBuild, prepareAndroidBuild, prepareGradleWrapper } from './android-build.js';
 import * as CHAT from './chat.js';
 import * as CW from './chat-workspace.js';
 import { stats as chatStats } from './chat-topics.js';
@@ -257,6 +257,24 @@ const routes = [
   }],
   ['POST', /^\/api\/tasks\/([\w-]+)\/cancel$/, (req, m) => { O.cancelTask(m[1]); return { ok: true }; }],
   ['GET', /^\/api\/system\/android-build$/, () => checkAndroidBuild()],
+  ['POST', /^\/api\/system\/android-build\/prepare$/, (req) => {
+    CW.localOnly(req);
+    return prepareAndroidBuild();
+  }],
+  ['POST', /^\/api\/tasks\/([\w-]+)\/prepare-android$/, async (req, m) => {
+    CW.localOnly(req);
+    const task = O.loadTask(m[1]);
+    if (task?.status !== 'blocked' || !task.worktree || !fs.existsSync(task.worktree))
+      throw new Error('Chọn nhiệm vụ Android đang chờ, có thư mục làm việc');
+    const project = O.loadProject(task.project_id);
+    const command = O.taskTestCommand(project, task);
+    if (!isGradleCommand(command) || !isAndroidBuild(command, project.goal)) throw new Error('Nhiệm vụ này không dùng build Android');
+    const cwd = await W.createWorktree(project.workspace, project.id, task.id, task.branch);
+    if (O.loadTask(task.id)?.status !== 'blocked') throw new Error('Nhiệm vụ đã đổi trạng thái');
+    await prepareGradleWrapper(cwd);
+    await prepareAndroidBuild();
+    return checkAndroidBuild({ cwd, command });
+  }],
   ['POST', /^\/api\/tasks\/([\w-]+)\/retry$/, (req, m, body) => {
     O.retryTask(m[1], { buildOnly: body.buildOnly === true, reviewOnly: body.reviewOnly === true });
     return { ok: true };
