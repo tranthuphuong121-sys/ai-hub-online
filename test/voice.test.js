@@ -113,3 +113,28 @@ test('trình duyệt không hỗ trợ: không lỗi, micro báo rõ', () => {
   assert.equal(win.Voice.enqueue({ id: 1, text: 'a' }), false);
   assert.throws(() => win.Voice.listen({}), /không hỗ trợ nhập bằng giọng nói/);
 });
+
+test('mỗi hồ sơ AI giữ cao độ và tốc độ riêng khi chỉ có một giọng tiếng Việt', () => {
+  const { V, spoken } = fakeBrowser();
+  const ids = Array.from({ length: 14 }, (_, i) => `ai-${i}`);
+  V.setAuthors(ids);
+  const say = (author) => V.replay({ id: author, author, text: 'Xin chào.' });
+  const profile = (item) => [item.voice.voiceURI, item.pitch, item.rate].join('/');
+  ids.forEach(say);
+  const first = spoken.map(profile);
+  assert.equal(new Set(first).size, ids.length);
+  V.setAuthors([...ids].reverse());
+  say(ids[4]);
+  assert.equal(profile(spoken.at(-1)), first[4]);
+});
+
+test('ưu tiên dùng hai chất giọng tiếng Việt khác nhau nếu có', () => {
+  const { V, spoken } = fakeBrowser({ voices: [
+    { name: 'An', lang: 'vi-VN', voiceURI: 'an' },
+    { name: 'Linh', lang: 'vi-VN', voiceURI: 'linh' },
+    { name: 'English', lang: 'en-US', voiceURI: 'en' },
+  ] });
+  V.setAuthors(['chatgpt', 'codex-2']);
+  for (const author of ['chatgpt', 'codex-2']) V.replay({ id: author, author, text: 'Xin chào.' });
+  assert.deepEqual(spoken.map((item) => item.voice.voiceURI), ['an', 'linh']);
+});

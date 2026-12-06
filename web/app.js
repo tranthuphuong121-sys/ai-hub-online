@@ -560,16 +560,18 @@ function voiceSettingsHtml() {
   return `<details id="voice-settings"><summary>Giọng đọc${p.auto ? ' · tự đọc' : ''}</summary>
     <div class="voice-form">
       <label class="row" style="gap:6px"><input type="checkbox" id="v-auto" style="width:auto" ${p.auto ? 'checked' : ''}> Tự đọc phát biểu mới của AI (lần lượt từng AI)</label>
-      <label>Giọng <select id="v-voice"><option value="">Tự chọn giọng tiếng Việt</option>${opts}</select></label>
+      <label>Giọng ưu tiên <select id="v-voice"><option value="">Tự phân giọng tiếng Việt cho từng AI</option>${opts}</select></label>
       ${vi.length ? '' : '<div class="small" style="color:var(--warn)">Máy chưa có giọng tiếng Việt — Windows: Cài đặt → Thời gian và ngôn ngữ → Giọng nói → Thêm giọng (Tiếng Việt). Edge có sẵn giọng tiếng Việt trực tuyến.</div>'}
       <label>Tốc độ <input type="range" id="v-rate" min="0.6" max="1.8" step="0.1" value="${p.rate}"></label>
       <label>Âm lượng <input type="range" id="v-volume" min="0" max="1" step="0.1" value="${p.volume}"></label>
+      <label>AI nghe thử <select id="v-preview-agent">${AGENTS.filter((a) => a.enabled).map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>
       <div class="row" style="gap:6px"><button type="button" id="v-test">Nghe thử</button><button type="button" id="v-stop">Dừng đọc</button></div>
       <div class="small muted">Đọc bằng giọng có sẵn của trình duyệt, không gửi âm thanh ra ngoài. Điện thoại cần chạm một lần để mở âm thanh.</div>
     </div></details>`;
 }
 function setupVoice(log, input) {
   if (!window.Voice) return;
+  Voice.setAuthors(AGENTS.map((a) => a.id));
   Voice.mountBar();
   SPOKEN.channel = ''; autoSpeak([...CHAT_MSGS.values()], log.dataset.channel);
   log.addEventListener('click', (e) => {
@@ -580,7 +582,10 @@ function setupVoice(log, input) {
   $('#v-voice')?.addEventListener('change', (e) => Voice.setPrefs({ voiceURI: e.target.value }));
   $('#v-rate')?.addEventListener('change', (e) => Voice.setPrefs({ rate: Number(e.target.value) }));
   $('#v-volume')?.addEventListener('change', (e) => Voice.setPrefs({ volume: Number(e.target.value) }));
-  $('#v-test')?.addEventListener('click', () => Voice.replay({ id: 'test', author: 'system', name: 'Thử giọng', text: 'Xin chào Giám đốc. Đây là giọng đọc tiếng Việt của AI Hub.' }));
+  $('#v-test')?.addEventListener('click', () => {
+    const author = $('#v-preview-agent').value || 'system';
+    Voice.replay({ id: 'test', author, name: agentName(author), text: 'Xin chào. Đây là giọng đọc tiếng Việt của AI Hub.' });
+  });
   $('#v-stop')?.addEventListener('click', () => Voice.stop());
   const mic = $('#mic-btn');
   if (mic) {

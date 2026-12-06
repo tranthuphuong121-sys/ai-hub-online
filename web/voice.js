@@ -5,6 +5,7 @@
 // - Micro: nhận dạng giọng nói tiếng Việt (vi-VN) để nhập vào ô chat.
 (function (root) {
   const KEY = 'aihub_voice';
+  const AUTHORS_KEY = 'aihub_voice_authors';
   const DEFAULTS = { auto: false, voiceURI: '', rate: 1, volume: 1, pitch: 1 };
   const MAX_CHUNK = 220; // Chrome hay cắt câu đọc quá dài → chia nhỏ theo câu
 
@@ -55,6 +56,11 @@
   const Recognition = root.SpeechRecognition || root.webkitSpeechRecognition || null;
   let prefs = { ...DEFAULTS };
   try { prefs = { ...DEFAULTS, ...JSON.parse(root.localStorage?.getItem(KEY) || '{}') }; } catch { /* giữ mặc định */ }
+  let authors = [];
+  try {
+    const stored = JSON.parse(root.localStorage?.getItem(AUTHORS_KEY) || '[]');
+    if (Array.isArray(stored)) authors = [...new Set(stored.filter((id) => typeof id === 'string' && id))];
+  } catch { /* cấp lại giọng nếu kho lưu cục bộ không đọc được */ }
   const queue = []; // { id, author, name, chunks, i }
   let current = null; // mục đang đọc
   let speakingText = '';
@@ -70,9 +76,30 @@
 
   function voices() { return synth ? synth.getVoices() : []; }
   function viVoices() { return voices().filter((v) => /^vi\b|^vi[-_]/i.test(v.lang)); }
-  function pickVoice() {
+  function setAuthors(ids) {
+    const added = ids.filter((id) => id && !['system', 'user'].includes(id) && !authors.includes(id));
+    if (!added.length) return;
+    authors = [...new Set([...authors, ...added])];
+    try { root.localStorage?.setItem(AUTHORS_KEY, JSON.stringify(authors)); } catch { /* dùng giọng trong phiên này */ }
+  }
+
+  function voiceProfile(author) {
+    setAuthors([author]);
+    const slot = Math.max(0, authors.indexOf(author));
     const all = voices();
-    return all.find((v) => v.voiceURI === prefs.voiceURI) || viVoices()[0] || null;
+    const selected = all.find((v) => v.voiceURI === prefs.voiceURI);
+    const choices = [...new Map([selected, ...viVoices().sort((a, b) => a.voiceURI.localeCompare(b.voiceURI))]
+      .filter(Boolean).map((voice) => [voice.voiceURI, voice])).values()];
+    const voice = choices.length ? choices[slot % choices.length] : null;
+    // Trộn cao độ và nhịp để phân biệt cả trên máy chỉ có một giọng tiếng Việt.
+    const pitches = [0, -.23, .25, -.38, .4, -.13, .13, -.3, .33];
+    const rates = [1, .94, 1.06, .86, 1.14, .9, 1.1];
+    const pitch = Math.max(.5, Math.min(1.5, Number(prefs.pitch) || 1));
+    return {
+      voice,
+      pitch: pitch + pitches[slot % pitches.length] + .04 * (1 - 1 / (1 + Math.floor(slot / (pitches.length * rates.length)))),
+      rate: (Number(prefs.rate) || 1) * rates[(slot * 2 + Math.floor(slot / pitches.length)) % rates.length],
+    };
   }
   function setPrefs(p) {
     prefs = { ...prefs, ...p };
@@ -86,10 +113,10 @@
     if (!current) { current = queue.shift() || null; if (!current) { speakingText = ''; notify(); return; } }
     const text = current.chunks[current.i];
     const u = new root.SpeechSynthesisUtterance(text);
-    const v = pickVoice();
+    const { voice: v, rate, pitch } = voiceProfile(current.author);
     if (v) u.voice = v;
     u.lang = v?.lang || 'vi-VN';
-    u.rate = Number(prefs.rate) || 1; u.volume = Number(prefs.volume); u.pitch = Number(prefs.pitch) || 1;
+    u.rate = rate; u.volume = Number(prefs.volume); u.pitch = pitch;
     const my = gen;
     const done = () => { if (my !== gen) return; current && current.i++; speakNext(); };
     u.onend = done;
@@ -180,5 +207,5 @@
   }
 
   if (synth && typeof synth.addEventListener === 'function') synth.addEventListener('voiceschanged', notify);
-  root.Voice = { cleanText, splitChunks, enqueue, replay, pause, resume, skip, stop, onChange, state, voices, viVoices, setPrefs, get prefs() { return { ...prefs }; }, listen, listening, mountBar };
+  root.Voice = { cleanText, splitChunks, enqueue, replay, pause, resume, skip, stop, onChange, state, voices, viVoices, setPrefs, setAuthors, get prefs() { return { ...prefs }; }, listen, listening, mountBar };
 })(typeof window !== 'undefined' ? window : globalThis);
