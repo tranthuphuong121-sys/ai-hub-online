@@ -1049,7 +1049,7 @@ async function chatHtml(channel, topic = '', debateSel = '') {
         <label>Model <input id="chat-model" list="chat-models" placeholder="Mặc định của AI" autocomplete="off"></label><datalist id="chat-models"></datalist>
         <span id="chat-target" class="small muted"></span>
         <div id="chat-workspace" class="row"></div></div>`}
-      <form class="chatform" id="chatf">${isCouncil ? '<select id="debate-mode" title="Chế độ tranh luận" style="width:auto"><option value="full">5 vòng</option><option value="quick">Nhanh (3 vòng)</option></select>' : ''}${window.Voice?.state().micSupported ? '<button type="button" id="mic-btn" class="ghost" title="Nói để nhập (tiếng Việt)" aria-pressed="false">Micro</button>' : ''}<textarea id="chatin" placeholder="${isCouncil ? (DEBATES?.active ? (DEBATES.active.id === debateSel ? 'Ý kiến của Giám đốc — đưa vào vòng kế tiếp…' : 'Đang có cuộc họp khác — tin nhắn sẽ là ý kiến cho cuộc họp đang diễn ra…') : 'Chủ đề cho cuộc họp mới…') : 'Nhập tin nhắn… (Enter để gửi, Shift+Enter xuống dòng)'}"></textarea><button class="primary">Gửi</button></form></div></div><dialog id="work-order-dialog"></dialog>`;
+      <form class="chatform" id="chatf"><div id="mention-pop" class="mention-pop" hidden></div>${isCouncil ? '<select id="debate-mode" title="Chế độ tranh luận" style="width:auto"><option value="full">5 vòng</option><option value="quick">Nhanh (3 vòng)</option></select>' : ''}${window.Voice?.state().micSupported ? '<button type="button" id="mic-btn" class="ghost" title="Nói để nhập (tiếng Việt)" aria-pressed="false">Micro</button>' : ''}<textarea id="chatin" placeholder="${isCouncil ? (DEBATES?.active ? (DEBATES.active.id === debateSel ? 'Ý kiến của Giám đốc — đưa vào vòng kế tiếp…' : 'Đang có cuộc họp khác — tin nhắn sẽ là ý kiến cho cuộc họp đang diễn ra…') : 'Chủ đề cho cuộc họp mới…') : 'Nhập tin nhắn… (gõ @ để chọn AI, Enter để gửi, Shift+Enter xuống dòng)'}"></textarea><button class="primary">Gửi</button></form></div></div><dialog id="work-order-dialog"></dialog>`;
 }
 function chatAfter() {
   const log = $('#chatlog'); log.scrollTop = log.scrollHeight;
@@ -1091,7 +1091,8 @@ function chatAfter() {
     }
   });
   input.value = store.get(`chat-draft:${channel}`, '');
-  input.oninput = () => store.set(`chat-draft:${channel}`, input.value);
+  const mentionKey = setupMentionPicker(input, $('#mention-pop'));
+  input.oninput = () => { store.set(`chat-draft:${channel}`, input.value); mentionKey.refresh(); };
   const send = async () => {
     const draft = input.value;
     const text = draft.trim();
@@ -1122,7 +1123,75 @@ function chatAfter() {
     chatLive({ type: 'chat', channel });
   };
   $('#chatf').onsubmit = (e) => { e.preventDefault(); send(); };
-  input.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
+  input.onkeydown = (e) => {
+    if (mentionKey.onKey(e)) return;
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+  };
+}
+
+function setupMentionPicker(input, pop) {
+  let items = [], idx = 0, matchStart = -1, matchEnd = -1;
+  const hide = () => { if (pop) pop.hidden = true; items = []; idx = 0; matchStart = -1; };
+  const renderPop = () => {
+    if (!pop || !items.length) { hide(); return; }
+    pop.innerHTML = items.map((a, i) => {
+      const q = quotaShort(a.quota);
+      return `<div class="mention-item ${i === idx ? 'on' : ''}" data-mi="${i}">
+        ${av(a.id, 26)}<div style="min-width:0"><div style="font-weight:700;font-size:13px">${esc(a.name)}</div>
+        <div class="mono small muted">@${esc(a.id)}</div></div>
+        <div class="mr">${q || (a.usable ? '<span style="color:var(--ok)">Sẵn sàng</span>' : 'Chưa sẵn sàng')}</div></div>`;
+    }).join('');
+    pop.hidden = false;
+    pop.querySelector('.mention-item.on')?.scrollIntoView({ block: 'nearest' });
+  };
+  const pick = (i) => {
+    const a = items[i];
+    if (!a || matchStart < 0) return;
+    const before = input.value.slice(0, matchStart);
+    const after = input.value.slice(matchEnd);
+    const insert = `@${a.id} `;
+    input.value = before + insert + after;
+    const pos = before.length + insert.length;
+    input.setSelectionRange(pos, pos);
+    hide();
+    input.focus();
+    input.oninput?.();
+  };
+  const refresh = () => {
+    if (!pop) return;
+    const pos = input.selectionStart ?? input.value.length;
+    const before = input.value.slice(0, pos);
+    const m = /(?:^|\s)@([\w-]*)$/.exec(before);
+    if (!m) { hide(); return; }
+    const q = m[1].toLowerCase();
+    matchStart = pos - m[1].length - 1;
+    matchEnd = pos;
+    items = AGENTS
+      .filter((a) => a.enabled && a.kind !== 'api')
+      .filter((a) => !q || a.id.toLowerCase().includes(q) || a.name.toLowerCase().includes(q))
+      .sort((a, b) => Number(b.usable) - Number(a.usable));
+    idx = Math.min(idx, Math.max(0, items.length - 1));
+    renderPop();
+  };
+  pop?.addEventListener('mousedown', (e) => {
+    const el = e.target.closest('[data-mi]');
+    if (!el) return;
+    e.preventDefault();
+    pick(Number(el.dataset.mi));
+  });
+  input.addEventListener('click', refresh);
+  input.addEventListener('blur', hide);
+  return {
+    refresh,
+    onKey(e) {
+      if (!pop || pop.hidden || !items.length) return false;
+      if (e.key === 'ArrowDown') { e.preventDefault(); idx = (idx + 1) % items.length; renderPop(); return true; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); idx = (idx - 1 + items.length) % items.length; renderPop(); return true; }
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(idx); return true; }
+      if (e.key === 'Escape') { e.preventDefault(); hide(); return true; }
+      return false;
+    },
+  };
 }
 
 function setupWorkOrder(log, channel, prefs) {
