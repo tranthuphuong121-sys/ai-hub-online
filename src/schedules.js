@@ -144,12 +144,14 @@ export function deleteSchedule(id) {
 }
 
 const RUNNING = new Set();
+const LAST_TRIGGERED = new Map();
 export async function runSchedule(id, manual = false) {
   const s = get('SELECT * FROM schedules WHERE id = ?', id);
   if (!s) throw new Error('Không tìm thấy tác vụ định kỳ');
-  if (RUNNING.has(id)) return getSchedule(id);
-  RUNNING.add(id);
   const ts = now();
+  if (RUNNING.has(id) || (ts - (LAST_TRIGGERED.get(id) || 0) < 10000)) return getSchedule(id);
+  RUNNING.add(id);
+  LAST_TRIGGERED.set(id, ts);
   const nextEnabled = s.frequency === 'once' && !manual ? 0 : s.enabled;
   const nextRun = nextEnabled ? computeNextRun({ ...s, enabled: nextEnabled }, ts + 1000) : null;
   run('UPDATE schedules SET enabled = ?, next_run_at = ?, last_run_at = ?, updated_at = ? WHERE id = ?', nextEnabled, nextRun, ts, ts, id);

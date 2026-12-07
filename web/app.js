@@ -941,12 +941,15 @@ function memoryAfter() {
   main.querySelectorAll('input[name="memmode"]').forEach((r) => r.addEventListener('change', () => act(r, () => api('PUT', '/api/memory-mode', { mode: r.value }), 'Đã đổi cách ghi nhớ')));
   $('#memadd')?.addEventListener('submit', (e) => { e.preventDefault(); const c = new FormData(e.target).get('content'); act(e.submitter, () => api('POST', '/api/memories', { content: c }), 'Đã ghi nhớ'); });
   $('#memq')?.addEventListener('input', (e) => { MEMORY_Q = e.target.value; clearTimeout(memoryAfter.t); memoryAfter.t = setTimeout(async () => { await render(); const i = $('#memq'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 300); });
-  main.addEventListener('click', (e) => {
-    const ed = e.target.closest('[data-mem-edit]');
-    if (ed) { const x = MEMS.get(Number(ed.dataset.memEdit)); const t = prompt('Sửa ghi nhớ:', x?.content || ''); if (t && t.trim()) act(ed, () => api('PATCH', `/api/memories/${ed.dataset.memEdit}`, { content: t.trim() }), 'Đã sửa'); return; }
-    const del = e.target.closest('[data-mem-del]');
-    if (del && confirm('Xóa hẳn ghi nhớ này? Không khôi phục được.')) act(del, () => api('DELETE', `/api/memories/${del.dataset.memDel}`), 'Đã xóa');
-  });
+  if (!main._memBound) {
+    main._memBound = true;
+    main.addEventListener('click', (e) => {
+      const ed = e.target.closest('[data-mem-edit]');
+      if (ed) { const x = MEMS.get(Number(ed.dataset.memEdit)); const t = prompt('Sửa ghi nhớ:', x?.content || ''); if (t && t.trim()) act(ed, () => api('PATCH', `/api/memories/${ed.dataset.memEdit}`, { content: t.trim() }), 'Đã sửa'); return; }
+      const del = e.target.closest('[data-mem-del]');
+      if (del && confirm('Xóa hẳn ghi nhớ này? Không khôi phục được.')) act(del, () => api('DELETE', `/api/memories/${del.dataset.memDel}`), 'Đã xóa');
+    });
+  }
 }
 async function memoryLive(ev) { if (ev.type === 'memory' && !isTyping()) render(); }
 
@@ -2099,7 +2102,7 @@ async function viewSchedules() {
         <div class="row" style="margin-top:10px"><button class="primary">Lưu lịch hẹn</button><button type="button" id="sc-reset">Làm trống</button></div>
       </form>
     </div>
-    <div class="card"><div class="row spread"><h2 style="margin:0">Danh sách lịch hẹn (${activeCount}/${SCHEDULES.length} đang bật)</h2></div>
+    <div class="card" id="sc-list"><div class="row spread"><h2 style="margin:0">Danh sách lịch hẹn (${activeCount}/${SCHEDULES.length} đang bật)</h2></div>
       ${SCHEDULES.length ? `<div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">${SCHEDULES.map((s) => `<div class="card" style="margin:0;padding:12px 14px">
         <div class="row spread">
           <div><b>${esc(s.title)}</b> <span class="pill ${s.enabled ? 'ok' : ''}">${esc(schedSummary(s))}</span> <span class="pill info">${s.target === 'project' ? 'Dự án' : 'Chat'}</span></div>
@@ -2156,11 +2159,12 @@ function schedulesAfter() {
     if ($('#sc-form-title')) $('#sc-form-title').textContent = 'Tạo lịch hẹn mới';
     syncFreq();
   });
-  $('#main')?.addEventListener('change', (e) => {
+  const listEl = $('#sc-list');
+  listEl?.addEventListener('change', (e) => {
     const id = e.target.dataset?.scToggle;
     if (id) act(null, () => api('PATCH', `/api/schedules/${encodeURIComponent(id)}`, { enabled: e.target.checked }), e.target.checked ? 'Đã bật lịch hẹn' : 'Đã tắt lịch hẹn');
   });
-  $('#main')?.addEventListener('click', (e) => {
+  listEl?.addEventListener('click', (e) => {
     const runBtn = e.target.closest('[data-sc-run]');
     if (runBtn) return act(runBtn, () => api('POST', `/api/schedules/${encodeURIComponent(runBtn.dataset.scRun)}/run`, {}), 'Đã chạy tác vụ — bấm "Mở kết quả" để xem AI trả lời');
     const editBtn = e.target.closest('[data-sc-edit]');
