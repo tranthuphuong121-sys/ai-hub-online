@@ -21,6 +21,7 @@ import * as ZP from './zalo-personal.js';
 import * as SK from './skills.js';
 import * as SCHED from './schedules.js';
 import * as STARTUP from './startup.js';
+import * as QUOTA from './quota.js';
 import * as DEBATE from './debate.js';
 import * as LIVE from './live.js';
 import * as MEM from './memory.js';
@@ -97,7 +98,7 @@ async function systemUpdatePull() {
   return { ok: true, updated: before !== after, before, after, needsRestart, log: pullOut.trim(), updates: await systemUpdates(false) };
 }
 
-const agentView = (a) => ({ ...a, providerLabel: PROVIDERS[a.provider]?.label, usable: R.isUsable(a), metrics: R.metrics(a.id), account: PROVIDERS[a.provider]?.account?.(a) ?? null, multiAccount: supportsProfiles(a.provider), login: loginStatus(a.id) });
+const agentView = (a) => ({ ...a, providerLabel: PROVIDERS[a.provider]?.label, usable: R.isUsable(a), metrics: R.metrics(a.id), account: PROVIDERS[a.provider]?.account?.(a) ?? null, quota: QUOTA.getAgentQuota(a), multiAccount: supportsProfiles(a.provider), login: loginStatus(a.id) });
 const listAgentViews = () => {
   const list = R.listAgents().map(agentView);
   // Hai AI cùng loại đăng nhập cùng một email thì thực chất chung hạn mức — cảnh báo để người dùng đăng nhập tài khoản khác.

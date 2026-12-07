@@ -544,9 +544,14 @@ function drawSide() {
   const s = OFF.snap; if (!s || !$('#roster')) return;
   const connected = s.agents.filter((a) => a.enabled && a.status === 'connected');
   connected.sort((a, b) => Number(b.state === 'working') - Number(a.state === 'working'));
-  $('#roster').innerHTML = connected.map((a) => `<div class="roster-item" data-agent="${esc(a.id)}">
+  $('#roster').innerHTML = connected.map((a) => {
+    const full = AGENTS.find((x) => x.id === a.id);
+    const qb = quotaShort(full?.quota);
+    return `<div class="roster-item" data-agent="${esc(a.id)}">
     ${av(a.id, 34)}<div style="min-width:0"><div class="nm"><span class="dot ${a.state}"></span> ${esc(a.name)}</div><div class="lb">${esc(a.label)}</div>
-    ${a.project ? `<div class="lb">Dự án: <a href="#/project/${a.project.id}">${esc(a.project.title)}</a></div>` : ''}</div></div>`).join('')
+    ${qb ? `<div class="lb">${qb}</div>` : ''}
+    ${a.project ? `<div class="lb">Dự án: <a href="#/project/${a.project.id}">${esc(a.project.title)}</a></div>` : ''}</div></div>`;
+  }).join('')
     || '<div class="small muted">Chưa có AI nào kết nối thành công.</div>';
   $('#feed').innerHTML = s.messages.length ? s.messages.map((m, i) => `<div class="f" data-msg="${i}"><b>${esc(agentName(m.from))}</b>${m.to ? ` → ${esc(agentName(m.to === 'general' ? 'all' : m.to))}` : ''} <span class="muted">${fmtShort(m.at)}${m.task ? ` · ${esc(m.task)}` : ''}</span><div>${esc(String(m.content).slice(0, 160))}${String(m.content).length > 160 ? '…' : ''}</div></div>`).join('')
     : '<div class="muted small">Chưa có trao đổi nào trong 10 phút qua.</div>';
@@ -1653,6 +1658,52 @@ function watchLogins() {
     if (changed && location.hash.startsWith('#/agents')) render();
   }, 3000);
 }
+function fmtTok(n) {
+  if (!n) return '';
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M tok`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k tok`;
+  return `${n} tok`;
+}
+function quotaShort(q) {
+  if (!q) return '';
+  if (q.cooldownUntil > Date.now()) {
+    const mins = Math.max(1, Math.ceil((q.cooldownUntil - Date.now()) / 60000));
+    return `<span style="color:var(--warn)">Tạm nghỉ (${mins}p nữa mở lại)</span>`;
+  }
+  if (q.windows?.length) {
+    return q.windows.map((w) => {
+      const cls = w.remainingPercent < 20 ? 'var(--bad)' : w.remainingPercent < 50 ? 'var(--warn)' : 'var(--ok)';
+      const tag = w.id === 'primary' ? '5h' : w.id === 'secondary' ? 'Tuần' : w.label;
+      return `${esc(tag)}: <b style="color:${cls}">${w.resetPassed ? '100%' : `${Math.round(w.remainingPercent)}%`}</b>`;
+    }).join(' · ');
+  }
+  if (q.usage?.last5h?.runs) return `5h qua: ${q.usage.last5h.runs} lượt${q.usage.last5h.tokens ? ` · ${fmtTok(q.usage.last5h.tokens)}` : ''}`;
+  return '';
+}
+function quotaBox(a) {
+  const q = a.quota;
+  if (!q) return '';
+  const bars = (q.windows || []).map((w) => {
+    const p = Math.max(0, Math.min(100, Number(w.remainingPercent ?? 0)));
+    const cls = p < 20 ? 'bad' : p < 50 ? 'warn' : '';
+    const right = w.resetPassed
+      ? `<b>100%</b> <span class="muted">(đã đặt lại)</span>`
+      : w.limit != null
+        ? `<b>${esc(w.remaining)}/${esc(w.limit)}</b> (${Math.round(p)}%)${w.resetText ? ` · <span class="muted">${esc(w.resetText)}</span>` : ''}`
+        : `<b>còn ${Math.round(p)}%</b>${w.resetsAt ? ` · <span class="muted">đặt lại ${fmtTime(w.resetsAt)}</span>` : ''}`;
+    return `<div class="qrow"><div class="row spread small"><span>${esc(w.label)}</span><span>${right}</span></div><div class="qbar"><i class="${cls}" style="width:${p}%"></i></div></div>`;
+  }).join('');
+  const u5 = q.usage?.last5h;
+  const ud = q.usage?.today;
+  const usageLine = u5 || ud
+    ? `<div class="small muted" style="margin-top:${bars ? 6 : 2}px">Trên AI Hub · 5h qua: <b>${u5?.runs || 0}</b> lượt${u5?.tokens ? ` (${fmtTok(u5.tokens)})` : ''} · Hôm nay: <b>${ud?.runs || 0}</b> lượt${ud?.tokens ? ` (${fmtTok(ud.tokens)})` : ''}${ud?.costUsd ? ` · $${ud.costUsd.toFixed(3)}` : ''}</div>`
+    : '';
+  const obs = q.observedAt ? `<span class="small muted">cập nhật ${fmtShort(q.observedAt)}</span>` : '';
+  return `<div class="qbox"><div class="row spread small" style="margin-bottom:4px"><b>Hạn mức còn lại</b>${obs}</div>
+    ${bars || `<div class="small muted">${esc(q.note || 'Chưa có dữ liệu hạn mức.')}</div>`}
+    ${usageLine}</div>`;
+}
+
 function viewAgents() {
   if (AGENTS.some((a) => a.login?.status === 'running')) setTimeout(watchLogins, 0);
   const skills = Object.entries(META.skills);
@@ -1660,6 +1711,7 @@ function viewAgents() {
   return `<h1>Đội AI</h1><p class="sub">Hồ sơ năng lực theo từng mô hình/công cụ. Điểm khởi đầu trung tính (50) và chỉ thay đổi theo kết quả thực tế: nghiệm thu, kiểm thử, phản biện.</p>
   <div class="grid">${AGENTS.map((a) => { const m = a.metrics; return `<div class="card"><div class="row spread"><div class="row" style="flex-wrap:nowrap">${av(a.id, 44)}<div><b>${esc(a.name)}</b><div class="small muted">${esc(a.providerLabel)}${a.model ? ` · <span class="mono">${esc(a.model)}</span>` : ''}</div></div></div>${pill(a.status)}</div>
     ${accountLine(a)}
+    ${quotaBox(a)}
     <div class="small" style="margin:6px 0;min-height:36px">${esc(a.status_reason || '')}${a.cooldown_until > Date.now() ? `<br><span class="pill warn">Tạm nghỉ đến ${fmtTime(a.cooldown_until)}</span>` : ''}</div>
     <div class="kpis" style="grid-template-columns:repeat(3,1fr)"><div class="kpi"><span>Hoàn thành</span><b>${pct(m.completionRate)}</b></div><div class="kpi"><span>Đạt lần đầu</span><b>${pct(m.firstPassRate)}</b></div><div class="kpi"><span>Kiểm thử đạt</span><b>${pct(m.testPassRate)}</b></div>
       <div class="kpi"><span>Lỗi gây ra</span><b>${m.bugsCaused}</b></div><div class="kpi"><span>Lỗi phát hiện</span><b>${m.bugsFound}</b></div><div class="kpi"><span>Chi phí</span><b>$${m.costUsd.toFixed(2)}</b></div></div>

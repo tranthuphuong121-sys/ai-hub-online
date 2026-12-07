@@ -343,11 +343,30 @@ const anthropicApi = {
   },
 };
 
-async function httpJson(url, headers, body, timeoutMs) {
+const API_RATE_HEADERS = new Map();
+export const getApiRateHeaders = (agentId) => API_RATE_HEADERS.get(agentId) || null;
+function saveRateHeaders(agentId, headers) {
+  if (!agentId || !headers) return;
+  const out = {};
+  let found = false;
+  for (const k of [
+    'x-ratelimit-remaining-requests', 'x-ratelimit-limit-requests', 'x-ratelimit-reset-requests',
+    'x-ratelimit-remaining-tokens', 'x-ratelimit-limit-tokens', 'x-ratelimit-reset-tokens',
+    'anthropic-ratelimit-requests-remaining', 'anthropic-ratelimit-requests-limit', 'anthropic-ratelimit-requests-reset',
+    'anthropic-ratelimit-tokens-remaining', 'anthropic-ratelimit-tokens-limit', 'anthropic-ratelimit-tokens-reset',
+  ]) {
+    const v = typeof headers.get === 'function' ? headers.get(k) : headers[k];
+    if (v != null && String(v).trim() !== '') { out[k] = String(v).trim(); found = true; }
+  }
+  if (found) API_RATE_HEADERS.set(agentId, { headers: out, observedAt: Date.now() });
+}
+
+async function httpJson(url, headers, body, timeoutMs, agentId = null) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: ctrl.signal });
+    if (agentId) saveRateHeaders(agentId, r.headers);
     const data = await r.json().catch(() => ({}));
     return { status: r.status, data };
   } finally { clearTimeout(t); }
@@ -363,7 +382,7 @@ const openaiApi = {
     if (!agent.model) return { ok: false, error: 'Chưa đặt tên model cho OpenAI API', errorKind: 'other' };
     try {
       const { status, data } = await httpJson('https://api.openai.com/v1/responses', { authorization: `Bearer ${key}` },
-        { model: agent.model, instructions: SYSTEM_API, input: prompt }, timeoutMs);
+        { model: agent.model, instructions: SYSTEM_API, input: prompt }, timeoutMs, agent.id);
       if (status >= 400) return { ok: false, error: `OpenAI API ${status}: ${data.error?.message || ''}`, errorKind: httpKind(status) };
       const text = (data.output || []).filter((o) => o.type === 'message').flatMap((o) => o.content || [])
         .filter((c) => c.type === 'output_text').map((c) => c.text).join('\n');
@@ -384,7 +403,7 @@ const geminiApi = {
       const { status, data } = await httpJson(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(agent.model)}:generateContent`,
         { 'x-goog-api-key': key },
-        { systemInstruction: { parts: [{ text: SYSTEM_API }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }] }, timeoutMs);
+        { systemInstruction: { parts: [{ text: SYSTEM_API }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }] }, timeoutMs, agent.id);
       if (status >= 400) return { ok: false, error: `Gemini API ${status}: ${data.error?.message || ''}`, errorKind: httpKind(status) };
       const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
       const u = data.usageMetadata || {};
@@ -406,7 +425,7 @@ function openAiCompat({ label, secret, defaultBase, defaultModel }) {
       if (!model) return { ok: false, error: `Chưa đặt tên model cho ${label}`, errorKind: 'other' };
       try {
         const { status, data } = await httpJson(`${base}/chat/completions`, { authorization: `Bearer ${key}` },
-          { model, messages: [{ role: 'system', content: SYSTEM_API }, { role: 'user', content: prompt }] }, timeoutMs);
+          { model, messages: [{ role: 'system', content: SYSTEM_API }, { role: 'user', content: prompt }] }, timeoutMs, agent.id);
         if (status >= 400) return { ok: false, error: `${label} ${status}: ${data.error?.message || ''}`, errorKind: httpKind(status) };
         const text = String(data.choices?.[0]?.message?.content || '');
         const u = data.usage || {};

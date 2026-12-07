@@ -198,6 +198,13 @@ dialog::backdrop { background: rgba(50, 35, 20, .45); }
 .notif-item:hover { background: var(--panel2); }
 .notif-item.unread { background: var(--accent-soft); }
 @media (max-width: 900px) { #notif-panel { left: 12px; top: 12px; } }
+.qbox { margin: 8px 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--panel2); border: 1px solid var(--line); }
+.qrow { margin-bottom: 6px; }
+.qrow:last-child { margin-bottom: 0; }
+.qbar { height: 7px; border-radius: 999px; background: var(--line); overflow: hidden; margin-top: 3px; }
+.qbar i { display: block; height: 100%; border-radius: 999px; background: var(--ok); }
+.qbar i.warn { background: var(--warn); }
+.qbar i.bad { background: var(--bad); }
 .login { max-width: 440px; margin: 12vh auto; }
 
 /* ---------- Chat ---------- */
