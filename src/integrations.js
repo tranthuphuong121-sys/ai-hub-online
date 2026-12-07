@@ -237,7 +237,7 @@ export async function composioAccounts() {
   const key = readSecrets().COMPOSIO_API_KEY;
   if (isConsumerKey(key)) {
     if (cxMcpCache.accounts && Date.now() - cxMcpCache.at < 60000) return cxMcpCache.accounts;
-    const res = await cxMcpTool('COMPOSIO_MANAGE_CONNECTIONS', { action: 'list', toolkits: ['gmail', 'googledrive', 'googlesheets', 'notion', 'slack'] });
+    const res = await cxMcpTool('COMPOSIO_MANAGE_CONNECTIONS', { action: 'list', toolkits: ['gmail', 'googledrive', 'googlesheets', 'googlecalendar', 'notion', 'slack'] });
     const results = res?.data?.results || {};
     const accs = [];
     for (const [tk, info] of Object.entries(results)) {
@@ -283,7 +283,7 @@ async function composioExecuteNow(slug, args) {
     const ok = res?.successful !== false && !item?.error;
     audit(null, null, 'system', 'composio.execute', { slug, ok, via: 'mcp' });
     if (!ok) throw new Error(item?.error || res?.error || 'Composio báo thất bại');
-    return item?.response?.data ?? item?.data ?? res;
+    return item?.response?.data ?? item?.response?.data_preview ?? item?.data ?? res;
   }
   const c = config('composio');
   const toolkit = slug.split('_')[0].toLowerCase();
@@ -310,6 +310,142 @@ export function gmailSend({ to, subject, body }) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to || '')) throw new Error('Địa chỉ email không hợp lệ');
   return composioExecute('GMAIL_SEND_EMAIL', { recipient_email: to, subject: subject || '', body: body || '', is_html: false },
     `Gửi email tới ${to}: "${(subject || '').slice(0, 80)}"`);
+}
+
+function stripHtml(s) {
+  return String(s || '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function formatSheetTab(title, values, maxRows = 45) {
+  const nonEmpty = [];
+  for (let i = 0; i < (values || []).length; i++) {
+    const row = values[i];
+    if (Array.isArray(row) && row.some((c) => String(c ?? '').trim() !== '')) {
+      nonEmpty.push({ rowNum: i + 1, cells: row.map((c) => String(c ?? '').trim()) });
+    }
+  }
+  if (!nonEmpty.length) return `### Tab "${title}": (trống)`;
+  const header = nonEmpty[0];
+  const rest = nonEmpty.slice(1);
+  const isSummary = /tổng|cong no|công nợ/i.test(title);
+  const picked = rest.length > maxRows
+    ? (isSummary ? rest.slice(0, maxRows) : rest.slice(-maxRows))
+    : rest;
+  const fmtRow = (r) => `R${r.rowNum}: ${r.cells.slice(0, 26).join(' | ').replace(/(\s*\|\s*)+$/, '')}`;
+  const note = rest.length > maxRows
+    ? ` (hiển thị tiêu đề + ${picked.length}/${rest.length} dòng ${isSummary ? 'đầu' : 'cuối gần nhất'})`
+    : ` (${nonEmpty.length} dòng có dữ liệu)`;
+  return `### Tab "${title}"${note}\n${fmtRow(header)}\n${picked.map(fmtRow).join('\n')}`;
+}
+
+export function needsComposioContext(text) {
+  const t = String(text || '');
+  return /\b(gmail|email|mail|hộp thư|thư mới|google\s*sheets?|bảng tính|google\s*drive|drive|google\s*calendar|calendar|lịch họp)\b/i.test(t)
+    || /docs\.google\.com\/spreadsheets\/d\/[a-zA-Z0-9-_]+/.test(t);
+}
+
+// Tự động đọc dữ liệu thật từ Composio (Gmail, Google Sheets, Google Drive, Google Calendar) để cấp ngữ cảnh cho AI trong Chat.
+export async function composioChatContext(text) {
+  const t = String(text || '');
+  const wantGmail = /\b(gmail|email|mail|hộp thư|thư mới)\b/i.test(t);
+  const sheetIds = Array.from(new Set(Array.from(t.matchAll(/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/g), (m) => m[1]))).slice(0, 2);
+  const wantSheets = sheetIds.length > 0 || /\b(google\s*sheets?|bảng tính)\b/i.test(t);
+  const wantDrive = /\b(google\s*drive|drive)\b/i.test(t);
+  const wantCal = /\b(google\s*calendar|calendar|lịch họp)\b/i.test(t);
+  if (!wantGmail && !wantSheets && !wantDrive && !wantCal) return '';
+  if (!readSecrets().COMPOSIO_API_KEY || !canRead(config('composio').level)) return '';
+
+  let accs = [];
+  try { accs = await composioAccounts(); } catch { return ''; }
+  const has = (tk) => accs.some((a) => a.toolkit === tk && a.status === 'ACTIVE');
+  const sections = [];
+
+  if (wantGmail && has('gmail')) {
+    try {
+      const r = await composioExecute('GMAIL_FETCH_EMAILS', { query: 'newer_than:2d', max_results: 10 });
+      const rawMsgs = r.data?.messages || r.data?.results?.[0]?.response?.data?.messages || r.data?.results?.[0]?.response?.data_preview?.messages || [];
+      const msgs = rawMsgs.filter((m) => m && typeof m === 'object' && (m.sender || m.from || m.subject || m.messageText));
+      if (msgs.length) {
+        const lines = msgs.slice(0, 10).map((m) => {
+          const ts = m.messageTimestamp || m.date || '';
+          const from = m.sender || m.from || '(không rõ)';
+          const sub = m.subject || '(không tiêu đề)';
+          const body = stripHtml(m.preview?.body || m.snippet || m.messageText || '').slice(0, 220);
+          return `- [${ts}] Từ: ${from} | Tiêu đề: ${sub}${body ? ` | Trích: ${body}` : ''}`;
+        });
+        sections.push(`## Gmail (2 ngày gần đây — ${msgs.length} thư)\n${lines.join('\n')}`.slice(0, 4500));
+      } else {
+        sections.push('## Gmail (2 ngày gần đây)\nKhông có email mới trong 2 ngày qua.');
+      }
+    } catch (e) {
+      sections.push(`## Gmail\nKhông đọc được Gmail qua Composio: ${e.message}`);
+    }
+  }
+
+  if (wantSheets && has('googlesheets') && sheetIds.length) {
+    for (const sid of sheetIds) {
+      try {
+        const info = await composioExecute('GOOGLESHEETS_GET_SPREADSHEET_INFO', { spreadsheet_id: sid });
+        const title = info.data?.properties?.title || sid;
+        const allTabs = (info.data?.sheets || []).map((s) => s.properties?.title).filter(Boolean);
+        const low = t.toLowerCase();
+        const matched = allTabs.filter((tab) => {
+          const tl = tab.toLowerCase();
+          return low.includes(tl) || (/công nợ tổng/i.test(tl) && /công nợ tổng/i.test(t));
+        });
+        const pickedTabs = (matched.length ? matched : allTabs).slice(0, 4);
+        // Đọc từng tab riêng với dải gọn A1:Z25 để Composio MCP trả nguyên mảng dữ liệu đầy đủ (không rút gọn preview).
+        const tabBlocks = await Promise.all(pickedTabs.map(async (tab) => {
+          try {
+            const range = `'${tab.replace(/'/g, "''")}'!A1:Z25`;
+            const b = await composioExecute('GOOGLESHEETS_BATCH_GET', { spreadsheet_id: sid, ranges: [range] });
+            const vals = b.data?.valueRanges?.[0]?.values || [];
+            return formatSheetTab(tab, vals, 25);
+          } catch (e) {
+            return `### Tab "${tab}": lỗi đọc (${e.message})`;
+          }
+        }));
+        sections.push(`## Google Sheets: ${title} (tất cả tab: ${allTabs.join(', ')})\n${tabBlocks.join('\n\n')}`.slice(0, 14000));
+      } catch (e) {
+        sections.push(`## Google Sheets (${sid})\nKhông đọc được bảng tính qua Composio: ${e.message}`);
+      }
+    }
+  }
+
+  if (wantDrive && has('googledrive')) {
+    try {
+      const r = await composioExecute('GOOGLEDRIVE_FIND_FILE', { pageSize: 15 });
+      const files = r.data?.files || [];
+      if (files.length) {
+        sections.push(`## Google Drive (gần đây)\n${files.slice(0, 15).map((f) => `- ${f.name} (${f.mimeType || ''}, sửa ${f.modifiedTime || ''})`).join('\n')}`);
+      }
+    } catch {}
+  }
+
+  if (wantCal) {
+    if (has('googlecalendar')) {
+      try {
+        const timeMin = new Date(Date.now() - 12 * 3600000).toISOString();
+        const timeMax = new Date(Date.now() + 48 * 3600000).toISOString();
+        const r = await composioExecute('GOOGLECALENDAR_EVENTS_LIST', { calendarId: 'primary', timeMin, timeMax, singleEvents: true, orderBy: 'startTime', maxResults: 20 });
+        const items = r.data?.items || [];
+        sections.push(`## Google Calendar (hôm nay & ngày mai)\n${items.length ? items.map((ev) => `- [${ev.start?.dateTime || ev.start?.date || ''}] ${ev.summary || '(không tên)'}`).join('\n') : 'Không có sự kiện nào.'}`);
+      } catch (e) {
+        sections.push(`## Google Calendar\nKhông đọc được lịch qua Composio: ${e.message}`);
+      }
+    } else {
+      sections.push('## Google Calendar\nChưa kết nối tài khoản Google Calendar trong AI Hub (vào Kết nối → Composio → bấm Kết nối Google Calendar).');
+    }
+  }
+
+  if (!sections.length) return '';
+  return `\n\n[Dữ liệu thật đọc trực tiếp từ Composio (Gmail / Google Sheets / Drive / Calendar) do AI Hub vừa lấy lúc ${new Date().toLocaleTimeString('vi-VN')}]:\n${sections.join('\n\n')}`;
 }
 
 // ---------------------------------------------------------------- GitHub (gh CLI hoặc Personal Access Token)

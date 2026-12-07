@@ -14,6 +14,7 @@ import { createProject, onHandoffResolved, requestApproval } from './orchestrato
 import { workspace, readContext, readSnapshot, snapshotContext, replaceText } from './chat-workspace.js';
 import { classify, pickTopics, topicsOf, isTopic } from './chat-topics.js';
 import * as ZP from './zalo-personal.js';
+import * as INT from './integrations.js';
 import * as SK from './skills.js';
 import * as DEBATE from './debate.js';
 import * as MEM from './memory.js';
@@ -171,13 +172,14 @@ async function privateChat(agentId, turn, context, edit) {
   if (!agent) throw new Error('Không có AI này');
   if (!isUsable(agent)) { post(channel, 'system', `${agent.name} chưa kết nối (${agent.status_reason || agent.status}). Không có câu trả lời nào được tạo.`); return; }
   const zaloCtx = /\bzalo\b/i.test(turn.text || '') ? await ZP.chatContext(turn.text).catch(() => '') : '';
+  const cxCtx = INT.needsComposioContext(turn.text) ? await INT.composioChatContext(turn.text).catch(() => '') : '';
   const skillCtx = SK.contextFor(turn.text || '');
   const prompt = `Bạn là ${agent.name}, một thành viên của đội AI trong AI Hub. Đây là cuộc trò chuyện riêng với người dùng (giám đốc). ${teamContext()}
 Trả lời ngắn gọn, bằng tiếng Việt, trung thực; nếu không chắc thì nói rõ.
 
 Lịch sử gần đây:
 ${transcript(channel, turn)}
-${context}${zaloCtx}${skillCtx}`;
+${context}${zaloCtx}${cxCtx}${skillCtx}`;
   await answer(agent, prompt, channel, turn, edit, { allowFailover: !edit });
 }
 
@@ -267,6 +269,7 @@ async function generalChat(text, turn, context, edit, channel = 'general') {
     post(channel, 'system', `Bộ điều phối chọn ${best.name} trả lời (năng lực phù hợp nhất hiện tại). Gõ @id để gọi AI khác.`, turn);
   }
   const zaloCtx = /\bzalo\b/i.test(text || '') ? await ZP.chatContext(text).catch(() => '') : '';
+  const cxCtx = INT.needsComposioContext(text) ? await INT.composioChatContext(text).catch(() => '') : '';
   const skillCtx = SK.contextFor(text || '');
   await Promise.all(targets.map(async (agent) => {
     const prompt = `Bạn là ${agent.name} trong kênh chat chung của đội AI (AI Hub). ${teamContext()}
@@ -274,7 +277,7 @@ Trả lời tin nhắn mới nhất, ngắn gọn, tiếng Việt, trung thực.
 
 Lịch sử kênh:
 ${transcript(channel, turn)}
-${context}${zaloCtx}${skillCtx}`;
+${context}${zaloCtx}${cxCtx}${skillCtx}`;
     await answer(agent, prompt, channel, turn, edit, { allowFailover: !edit });
   }));
 }
