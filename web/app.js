@@ -634,11 +634,23 @@ function chatLogHtml(msgs, channel) {
   if (last.author === 'user' && Date.now() - last.created_at < 10 * 60000) out.push('<div class="bubble sys">Đang chờ AI trả lời <span class="typing-dots"><span></span><span></span><span></span></span></div>');
   return out.join('');
 }
+function linkifyEscaped(escaped) {
+  // Chỉ chuyển URL trần nằm ngoài thẻ HTML đã có (<a ...>...</a>, <code ...>...</code>).
+  return escaped.replace(/(<a\b[^>]*>[\s\S]*?<\/a>|<code\b[^>]*>[\s\S]*?<\/code>)|(https?:\/\/[^\s<>"']+)/gi, (all, tag, url) => {
+    if (tag) return tag;
+    let clean = url, trail = '';
+    while (/[.,;:!?)\]]$/.test(clean)) { trail = clean.slice(-1) + trail; clean = clean.slice(0, -1); }
+    if (!/^https?:\/\/\S+/.test(clean)) return all;
+    return `<a href="${clean}" target="_blank" rel="noopener noreferrer" class="chat-link">${clean}</a>${trail}`;
+  });
+}
+const linkifyText = (raw) => linkifyEscaped(esc(raw));
 function formatInlineMd(s) {
-  return esc(s)
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+  const md = esc(s)
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="chat-link">$1</a>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
     .replace(/`([^`\n]+)`/g, '<code class="mono">$1</code>');
+  return linkifyEscaped(md);
 }
 function formatChatText(raw, isCouncil = false) {
   let text = String(raw ?? '').replace(/\r\n/g, '\n');
@@ -701,7 +713,7 @@ function msgUsageHtml(m) {
 
 function bubbleHtml(m, channel) {
   {
-    if (m.author === 'user') return `<div class="bubble me" data-mid="${m.id}">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : m.meta?.phase === 'director' ? '<div class="by">Giám đốc can thiệp · đưa vào vòng kế tiếp</div>' : m.meta?.phase === 'topic' ? '<div class="by">Chủ đề tranh luận</div>' : ''}<span data-order-text>${esc(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}${memoryNoteHtml(m.meta?.userMemoryIds, true)}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)} · <button type="button" class="linkbtn" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button></div>
+    if (m.author === 'user') return `<div class="bubble me" data-mid="${m.id}">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : m.meta?.phase === 'director' ? '<div class="by">Giám đốc can thiệp · đưa vào vòng kế tiếp</div>' : m.meta?.phase === 'topic' ? '<div class="by">Chủ đề tranh luận</div>' : ''}<span data-order-text>${linkifyText(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}${memoryNoteHtml(m.meta?.userMemoryIds, true)}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)} · <button type="button" class="linkbtn" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button></div>
       ${channel === 'council' ? '' : m.projectId ? `<a href="#/project/${esc(m.projectId)}/tasks">Xem việc đã giao</a>` : `<button type="button" class="ghost small" data-work-order="${m.id}" data-order-agent="${esc(m.meta?.agentId || '')}">Giao việc</button>`}</div>`;
     if (m.author === 'system') return m.meta?.phase === 'round' ? `<div class="daysep debate-round"><span>${esc(m.content)}</span></div>` : `<div class="bubble sys">${esc(m.content)}</div>`;
     const verdict = m.meta?.phase === 'verdict';
@@ -2207,7 +2219,7 @@ async function viewSchedules() {
           <div><b>${esc(s.title)}</b> <span class="pill ${s.enabled ? 'ok' : ''}">${esc(schedSummary(s))}</span> <span class="pill info">${s.target === 'project' ? 'Dự án' : 'Chat'}</span></div>
           <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" style="width:auto" data-sc-toggle="${esc(s.id)}" ${s.enabled ? 'checked' : ''}> ${s.enabled ? 'Đang bật' : 'Tạm tắt'}</label>
         </div>
-        <div class="small" style="margin:6px 0;white-space:pre-wrap">${esc(s.prompt)}</div>
+        <div class="small" style="margin:6px 0;white-space:pre-wrap">${linkifyText(s.prompt)}</div>
         <div class="small muted">
           ${s.next_run_at ? `Lần chạy tới: <b>${fmtTime(s.next_run_at)}</b>` : 'Chưa có lịch chạy tiếp theo'}
           ${s.last_run_at ? ` · Gần nhất: ${fmtTime(s.last_run_at)} (${s.run_count || 0} lần)` : ''}
