@@ -19,6 +19,7 @@ import { snapshot as officeSnapshot } from './office.js';
 import * as INT from './integrations.js';
 import * as ZP from './zalo-personal.js';
 import * as SK from './skills.js';
+import * as SCHED from './schedules.js';
 import * as DEBATE from './debate.js';
 import * as LIVE from './live.js';
 import * as MEM from './memory.js';
@@ -319,6 +320,11 @@ const routes = [
   ['POST', /^\/api\/skills\/import-url$/, (req, m, body) => SK.importFromUrl(body?.url)],
   ['PATCH', /^\/api\/skills\/([^/]+)$/, (req, m, body) => SK.toggleSkill(decodeURIComponent(m[1]), !!body?.enabled)],
   ['DELETE', /^\/api\/skills\/([^/]+)$/, (req, m) => SK.deleteSkill(decodeURIComponent(m[1]))],
+  ['GET', /^\/api\/schedules$/, () => SCHED.listSchedules()],
+  ['POST', /^\/api\/schedules$/, (req, m, body) => SCHED.createSchedule(body || {})],
+  ['PATCH', /^\/api\/schedules\/([\w-]+)$/, (req, m, body) => SCHED.updateSchedule(m[1], body || {})],
+  ['POST', /^\/api\/schedules\/([\w-]+)\/run$/, (req, m) => SCHED.runSchedule(m[1], true)],
+  ['DELETE', /^\/api\/schedules\/([\w-]+)$/, (req, m) => SCHED.deleteSchedule(m[1])],
   ['GET', /^\/api\/system\/updates$/, (req, m, body, url) => systemUpdates(url.searchParams.get('fetch') !== '0')],
   ['POST', /^\/api\/system\/update$/, (req) => { CW.localOnly(req); return systemUpdatePull(); }],
   ['GET', /^\/api\/memory$/, () => all('SELECT * FROM memory ORDER BY id DESC LIMIT 200')],
@@ -421,4 +427,5 @@ server.listen(PORT, HOST, () => {
   console.log(`Mã truy cập: ${TOKEN}\n`);
   for (const a of R.listAgents()) R.detectAgent(a.id).catch(() => {});
   INT.start();
+  SCHED.start();
 });

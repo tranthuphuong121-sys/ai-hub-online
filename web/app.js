@@ -26,10 +26,11 @@ const ICONS = {
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   pin: '<path d="M9 3h6l-1 6 3 3H7l3-3z"/><path d="M12 12v9"/>',
   memory: '<path d="M6 3h12v18l-6-4-6 4z"/><path d="M9.5 9.5l1.8 1.8 3.4-3.6"/>',
+  schedules: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="M12 13v3l2 1.5"/>',
 };
 const icon = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ''}</svg>`;
 const NAV_MAIN = [['office', 'Văn phòng'], ['chat', 'Chat'], ['projects', 'Dự án'], ['inbox', 'Phê duyệt']];
-const NAV_EXTRA = [['council', 'Phòng tranh luận'], ['memory', 'Ghi nhớ'], ['kanban', 'Kanban'], ['agents', 'Đội AI'], ['code', 'Mã nguồn'], ['reports', 'Báo cáo'], ['audit', 'Nhật ký'], ['connectors', 'Kết nối'], ['store', 'AI Hub Store'], ['settings', 'Cài đặt']];
+const NAV_EXTRA = [['council', 'Phòng tranh luận'], ['schedules', 'Lịch hẹn'], ['memory', 'Ghi nhớ'], ['kanban', 'Kanban'], ['agents', 'Đội AI'], ['code', 'Mã nguồn'], ['reports', 'Báo cáo'], ['audit', 'Nhật ký'], ['connectors', 'Kết nối'], ['store', 'AI Hub Store'], ['settings', 'Cài đặt']];
 const BRAND = `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 14 16 5l11 9v13H5z" fill="#fff4df" stroke="#5a3d26" stroke-width="2" stroke-linejoin="round"/><rect x="13" y="18" width="6" height="9" rx="1" fill="#c0643c"/><circle cx="24" cy="9" r="4" fill="#7fb06c"/></svg>`;
 
 function buildNav() {
@@ -1760,6 +1761,146 @@ function storeAfter() {
   });
 }
 
+// =====================================================================================
+// LỊCH HẸN — Tác vụ tự động hàng ngày / hàng tuần / theo giờ hẹn
+// =====================================================================================
+let SCHEDULES = [];
+const FREQ_LABEL = { daily: 'Hàng ngày', weekly: 'Hàng tuần', hourly: 'Mỗi giờ', once: 'Một lần' };
+const DAY_NAMES = [[1, 'T2'], [2, 'T3'], [3, 'T4'], [4, 'T5'], [5, 'T6'], [6, 'T7'], [0, 'CN']];
+function schedSummary(s) {
+  if (s.frequency === 'hourly') return 'Mỗi giờ (đầu giờ)';
+  if (s.frequency === 'once') return `Một lần vào ${s.run_date || '?'} lúc ${s.time_hm}`;
+  if (s.frequency === 'weekly') {
+    const ds = (s.days || []).map((d) => DAY_NAMES.find(([n]) => n === d)?.[1]).filter(Boolean).join(', ');
+    return `Hàng tuần (${ds || 'T2–CN'}) lúc ${s.time_hm}`;
+  }
+  return `Hàng ngày lúc ${s.time_hm}`;
+}
+async function viewSchedules() {
+  SCHEDULES = await api('GET', '/api/schedules');
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const cliAgents = AGENTS.filter((a) => a.enabled && a.kind !== 'api' && a.kind !== 'manual');
+  const activeCount = SCHEDULES.filter((s) => s.enabled).length;
+  return `<h1>Tác vụ định kỳ & Lịch hẹn</h1><p class="sub">Tự động chạy các việc lặp lại hàng ngày, hàng tuần hoặc theo giờ hẹn (kiểm tra Zalo, tổng hợp công nợ, rà soát email, tạo dự án…). Máy chủ AI Hub cần đang mở khi tới giờ hẹn.</p>
+  <div class="grid" style="grid-template-columns:minmax(320px,430px) 1fr;align-items:start">
+    <div class="card leafy"><h2 id="sc-form-title">Tạo lịch hẹn mới</h2>
+      <form id="sc-form">
+        <input type="hidden" name="id">
+        <label>Tên tác vụ</label>
+        <input name="title" required maxlength="120" placeholder="vd: Kiểm tra tin chuyển tiền Zalo buổi sáng">
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+          <div><label>Tần suất</label><select name="frequency" id="sc-freq">
+            <option value="daily">Hàng ngày</option><option value="weekly">Hàng tuần</option>
+            <option value="hourly">Mỗi giờ</option><option value="once">Một lần theo ngày giờ</option>
+          </select></div>
+          <div id="sc-time-wrap"><label>Giờ chạy</label><input name="time_hm" type="time" value="07:45"></div>
+        </div>
+        <div id="sc-date-wrap" hidden><label>Ngày chạy</label><input name="run_date" type="date" value="${todayIso}"></div>
+        <div id="sc-days-wrap" hidden><label>Chọn các thứ trong tuần</label><div class="row" style="gap:8px">${DAY_NAMES.map(([n, lb]) => `<label style="margin:0;display:flex;gap:4px;align-items:center;color:var(--text)"><input type="checkbox" name="days" value="${n}" style="width:auto" ${n >= 1 && n <= 5 ? 'checked' : ''}> ${lb}</label>`).join('')}</div></div>
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+          <div><label>Hình thức thực hiện</label><select name="target">
+            <option value="chat">Hội thoại Chat riêng</option><option value="project">Tạo Dự án mới</option>
+          </select></div>
+          <div><label>AI phụ trách</label><select name="agent_id">
+            <option value="">Tự động (chia đều)</option>
+            ${cliAgents.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}
+          </select></div>
+        </div>
+        <label>Nội dung yêu cầu AI thực hiện</label>
+        <textarea name="prompt" required placeholder="vd: Truy cập Zalo báo các tin chuyển tiền gần đây và tổng hợp thành bảng."></textarea>
+        <div class="row" style="margin-top:10px"><button class="primary">Lưu lịch hẹn</button><button type="button" id="sc-reset">Làm trống</button></div>
+      </form>
+    </div>
+    <div class="card"><div class="row spread"><h2 style="margin:0">Danh sách lịch hẹn (${activeCount}/${SCHEDULES.length} đang bật)</h2></div>
+      ${SCHEDULES.length ? `<div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">${SCHEDULES.map((s) => `<div class="card" style="margin:0;padding:12px 14px">
+        <div class="row spread">
+          <div><b>${esc(s.title)}</b> <span class="pill ${s.enabled ? 'ok' : ''}">${esc(schedSummary(s))}</span> <span class="pill info">${s.target === 'project' ? 'Dự án' : 'Chat'}</span></div>
+          <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" style="width:auto" data-sc-toggle="${esc(s.id)}" ${s.enabled ? 'checked' : ''}> ${s.enabled ? 'Đang bật' : 'Tạm tắt'}</label>
+        </div>
+        <div class="small" style="margin:6px 0;white-space:pre-wrap">${esc(s.prompt)}</div>
+        <div class="small muted">
+          ${s.next_run_at ? `Lần chạy tới: <b>${fmtTime(s.next_run_at)}</b>` : 'Chưa có lịch chạy tiếp theo'}
+          ${s.last_run_at ? ` · Gần nhất: ${fmtTime(s.last_run_at)} (${s.run_count || 0} lần)` : ''}
+          ${s.agent_id ? ` · AI: ${esc(agentName(s.agent_id))}` : ' · AI: Tự động'}
+        </div>
+        ${s.last_note ? `<div class="small" style="color:${s.last_status === 'error' ? 'var(--bad)' : 'var(--ok)'};margin-top:3px">${esc(s.last_note)}</div>` : ''}
+        <div class="row" style="margin-top:8px">
+          <button type="button" class="primary" data-sc-run="${esc(s.id)}">Chạy ngay</button>
+          ${s.channel ? `<a class="btn" href="#/chat/${encodeURIComponent(s.channel)}">Mở kết quả</a>` : ''}
+          <button type="button" data-sc-edit="${esc(s.id)}">Sửa</button>
+          <button type="button" class="danger" data-sc-del="${esc(s.id)}">Xóa</button>
+        </div>
+      </div>`).join('')}</div>` : '<div class="empty">Chưa có tác vụ định kỳ nào. Hãy tạo lịch hẹn đầu tiên ở khung bên trái!</div>'}
+    </div>
+  </div>`;
+}
+function schedulesAfter() {
+  const form = $('#sc-form');
+  const freq = $('#sc-freq');
+  const syncFreq = () => {
+    const v = freq?.value || 'daily';
+    if ($('#sc-time-wrap')) $('#sc-time-wrap').hidden = v === 'hourly';
+    if ($('#sc-date-wrap')) $('#sc-date-wrap').hidden = v !== 'once';
+    if ($('#sc-days-wrap')) $('#sc-days-wrap').hidden = v !== 'weekly';
+  };
+  freq?.addEventListener('change', syncFreq);
+  syncFreq();
+  if (form) form.onsubmit = (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    const id = String(f.get('id') || '').trim();
+    const body = {
+      title: String(f.get('title') || '').trim(),
+      prompt: String(f.get('prompt') || '').trim(),
+      frequency: String(f.get('frequency') || 'daily'),
+      time_hm: String(f.get('time_hm') || '08:00'),
+      run_date: String(f.get('run_date') || ''),
+      days: f.getAll('days').map(Number),
+      target: String(f.get('target') || 'chat'),
+      agent_id: String(f.get('agent_id') || ''),
+    };
+    act(e.submitter, () => api(id ? 'PATCH' : 'POST', id ? `/api/schedules/${encodeURIComponent(id)}` : '/api/schedules', body),
+      id ? 'Đã cập nhật lịch hẹn' : 'Đã tạo lịch hẹn mới');
+  };
+  $('#sc-reset')?.addEventListener('click', () => {
+    form?.reset();
+    if (form) form.elements.id.value = '';
+    if ($('#sc-form-title')) $('#sc-form-title').textContent = 'Tạo lịch hẹn mới';
+    syncFreq();
+  });
+  $('#main')?.addEventListener('change', (e) => {
+    const id = e.target.dataset?.scToggle;
+    if (id) act(null, () => api('PATCH', `/api/schedules/${encodeURIComponent(id)}`, { enabled: e.target.checked }), e.target.checked ? 'Đã bật lịch hẹn' : 'Đã tắt lịch hẹn');
+  });
+  $('#main')?.addEventListener('click', (e) => {
+    const runBtn = e.target.closest('[data-sc-run]');
+    if (runBtn) return act(runBtn, () => api('POST', `/api/schedules/${encodeURIComponent(runBtn.dataset.scRun)}/run`, {}), 'Đã chạy tác vụ — bấm "Mở kết quả" để xem AI trả lời');
+    const editBtn = e.target.closest('[data-sc-edit]');
+    if (editBtn && form) {
+      const s = SCHEDULES.find((x) => x.id === editBtn.dataset.scEdit);
+      if (!s) return;
+      form.elements.id.value = s.id;
+      form.elements.title.value = s.title;
+      form.elements.prompt.value = s.prompt;
+      form.elements.frequency.value = s.frequency;
+      form.elements.time_hm.value = s.time_hm || '08:00';
+      if (s.run_date) form.elements.run_date.value = s.run_date;
+      form.elements.target.value = s.target || 'chat';
+      form.elements.agent_id.value = s.agent_id || '';
+      const ds = new Set(s.days || []);
+      form.querySelectorAll('input[name="days"]').forEach((cb) => { cb.checked = ds.has(Number(cb.value)); });
+      if ($('#sc-form-title')) $('#sc-form-title').textContent = 'Sửa lịch hẹn';
+      syncFreq();
+      form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    const delBtn = e.target.closest('[data-sc-del]');
+    if (delBtn && confirm('Xóa lịch hẹn này?')) {
+      act(delBtn, () => api('DELETE', `/api/schedules/${encodeURIComponent(delBtn.dataset.scDel)}`), 'Đã xóa lịch hẹn');
+    }
+  });
+}
+
 // ---------- Cài đặt ----------
 const APPEARANCE_STYLES = [
   { id: 'retro', label: 'Hoài cổ', swatches: ['#a7744c', '#fbf5ea', '#c0643c'] },
@@ -1847,6 +1988,7 @@ const VIEWS = {
   reports: { html: viewReports },
   audit: { html: viewAudit },
   memory: { html: viewMemory, after: memoryAfter, live: memoryLive },
+  schedules: { html: viewSchedules, after: schedulesAfter },
   connectors: { html: viewConnectors, after: connectorsAfter },
   store: { html: viewStore, after: storeAfter },
   settings: { html: viewSettings },
