@@ -51,6 +51,25 @@ window.Ambience = (() => {
       every(70, 380, () => { if (typing) blip(1800 + Math.random() * 900, 600, 0.03, 0.035, 'square'); });
     }
   }
+  function ping() {
+    try {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return;
+      const c = ctx || new C();
+      if (c.state === 'suspended') c.resume().catch(() => {});
+      const g = c.createGain();
+      g.gain.value = 0.08;
+      g.connect(c.destination);
+      const tone = (freq, delay, dur) => {
+        const o = c.createOscillator(); const eg = c.createGain(); const t = c.currentTime + delay;
+        o.type = 'sine'; o.frequency.setValueAtTime(freq, t);
+        eg.gain.setValueAtTime(0.0001, t); eg.gain.exponentialRampToValueAtTime(1, t + 0.015); eg.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(eg).connect(g); o.start(t); o.stop(t + dur + 0.02);
+      };
+      tone(880, 0, 0.14);
+      tone(1174.66, 0.09, 0.18);
+    } catch {}
+  }
   let typing = false;
-  return { set, setVolume: (v) => { if (master) master.gain.value = v; }, setTyping: (v) => { typing = !!v; }, get kind() { return kind; } };
+  return { set, ping, setVolume: (v) => { if (master) master.gain.value = v; }, setTyping: (v) => { typing = !!v; }, get kind() { return kind; } };
 })();

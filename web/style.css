@@ -185,6 +185,19 @@ tr:nth-child(even) td { background: rgba(245, 234, 216, .35); }
 dialog { border: 2px solid var(--line2); border-radius: var(--r); background: var(--panel); color: var(--text); width: min(740px, calc(100vw - 24px)); padding: 20px; box-shadow: 0 10px 30px rgba(60, 40, 20, .3); }
 dialog::backdrop { background: rgba(50, 35, 20, .45); }
 #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--paper); padding: 10px 18px; border-radius: 999px; z-index: 60; max-width: calc(100vw - 32px); font-weight: 700; }
+.notif-btn { margin-left: auto; position: relative; padding: 5px 8px; border-radius: 10px; background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .2); color: inherit; box-shadow: none; }
+.notif-btn:hover { background: rgba(255, 255, 255, .22); border-color: rgba(255, 255, 255, .35); }
+.notif-btn i { position: absolute; top: -5px; right: -5px; background: var(--bad); color: #fff; font-style: normal; font-size: 10.5px; font-weight: 800; border-radius: 999px; padding: 0 5px; line-height: 16px; min-width: 16px; text-align: center; }
+#notif-stack { position: fixed; top: 14px; right: 16px; z-index: 75; display: flex; flex-direction: column; gap: 8px; width: min(350px, calc(100vw - 24px)); pointer-events: none; }
+.notif-card { pointer-events: auto; background: var(--panel); color: var(--text); border: 2px solid var(--accent); border-radius: var(--r-sm); padding: 10px 12px; box-shadow: 0 10px 28px rgba(0, 0, 0, .24); animation: notifIn .22s ease-out; }
+.notif-card .nh { display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 13px; }
+.notif-card .nb { font-size: 12.5px; color: var(--muted); margin: 3px 0 6px; }
+@keyframes notifIn { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: translateX(0); } }
+#notif-panel { position: fixed; top: 56px; left: 236px; z-index: 70; width: min(370px, calc(100vw - 24px)); max-height: 75vh; overflow: auto; background: var(--panel); color: var(--text); border: 2px solid var(--line2); border-radius: var(--r); padding: 14px; box-shadow: 0 14px 36px rgba(0, 0, 0, .28); }
+.notif-item { padding: 8px 9px; border-radius: var(--r-sm); border-bottom: 1px dashed var(--line); cursor: pointer; }
+.notif-item:hover { background: var(--panel2); }
+.notif-item.unread { background: var(--accent-soft); }
+@media (max-width: 900px) { #notif-panel { left: 12px; top: 12px; } }
 .login { max-width: 440px; margin: 12vh auto; }
 
 /* ---------- Chat ---------- */

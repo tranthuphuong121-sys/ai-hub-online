@@ -27,6 +27,7 @@ const ICONS = {
   pin: '<path d="M9 3h6l-1 6 3 3H7l3-3z"/><path d="M12 12v9"/>',
   memory: '<path d="M6 3h12v18l-6-4-6 4z"/><path d="M9.5 9.5l1.8 1.8 3.4-3.6"/>',
   schedules: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="M12 13v3l2 1.5"/>',
+  bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
 };
 const icon = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ''}</svg>`;
 const NAV_MAIN = [['office', 'Văn phòng'], ['chat', 'Chat'], ['projects', 'Dự án'], ['inbox', 'Phê duyệt']];
@@ -35,13 +36,15 @@ const BRAND = `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 14 16 5l1
 
 function buildNav() {
   const link = ([k, t]) => `<a href="#/${k === 'chat' ? 'chat/general' : k}" data-nav="${k}">${icon(k)}<span>${t}</span>${k === 'inbox' ? '<i id="badge" hidden></i>' : ''}</a>`;
-  $('#nav').innerHTML = `<div class="brand">${BRAND}<span>AI Hub</span></div>${NAV_MAIN.map(link).join('')}
+  $('#nav').innerHTML = `<div class="brand">${BRAND}<span>AI Hub</span><button type="button" class="notif-btn" id="notif-btn" title="Thông báo">${icon('bell')}<i id="notif-badge" hidden></i></button></div>${NAV_MAIN.map(link).join('')}
     <a href="#" class="more" data-more>${icon('more')}<span>Khác</span></a><div class="sep"></div>
     <div class="extras">${NAV_EXTRA.map(link).join('')}</div><div class="live" id="live">Đang kết nối…</div>`;
   $('#nav').onclick = (e) => {
+    if (e.target.closest('#notif-btn')) { e.stopPropagation(); NOTIF.togglePanel(); return; }
     if (e.target.closest('[data-more]')) { e.preventDefault(); $('#nav').classList.toggle('open'); return; }
     if (e.target.closest('a')) $('#nav').classList.remove('open');
   };
+  NOTIF.syncChrome();
 }
 
 const STATUS = {
@@ -61,6 +64,238 @@ const av = (id, size = 22) => { const a = AGENTS.find((x) => x.id === id); retur
 const who = (id) => `${av(id)}<b>${esc(agentName(id))}</b>`;
 
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 4000); }
+
+// ---------- thông báo thời gian thực ----------
+const NOTIF = {
+  items: [],
+  sound: store.get('aihub_notif_sound', true),
+  seenApprovals: new Set(),
+  seenHandoffs: new Set(),
+  seenSchedules: new Map(),
+  seenMemories: new Set(),
+  lastKey: new Map(),
+  seeded: false,
+
+  ensureDom() {
+    if (!$('#notif-stack')) {
+      const s = document.createElement('div');
+      s.id = 'notif-stack';
+      document.body.appendChild(s);
+    }
+    if (!$('#notif-panel')) {
+      const p = document.createElement('div');
+      p.id = 'notif-panel';
+      p.hidden = true;
+      document.body.appendChild(p);
+      document.addEventListener('click', (e) => {
+        if (!p.hidden && !e.target.closest('#notif-panel') && !e.target.closest('#notif-btn')) p.hidden = true;
+      });
+    }
+  },
+
+  async seed() {
+    this.ensureDom();
+    if (this.seeded) return;
+    this.seeded = true;
+    try {
+      const [ap, ho, sc, mm] = await Promise.all([
+        api('GET', '/api/approvals').catch(() => []),
+        api('GET', '/api/handoffs').catch(() => []),
+        api('GET', '/api/schedules').catch(() => []),
+        api('GET', '/api/memory?status=proposed').catch(() => []),
+      ]);
+      ap.forEach((x) => this.seenApprovals.add(x.id));
+      ho.forEach((x) => this.seenHandoffs.add(x.id));
+      sc.forEach((x) => this.seenSchedules.set(x.id, x.last_run_at || ''));
+      (Array.isArray(mm) ? mm : []).forEach((x) => this.seenMemories.add(x.id));
+    } catch {}
+  },
+
+  unreadCount() { return this.items.filter((x) => !x.read).length; },
+
+  syncChrome() {
+    const n = this.unreadCount();
+    const b = $('#notif-badge');
+    if (b) { b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n); }
+    document.title = n ? `(${n}) AI Hub — Văn phòng AI` : 'AI Hub — Văn phòng AI';
+  },
+
+  markRead(id) {
+    const it = this.items.find((x) => x.id === id);
+    if (it && !it.read) { it.read = true; this.syncChrome(); if (!$('#notif-panel')?.hidden) this.renderPanel(); }
+  },
+
+  markAllRead() {
+    this.items.forEach((x) => { x.read = true; });
+    this.syncChrome();
+    if (!$('#notif-panel')?.hidden) this.renderPanel();
+  },
+
+  push({ key, title, body = '', href = '#/office', kind = 'info' }) {
+    this.ensureDom();
+    const nowMs = Date.now();
+    if (key && nowMs - (this.lastKey.get(key) || 0) < 5000) return;
+    if (key) this.lastKey.set(key, nowMs);
+
+    const item = { id: `${nowMs}-${Math.random().toString(36).slice(2, 6)}`, title, body, href, kind, at: new Date().toISOString(), read: false };
+    this.items.unshift(item);
+    if (this.items.length > 25) this.items.length = 25;
+    this.syncChrome();
+    if (!$('#notif-panel')?.hidden) this.renderPanel();
+    if (this.sound) window.Ambience?.ping?.();
+
+    const stack = $('#notif-stack');
+    if (stack) {
+      while (stack.children.length >= 4) stack.lastElementChild?.remove();
+      const card = document.createElement('div');
+      card.className = 'notif-card';
+      if (kind === 'bad') card.style.borderColor = 'var(--bad)';
+      else if (kind === 'warn') card.style.borderColor = 'var(--warn)';
+      else if (kind === 'ok') card.style.borderColor = 'var(--ok)';
+      card.innerHTML = `<div class="nh"><span>${esc(title)}</span><span class="small muted" style="margin-left:auto">${fmtShort(item.at)}</span></div>
+        ${body ? `<div class="nb">${esc(body)}</div>` : ''}
+        <div class="row"><button type="button" class="primary small" data-open>Mở</button><button type="button" class="small" data-dismiss>Đóng</button></div>`;
+      const remove = () => { clearTimeout(timer); card.remove(); };
+      let timer = setTimeout(remove, 8000);
+      card.onmouseenter = () => clearTimeout(timer);
+      card.onmouseleave = () => { timer = setTimeout(remove, 4000); };
+      card.querySelector('[data-open]').onclick = () => { this.markRead(item.id); remove(); if (item.href) location.hash = item.href; };
+      card.querySelector('[data-dismiss]').onclick = remove;
+      stack.prepend(card);
+    }
+
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        const n = new Notification(title, { body });
+        n.onclick = () => { window.focus(); this.markRead(item.id); if (item.href) location.hash = item.href; n.close(); };
+      } catch {}
+    }
+  },
+
+  togglePanel() {
+    this.ensureDom();
+    const p = $('#notif-panel');
+    p.hidden = !p.hidden;
+    if (!p.hidden) this.renderPanel();
+  },
+
+  renderPanel() {
+    this.ensureDom();
+    const p = $('#notif-panel');
+    const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+    const deskBtn = perm === 'default'
+      ? '<button type="button" class="small" id="notif-desk">Bật thông báo Windows</button>'
+      : perm === 'granted' ? '<span class="pill ok">Windows: Đã bật</span>'
+      : perm === 'denied' ? '<span class="pill">Windows: Đã chặn</span>' : '';
+    p.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <b style="font-size:15px">Thông báo ${this.unreadCount() ? `(${this.unreadCount()})` : ''}</b>
+        <div class="row" style="gap:6px">
+          ${this.items.length ? '<button type="button" class="small" id="notif-readall">Đã đọc hết</button>' : ''}
+          <button type="button" class="small" id="notif-test">Thử</button>
+          <button type="button" class="small" id="notif-close">×</button>
+        </div>
+      </div>
+      <div class="row" style="gap:10px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--line)">
+        <label class="small" style="display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="notif-sound" ${this.sound ? 'checked' : ''} style="width:auto"> Âm báo</label>
+        ${deskBtn}
+      </div>
+      ${this.items.length ? this.items.map((it) => `<div class="notif-item ${it.read ? '' : 'unread'}" data-nid="${esc(it.id)}">
+        <div class="row" style="justify-content:space-between;gap:6px"><b style="font-size:13px">${esc(it.title)}</b><span class="small muted">${fmtShort(it.at)}</span></div>
+        ${it.body ? `<div class="small muted" style="margin-top:2px">${esc(it.body)}</div>` : ''}
+      </div>`).join('') : '<div class="empty" style="padding:18px 8px">Chưa có thông báo mới.</div>'}`;
+
+    p.querySelector('#notif-close').onclick = () => { p.hidden = true; };
+    p.querySelector('#notif-readall')?.addEventListener('click', () => this.markAllRead());
+    p.querySelector('#notif-test').onclick = () => this.push({ title: 'Thông báo thử từ AI Hub', body: 'Khi có tin nhắn AI, lịch hẹn chạy xong hoặc mục chờ duyệt mới, thẻ sẽ hiện ở góc phải này.', href: location.hash || '#/office', kind: 'ok' });
+    p.querySelector('#notif-sound').onchange = (e) => { this.sound = e.target.checked; store.set('aihub_notif_sound', this.sound); };
+    p.querySelector('#notif-desk')?.addEventListener('click', async () => {
+      try {
+        const res = await Notification.requestPermission();
+        toast(res === 'granted' ? 'Đã bật thông báo Windows khi chuyển tab khác' : 'Trình duyệt chưa cấp quyền thông báo');
+        this.renderPanel();
+      } catch {}
+    });
+    p.querySelectorAll('.notif-item').forEach((el) => {
+      el.onclick = () => {
+        const it = this.items.find((x) => x.id === el.dataset.nid);
+        if (!it) return;
+        this.markRead(it.id);
+        p.hidden = true;
+        if (it.href) location.hash = it.href;
+      };
+    });
+  },
+
+  async handleEvent(ev) {
+    if (!ev?.type || ev.type === 'audit' || ev.type === 'live') return;
+    if (ev.type === 'chat' && ev.author && ev.author !== 'user' && ev.author !== 'system') {
+      const ch = ev.channel || 'general';
+      const onSame = !document.hidden && route[0] === 'chat' && (route[1] || 'general') === ch;
+      if (onSame) return;
+      const where = ch === 'general' ? 'Kênh chung' : ch.startsWith('dm:') ? 'Tin nhắn riêng' : 'Hội thoại';
+      this.push({ key: `chat:${ch}:${ev.author}`, title: `Tin nhắn mới từ ${agentName(ev.author)}`, body: `Trong ${where}`, href: `#/chat/${encodeURIComponent(ch)}` });
+      return;
+    }
+    if (ev.type === 'approval' || ev.type === 'handoff') {
+      const [ap, ho] = await refreshBadge();
+      for (const a of ap) {
+        if (!this.seenApprovals.has(a.id)) {
+          this.seenApprovals.add(a.id);
+          this.push({ key: `ap:${a.id}`, title: 'Cần phê duyệt mới', body: a.title || 'Có mục mới chờ bạn duyệt', href: '#/inbox', kind: 'warn' });
+        }
+      }
+      for (const h of ho) {
+        if (!this.seenHandoffs.has(h.id)) {
+          this.seenHandoffs.add(h.id);
+          this.push({ key: `ho:${h.id}`, title: 'Cần bàn giao thủ công', body: h.title || 'Có gói việc chờ gửi cho AI', href: '#/inbox', kind: 'warn' });
+        }
+      }
+      return;
+    }
+    if (ev.type === 'schedules') {
+      const list = await api('GET', '/api/schedules').catch(() => []);
+      for (const s of list) {
+        const prev = this.seenSchedules.get(s.id);
+        if (s.last_run_at && s.last_run_at !== prev) {
+          this.seenSchedules.set(s.id, s.last_run_at);
+          this.push({
+            key: `sched:${s.id}:${s.last_run_at}`,
+            title: `Lịch hẹn đã chạy: ${s.title}`,
+            body: `${s.last_status === 'error' ? 'Có lỗi khi chạy' : 'Đã hoàn thành'} · ${fmtShort(s.last_run_at)}`,
+            href: '#/schedules',
+            kind: s.last_status === 'error' ? 'bad' : 'ok',
+          });
+        } else if (prev === undefined) {
+          this.seenSchedules.set(s.id, s.last_run_at || '');
+        }
+      }
+      return;
+    }
+    if (ev.type === 'debate') {
+      if (!document.hidden && route[0] === 'council') return;
+      this.push({ key: `debate:${ev.id || ''}`, title: 'Cập nhật Phòng tranh luận', body: 'Hội đồng AI vừa cập nhật phiên thảo luận.', href: '#/council' });
+      return;
+    }
+    if (ev.type === 'project') {
+      if (!document.hidden && route[0] === 'project' && route[1] === ev.projectId) return;
+      this.push({ key: `proj:${ev.projectId || ''}`, title: 'Cập nhật dự án', body: 'Dự án vừa có tiến triển mới.', href: ev.projectId ? `#/project/${ev.projectId}` : '#/projects' });
+      return;
+    }
+    if (ev.type === 'bug') {
+      this.push({ key: `bug:${ev.projectId || ''}`, title: 'Phát hiện lỗi mới trong dự án', body: 'Đội AI vừa ghi nhận lỗi cần kiểm tra.', href: ev.projectId ? `#/project/${ev.projectId}` : '#/projects', kind: 'bad' });
+      return;
+    }
+    if (ev.type === 'memory') {
+      const mm = await api('GET', '/api/memory?status=proposed').catch(() => []);
+      for (const m of (Array.isArray(mm) ? mm : [])) {
+        if (!this.seenMemories.has(m.id)) {
+          this.seenMemories.add(m.id);
+          this.push({ key: `mem:${m.id}`, title: 'Đề xuất ghi nhớ mới', body: (m.content || '').slice(0, 90) || 'AI đề xuất lưu ghi nhớ mới.', href: '#/memory' });
+        }
+      }
+    }
+  },
+};
 
 class HubConnectionError extends Error {
   constructor(cause) {
@@ -124,7 +359,7 @@ function connectEvents() {
   es.onerror = () => { const l = $('#live'); if (l) { l.classList.remove('on'); l.textContent = 'Mất kết nối — đang thử lại'; } };
   es.onmessage = (m) => {
     let ev = {}; try { ev = JSON.parse(m.data); } catch {}
-    if (ev.type !== 'audit') scheduleActivity();
+    if (ev.type !== 'audit') { scheduleActivity(); NOTIF.handleEvent(ev); }
     const v = VIEWS[route[0]];
     if (v?.live) { clearTimeout(liveTimer); liveTimer = setTimeout(() => v.live(ev), 350); refreshBadge(); return; }
     if (ev.type === 'audit') return;
@@ -170,6 +405,7 @@ async function boot() {
   }
   pageDisconnected = false;
   buildNav();
+  NOTIF.seed();
   connectEvents();
   window.onhashchange = render;
   if (!location.hash || location.hash === '#/') location.hash = '#/office';
