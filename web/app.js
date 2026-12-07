@@ -669,6 +669,36 @@ function formatChatText(raw, isCouncil = false) {
     .join('\n');
   return html.replace(/\u0000B(\d+)\u0000/g, (_, i) => blocks[Number(i)] || '');
 }
+function msgUsageHtml(m) {
+  const u = m.meta?.usage;
+  const q = m.meta?.quota;
+  if (!u && !q) return '';
+  const parts = [];
+  if (u) {
+    if (u.input != null && u.output != null) {
+      parts.push(`Token: <b>${fmtTok(u.input)}</b> vào · <b>${fmtTok(u.output)}</b> ra (tổng ${fmtTok(u.total || (u.input + u.output))})`);
+    } else if (u.output != null) {
+      parts.push(`Token: <b>${fmtTok(u.output)}</b>`);
+    } else if (u.input != null) {
+      parts.push(`Token vào: <b>${fmtTok(u.input)}</b>`);
+    }
+  }
+  if (m.meta?.costUsd) parts.push(`$${Number(m.meta.costUsd).toFixed(4)}`);
+  if (q?.windows?.length) {
+    const ws = q.windows.map((w) => {
+      const p = Math.round(w.remainingPercent ?? 0);
+      const color = p < 20 ? 'var(--bad)' : p < 50 ? 'var(--warn)' : 'var(--ok)';
+      const tag = w.id === 'primary' ? '5h' : w.id === 'secondary' ? 'Tuần' : w.label;
+      return `${esc(tag)} <b style="color:${color}">${w.resetPassed ? '100%' : `${p}%`}</b>`;
+    }).join(' · ');
+    parts.push(`Hạn mức còn lại: ${ws}`);
+  } else if (q?.last5h?.runs) {
+    parts.push(`5h qua: <b>${q.last5h.runs}</b> lượt${q.last5h.tokens ? ` (${fmtTok(q.last5h.tokens)})` : ''}`);
+  }
+  if (!parts.length) return '';
+  return `<div class="small muted" style="margin-top:6px;padding-top:5px;border-top:1px dashed var(--line)">${parts.join(' · ')}</div>`;
+}
+
 function bubbleHtml(m, channel) {
   {
     if (m.author === 'user') return `<div class="bubble me" data-mid="${m.id}">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : m.meta?.phase === 'director' ? '<div class="by">Giám đốc can thiệp · đưa vào vòng kế tiếp</div>' : m.meta?.phase === 'topic' ? '<div class="by">Chủ đề tranh luận</div>' : ''}<span data-order-text>${esc(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}${memoryNoteHtml(m.meta?.userMemoryIds, true)}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)} · <button type="button" class="linkbtn" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button></div>
@@ -676,7 +706,7 @@ function bubbleHtml(m, channel) {
     if (m.author === 'system') return m.meta?.phase === 'round' ? `<div class="daysep debate-round"><span>${esc(m.content)}</span></div>` : `<div class="bubble sys">${esc(m.content)}</div>`;
     const verdict = m.meta?.phase === 'verdict';
     const conf = m.meta?.confidence ? ` · tin cậy: ${{ high: 'cao', medium: 'trung bình', low: 'thấp' }[m.meta.confidence] || m.meta.confidence}` : '';
-    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${memoryNoteHtml(m.meta?.memoryIds, false)}<div class="row bubble-tools">${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}<button type="button" class="ghost small" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button></div></div>`;
+    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${memoryNoteHtml(m.meta?.memoryIds, false)}${msgUsageHtml(m)}<div class="row bubble-tools">${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}<button type="button" class="ghost small" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button></div></div>`;
   }
 }
 

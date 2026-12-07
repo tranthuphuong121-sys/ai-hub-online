@@ -15,6 +15,7 @@ import { workspace, readContext, readSnapshot, snapshotContext, replaceText } fr
 import { classify, pickTopics, topicsOf, isTopic } from './chat-topics.js';
 import * as ZP from './zalo-personal.js';
 import * as INT from './integrations.js';
+import * as QUOTA from './quota.js';
 import * as SK from './skills.js';
 import * as DEBATE from './debate.js';
 import * as MEM from './memory.js';
@@ -190,6 +191,31 @@ function pickFallback(agent, tried, wantImage = false) {
   return pool.find((a) => a.provider === agent.provider) || pool[0] || null;
 }
 
+function usageMeta(agent, res) {
+  const out = {};
+  const inp = res?.usage?.input ?? null;
+  const outp = res?.usage?.output ?? null;
+  if (inp != null || outp != null) {
+    out.usage = { input: inp, output: outp, total: (inp || 0) + (outp || 0) };
+  }
+  if (res?.costUsd) out.costUsd = res.costUsd;
+  try {
+    const q = QUOTA.getAgentQuota(getAgent(agent.id) || agent);
+    if (q) {
+      out.quota = {
+        source: q.source,
+        windows: (q.windows || []).map((w) => ({
+          id: w.id, label: w.label, remainingPercent: w.remainingPercent, resetPassed: !!w.resetPassed,
+          ...(w.limit != null ? { remaining: w.remaining, limit: w.limit } : {}),
+        })),
+        last5h: q.usage?.last5h || null,
+        today: q.usage?.today || null,
+      };
+    }
+  } catch {}
+  return out;
+}
+
 async function answer(agent, prompt, channel, turn, edit, { allowFailover = false } = {}) {
   const tried = [agent.id];
   let cur = agent;
@@ -210,7 +236,7 @@ Sau đó trả lời ngắn bằng tiếng Việt mô tả ảnh đã tạo; kh�
       const images = newCodexImages(cur, startedAt);
       const text = res.text.replace(/\S*generated_images\S*/gi, '').trim();
       post(channel, cur.id, images.length ? text || 'Ảnh đã tạo:' : `${text}\n\n(Không tìm thấy tệp ảnh nào được tạo trong lượt này.)`,
-        { ...turn, agentId: cur.id, images });
+        { ...turn, agentId: cur.id, images, ...usageMeta(cur, res) });
       return;
     }
     if (edit && res?.ok) {
@@ -226,7 +252,7 @@ Sau đó trả lời ngắn bằng tiếng Việt mô tả ảnh đã tạo; kh�
         summary, agentId: cur.id, sourceId: turn.sourceId,
       });
       post(channel, cur.id, `${summary || 'Đã tạo đề xuất sửa tệp.'}\nMở Phê duyệt #${id} để xem đoạn thay đổi và quyết định.`,
-        { ...turn, approvalId: id });
+        { ...turn, approvalId: id, ...usageMeta(cur, res) });
       return;
     }
     if (res && !res.ok && allowFailover && !edit && ['quota', 'auth', 'timeout'].includes(res.errorKind)) {
@@ -242,7 +268,7 @@ Sau đó trả lời ngắn bằng tiếng Việt mô tả ảnh đã tạo; kh�
       // AI có thể đề xuất điều cần ghi nhớ (khối ```ghi-nho```) → tách khỏi câu trả lời, chờ Giám đốc chọn Nhớ / Bỏ qua.
       const { text, items } = MEM.extract(res.text);
       const memoryIds = items.length ? MEM.propose(items, { agentId: cur.id, sourceChannel: channel, sourceMessageId: turn.sourceId }) : [];
-      post(channel, cur.id, text || res.text.trim(), { ...turn, agentId: cur.id, ...(res.model ? { actualModel: res.model } : {}), ...(memoryIds.length ? { memoryIds } : {}) });
+      post(channel, cur.id, text || res.text.trim(), { ...turn, agentId: cur.id, ...(res.model ? { actualModel: res.model } : {}), ...(memoryIds.length ? { memoryIds } : {}), ...usageMeta(cur, res) });
     } else if (res) post(channel, 'system', `${cur.name} không trả lời được: ${res.error}`, { ...turn, agentId: cur.id });
     return;
   }
