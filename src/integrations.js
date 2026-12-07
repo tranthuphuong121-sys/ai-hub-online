@@ -346,16 +346,19 @@ function formatSheetTab(title, values, maxRows = 45) {
 
 export function needsComposioContext(text) {
   const t = String(text || '');
-  return /\b(gmail|email|mail|hộp thư|thư mới|google\s*sheets?|bảng tính|google\s*drive|drive|google\s*calendar|calendar|lịch họp)\b/i.test(t)
+  return /\b(gmail|email|mail|hộp thư|thư mới|google\s*sheets?|sheets?|bảng tính|google\s*drive|drive|google\s*calendar|calendar|lịch họp)\b/i.test(t)
     || /docs\.google\.com\/spreadsheets\/d\/[a-zA-Z0-9-_]+/.test(t);
 }
 
 // Tự động đọc dữ liệu thật từ Composio (Gmail, Google Sheets, Google Drive, Google Calendar) để cấp ngữ cảnh cho AI trong Chat.
-export async function composioChatContext(text) {
+export async function composioChatContext(text, threadText = '') {
   const t = String(text || '');
   const wantGmail = /\b(gmail|email|mail|hộp thư|thư mới)\b/i.test(t);
-  const sheetIds = Array.from(new Set(Array.from(t.matchAll(/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/g), (m) => m[1]))).slice(0, 2);
-  const wantSheets = sheetIds.length > 0 || /\b(google\s*sheets?|bảng tính)\b/i.test(t);
+  const extractSheetIds = (s) => Array.from(new Set(Array.from(String(s || '').matchAll(/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/g), (m) => m[1])));
+  let sheetIds = extractSheetIds(t);
+  const wantSheets = sheetIds.length > 0 || /\b(google\s*sheets?|sheets?|bảng tính)\b/i.test(t);
+  if (wantSheets && !sheetIds.length && threadText) sheetIds = extractSheetIds(threadText);
+  sheetIds = sheetIds.slice(0, 2);
   const wantDrive = /\b(google\s*drive|drive)\b/i.test(t);
   const wantCal = /\b(google\s*calendar|calendar|lịch họp)\b/i.test(t);
   if (!wantGmail && !wantSheets && !wantDrive && !wantCal) return '';
@@ -394,10 +397,10 @@ export async function composioChatContext(text) {
         const info = await composioExecute('GOOGLESHEETS_GET_SPREADSHEET_INFO', { spreadsheet_id: sid });
         const title = info.data?.properties?.title || sid;
         const allTabs = (info.data?.sheets || []).map((s) => s.properties?.title).filter(Boolean);
-        const low = t.toLowerCase();
+        const low = `${t}\n${threadText}`.toLowerCase();
         const matched = allTabs.filter((tab) => {
           const tl = tab.toLowerCase();
-          return low.includes(tl) || (/công nợ tổng/i.test(tl) && /công nợ tổng/i.test(t));
+          return low.includes(tl) || (/công nợ tổng/i.test(tl) && /công nợ tổng/i.test(low));
         });
         const pickedTabs = (matched.length ? matched : allTabs).slice(0, 4);
         // Đọc từng tab riêng với dải gọn A1:Z25 để Composio MCP trả nguyên mảng dữ liệu đầy đủ (không rút gọn preview).
