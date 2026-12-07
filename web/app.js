@@ -2170,16 +2170,30 @@ function renderUpdateCard(u) {
   </div>`;
 }
 
+function renderStartupCard(st) {
+  if (!st || !st.supported) return '<div class="card" id="sys-startup"><h2>Khởi động cùng Windows</h2><p class="small muted">Chỉ khả dụng khi máy chủ chạy trên Windows.</p></div>';
+  const badge = st.enabled ? '<span class="pill ok">Đang bật</span>' : '<span class="pill">Đang tắt</span>';
+  return `<div class="card" id="sys-startup"><div class="row spread"><h2 style="margin:0">Khởi động cùng Windows</h2>${badge}</div>
+    <p class="small muted">Tự động chạy ngầm máy chủ AI Hub mỗi khi mở máy Windows (không hiện cửa sổ đen), giúp <b>Lịch hẹn hàng ngày</b> và <span class="mono">http://localhost:4321</span> luôn sẵn sàng.</p>
+    <div class="row" style="margin:10px 0">
+      <button type="button" class="${st.enabled ? '' : 'primary'}" data-act="sys-startup" data-enabled="${st.enabled ? '0' : '1'}">${st.enabled ? 'Tắt khởi động cùng Windows' : 'Bật khởi động cùng Windows'}</button>
+    </div>
+    ${st.filePath ? `<div class="small muted">Tệp khởi động: <span class="mono">${esc(st.filePath)}</span></div>` : ''}
+  </div>`;
+}
+
 async function viewSettings() {
-  const [{ settings: s, secrets }, grants, updates] = await Promise.all([
+  const [{ settings: s, secrets }, grants, updates, startup] = await Promise.all([
     api('GET', '/api/settings'),
     api('GET', '/api/workspace-grants').catch(() => null),
     api('GET', '/api/system/updates').catch(() => null),
+    api('GET', '/api/system/startup').catch(() => null),
   ]);
   const f = (k, label, v) => `<div><label>${label}</label><input name="${k}" type="number" value="${esc(v)}"></div>`;
   const theme = store.get('aihub_theme', 'auto');
-  return `<h1>Cài đặt</h1><p class="sub">Cập nhật phiên bản, giới hạn tự động hóa, ngân sách mặc định, giao diện và API key (tùy chọn).</p>
+  return `<h1>Cài đặt</h1><p class="sub">Cập nhật phiên bản, khởi động cùng Windows, giới hạn tự động hóa, ngân sách mặc định, giao diện và API key (tùy chọn).</p>
   ${renderUpdateCard(updates)}
+  ${renderStartupCard(startup)}
   <div class="card"><h2>Quyền hệ thống</h2><p class="small muted">Quyền đọc theo tệp được yêu cầu từ Chat và xem xét tại <a href="#/inbox">Phê duyệt</a>.</p>
     ${grants ? grants.map((g) => `<div class="row spread"><span>${esc(agentName(g.agent_id))} · ${esc(g.name)} / ${esc(g.file)} · ${esc(g.channel)} · ${g.remaining ? 'Một lượt' : 'Đến ' + fmtTime(g.expires_at)}</span>
     <button data-act="revoke-grant" data-id="${g.id}">Thu hồi</button></div>`).join('') || '<p class="small">Chưa có quyền đang hoạt động.</p>' : '<p class="small">Mở trên máy chạy Hub để quản lý quyền.</p>'}</div>
@@ -2290,6 +2304,12 @@ function bindCommon() {
       const r = await api('POST', '/api/system/update', {});
       if (r.updates) $('#sys-updates')?.replaceWith(Object.assign(document.createElement('div'), { innerHTML: renderUpdateCard(r.updates) }).firstElementChild);
       toast(r.updated ? (r.needsRestart ? `Đã cập nhật lên ${r.after} — hãy khởi động lại Mo-AI-Hub.cmd để áp dụng toàn bộ thay đổi` : `Đã cập nhật lên ${r.after} — bấm Ctrl+F5 để nạp giao diện mới`) : 'Đã là phiên bản mới nhất');
+    }, null, false);
+    if (a === 'sys-startup') act(el, async () => {
+      const enabled = el.dataset.enabled === '1';
+      const r = await api('POST', '/api/system/startup', { enabled });
+      $('#sys-startup')?.replaceWith(Object.assign(document.createElement('div'), { innerHTML: renderStartupCard(r) }).firstElementChild);
+      toast(r.enabled ? 'Đã bật tự khởi động AI Hub cùng Windows' : 'Đã tắt khởi động cùng Windows');
     }, null, false);
     if (a === 'proj') { if (el.dataset.a === 'cancel' && !confirm('Hủy toàn bộ dự án? Các nhiệm vụ đang chạy sẽ dừng ở lượt kế tiếp.')) return; act(el, () => api('POST', `/api/projects/${pid}/${el.dataset.a}`)); }
     if (a === 'replan') act(el, () => api('POST', `/api/projects/${pid}/replan`), 'Đang lập lại kế hoạch');

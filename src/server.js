@@ -20,6 +20,7 @@ import * as INT from './integrations.js';
 import * as ZP from './zalo-personal.js';
 import * as SK from './skills.js';
 import * as SCHED from './schedules.js';
+import * as STARTUP from './startup.js';
 import * as DEBATE from './debate.js';
 import * as LIVE from './live.js';
 import * as MEM from './memory.js';
@@ -327,6 +328,13 @@ const routes = [
   ['DELETE', /^\/api\/schedules\/([\w-]+)$/, (req, m) => SCHED.deleteSchedule(m[1])],
   ['GET', /^\/api\/system\/updates$/, (req, m, body, url) => systemUpdates(url.searchParams.get('fetch') !== '0')],
   ['POST', /^\/api\/system\/update$/, (req) => { CW.localOnly(req); return systemUpdatePull(); }],
+  ['GET', /^\/api\/system\/startup$/, () => STARTUP.getStartupStatus()],
+  ['POST', /^\/api\/system\/startup$/, (req, m, body) => {
+    CW.localOnly(req);
+    const r = STARTUP.setStartupEnabled(Boolean(body?.enabled));
+    audit(null, null, 'user', 'system.startup', { enabled: r.enabled });
+    return r;
+  }],
   ['GET', /^\/api\/memory$/, () => all('SELECT * FROM memory ORDER BY id DESC LIMIT 200')],
   ['GET', /^\/api\/settings$/, () => ({ settings: getSettings(), secrets: maskedSecrets() })],
   ['PUT', /^\/api\/settings$/, (req, m, body) => {
