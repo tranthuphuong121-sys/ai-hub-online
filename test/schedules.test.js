@@ -53,3 +53,29 @@ test('CRUD tác vụ định kỳ: tạo, bật/tắt, sửa giờ và xóa sạ
     if (created?.id) deleteSchedule(created.id);
   }
 });
+
+test('Các lịch hẹn cùng tên/nội dung dùng chung 1 hội thoại chat duy nhất', () => {
+  let first;
+  let second;
+  try {
+    first = createSchedule({
+      title: 'Báo cáo công nợ định kỳ Test',
+      prompt: 'Kiểm tra công nợ buổi sáng',
+      frequency: 'daily',
+      time_hm: '08:00',
+      target: 'chat',
+    });
+    second = createSchedule({
+      title: '  báo cáo công nợ định kỳ test ',
+      prompt: 'Kiểm tra công nợ buổi chiều',
+      frequency: 'daily',
+      time_hm: '13:30',
+      target: 'chat',
+    });
+    assert.ok(first.channel.startsWith('thread:'));
+    assert.equal(second.channel, first.channel);
+  } finally {
+    if (second?.id) deleteSchedule(second.id);
+    if (first?.id) deleteSchedule(first.id);
+  }
+});

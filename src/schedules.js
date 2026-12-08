@@ -84,6 +84,26 @@ export function getSchedule(id) {
   return r ? { ...r, enabled: !!r.enabled, days: parseDays(r.days_of_week) } : null;
 }
 
+function normTitle(t) {
+  return String(t || '').replace(/^\[Lịch hẹn\]\s*/i, '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export function resolveScheduleChannel(title, fallbackId, currentChannel = '') {
+  if (/^thread:[\w-]+$/.test(String(currentChannel || ''))) return currentChannel;
+  const key = normTitle(title);
+  if (key) {
+    // 1. Tái sử dụng hội thoại của lịch hẹn khác có cùng nội dung/tên
+    const sameSched = all("SELECT title, channel FROM schedules WHERE target = 'chat' AND channel LIKE 'thread:%' ORDER BY updated_at DESC")
+      .find((r) => normTitle(r.title) === key && /^thread:[\w-]+$/.test(r.channel));
+    if (sameSched) return sameSched.channel;
+    // 2. Tái sử dụng hội thoại đã tồn tại trong chat_threads có cùng tên (kể cả khi tạo lại lịch hẹn)
+    const sameThread = all('SELECT id, title FROM chat_threads ORDER BY updated_at DESC')
+      .find((r) => normTitle(r.title) === key);
+    if (sameThread) return `thread:${sameThread.id}`;
+  }
+  return `thread:sched_${fallbackId}`;
+}
+
 export function createSchedule(input = {}) {
   const title = String(input.title || '').trim().slice(0, 120);
   const prompt = String(input.prompt || '').trim().slice(0, 8000);
@@ -97,7 +117,7 @@ export function createSchedule(input = {}) {
   if (frequency === 'once' && !/^\d{4}-\d{2}-\d{2}$/.test(runDate)) throw new Error('Chọn ngày chạy hợp lệ (YYYY-MM-DD)');
   const agentId = String(input.agent_id || input.agentId || '').trim();
   const id = uid('sc_');
-  const channel = target === 'chat' ? `thread:sched_${id}` : '';
+  const channel = target === 'chat' ? resolveScheduleChannel(title, id) : '';
   const enabled = input.enabled === false ? 0 : 1;
   const ts = now();
   const nextRun = computeNextRun({ frequency, time_hm: timeHm, days_of_week: days, run_date: runDate, enabled }, ts);
@@ -125,11 +145,15 @@ export function updateSchedule(id, patch = {}) {
   const runDate = patch.run_date !== undefined || patch.runDate !== undefined ? String(patch.run_date ?? patch.runDate ?? '').trim() : cur.run_date;
   const agentId = patch.agent_id !== undefined || patch.agentId !== undefined ? String(patch.agent_id ?? patch.agentId ?? '').trim() : cur.agent_id;
   const enabled = patch.enabled !== undefined ? (patch.enabled ? 1 : 0) : cur.enabled;
-  const channel = target === 'chat' ? (cur.channel || `thread:sched_${id}`) : '';
+  const channel = target === 'chat' ? resolveScheduleChannel(title, id, cur.channel) : '';
   const ts = now();
   const nextRun = computeNextRun({ frequency, time_hm: timeHm, days_of_week: days, run_date: runDate, enabled }, ts);
   run(`UPDATE schedules SET title=?, prompt=?, target=?, channel=?, agent_id=?, frequency=?, time_hm=?, days_of_week=?, run_date=?, enabled=?, next_run_at=?, updated_at=? WHERE id=?`,
     title, prompt, target, channel, agentId, frequency, timeHm, days, runDate, enabled, nextRun, ts, id);
+  if (target === 'chat' && channel.startsWith('thread:') && title !== cur.title) {
+    const tid = channel.slice(7);
+    run('UPDATE chat_threads SET title = ?, updated_at = ? WHERE id = ?', `[Lịch hẹn] ${title}`, ts, tid);
+  }
   audit(null, null, 'user', 'schedule.update', { id, enabled: !!enabled, frequency, timeHm });
   emit('schedules', { id });
   return getSchedule(id);
@@ -161,10 +185,12 @@ export async function runSchedule(id, manual = false) {
       const p = await O.createProject({ title: `${s.title} (${new Date(ts).toLocaleDateString('vi-VN')})`, goal: s.prompt });
       note = `Đã tạo dự án ${p.id}`;
     } else {
-      const threadId = `sched_${s.id}`;
-      const channel = `thread:${threadId}`;
+      const channel = resolveScheduleChannel(s.title, s.id, s.channel);
+      const threadId = channel.slice(7);
+      if (s.channel !== channel) run('UPDATE schedules SET channel = ? WHERE id = ?', channel, id);
       const exists = get('SELECT 1 FROM chat_threads WHERE id = ?', threadId);
       if (!exists) run('INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES (?,?,?,?)', threadId, `[Lịch hẹn] ${s.title}`, ts, ts);
+      else run('UPDATE chat_threads SET updated_at = ? WHERE id = ?', ts, threadId);
       CHAT.send(channel, s.prompt, { via: 'schedule', scheduleId: s.id, scheduleTitle: s.title }, { agentId: s.agent_id || undefined });
       note = `Đã gửi vào hội thoại ${channel}`;
     }
