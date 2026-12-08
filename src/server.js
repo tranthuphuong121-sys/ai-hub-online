@@ -80,6 +80,13 @@ async function systemUpdates(doFetch = true) {
   const version = countOut ? `${maj}.${min}.${countOut}` : baseVer;
   return { version, branch, current, behind: incoming.length, incoming, recent, dirty, fetchError };
 }
+async function currentAppVersion() {
+  const count = await runCmd('git', ['rev-list', '--count', 'HEAD']).then((s) => Number(s.trim()) || 0).catch(() => 0);
+  let baseVer = '0.2.0';
+  try { baseVer = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || baseVer; } catch {}
+  const [maj = '0', min = '2'] = baseVer.split('.');
+  return count ? `${maj}.${min}.${count}` : baseVer;
+}
 async function systemUpdatePull() {
   const before = (await runCmd('git', ['rev-parse', '--short', 'HEAD'])).trim();
   const dirty = (await runCmd('git', ['status', '--porcelain'])).trim();
@@ -133,7 +140,7 @@ async function projectDetail(id) {
 }
 
 const routes = [
-  ['GET', /^\/api\/meta$/, () => ({ skills: SKILLS, providers: Object.fromEntries(Object.entries(PROVIDERS).map(([k, v]) => [k, { label: v.label, kind: v.kind, secret: v.secret }])) })],
+  ['GET', /^\/api\/meta$/, async () => ({ version: await currentAppVersion(), skills: SKILLS, providers: Object.fromEntries(Object.entries(PROVIDERS).map(([k, v]) => [k, { label: v.label, kind: v.kind, secret: v.secret }])) })],
   ['GET', /^\/api\/agents$/, () => listAgentViews()],
   // Thêm tài khoản thứ 2, 3… cho cùng một CLI: tạo AI mới dùng hồ sơ đăng nhập riêng.
   ['POST', /^\/api\/agents\/([\w-]+)\/add-account$/, async (req, m) => {

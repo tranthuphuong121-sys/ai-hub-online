@@ -36,11 +36,12 @@ const BRAND = `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 14 16 5l1
 
 function buildNav() {
   const link = ([k, t]) => `<a href="#/${k === 'chat' ? 'chat/general' : k}" data-nav="${k}">${icon(k)}<span>${t}</span>${k === 'inbox' ? '<i id="badge" hidden></i>' : ''}</a>`;
-  $('#nav').innerHTML = `<div class="brand">${BRAND}<span>AI Hub</span><button type="button" class="notif-btn" id="notif-btn" title="Thông báo">${icon('bell')}<i id="notif-badge" hidden></i></button></div>${NAV_MAIN.map(link).join('')}
+  $('#nav').innerHTML = `<div class="brand">${BRAND}<div class="brand-txt"><span>AI Hub</span>${META?.version ? `<small class="brand-ver" title="Xem cập nhật phiên bản">v${esc(META.version)}</small>` : ''}</div><button type="button" class="notif-btn" id="notif-btn" title="Thông báo">${icon('bell')}<i id="notif-badge" hidden></i></button></div>${NAV_MAIN.map(link).join('')}
     <a href="#" class="more" data-more>${icon('more')}<span>Khác</span></a><div class="sep"></div>
     <div class="extras">${NAV_EXTRA.map(link).join('')}</div><div class="live" id="live">Đang kết nối…</div>`;
   $('#nav').onclick = (e) => {
     if (e.target.closest('#notif-btn')) { e.stopPropagation(); NOTIF.togglePanel(); return; }
+    if (e.target.closest('.brand-ver')) { location.hash = '#/settings'; return; }
     if (e.target.closest('[data-more]')) { e.preventDefault(); $('#nav').classList.toggle('open'); return; }
     if (e.target.closest('a')) $('#nav').classList.remove('open');
   };
