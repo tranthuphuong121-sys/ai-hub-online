@@ -187,28 +187,41 @@ export async function threads(force = false) {
   if (!force && threadCache.data.length && Date.now() - threadCache.at < 60000) return threadCache.data;
   const a = await ensureApi();
   const list = [];
+  // Ưu tiên nạp danh sách Nhóm trước (theo từng lô 40) để không bao giờ bị danh sách bạn bè cắt mất tên nhóm.
+  try {
+    const groups = await a.getAllGroups();
+    const allGids = Object.keys(groups?.gridVerMap || {}).slice(0, 200);
+    for (let i = 0; i < allGids.length; i += 40) {
+      const batch = allGids.slice(i, i + 40);
+      try {
+        const info = await a.getGroupInfo(batch);
+        const map = info?.gridInfoMap || {};
+        for (const gid of batch) {
+          const g = map[gid];
+          list.push({ id: String(gid), name: g?.name || `Nhóm ${gid}`, type: 1 });
+        }
+      } catch {}
+    }
+  } catch {}
   try {
     const friends = await a.getAllFriends();
-    for (const f of Array.isArray(friends) ? friends : []) {
+    for (const f of (Array.isArray(friends) ? friends : []).slice(0, 300)) {
       const id = String(f.userId || f.uid || '');
       if (id) list.push({ id, name: f.displayName || f.zaloName || id, type: 0 });
     }
   } catch {}
-  try {
-    const groups = await a.getAllGroups();
-    const gids = Object.keys(groups?.gridVerMap || {}).slice(0, 40);
-    if (gids.length) {
-      const info = await a.getGroupInfo(gids);
-      const map = info?.gridInfoMap || {};
-      for (const gid of gids) {
-        const g = map[gid];
-        list.push({ id: String(gid), name: g?.name || `Nhóm ${gid}`, type: 1 });
-      }
-    }
-  } catch {}
-  threadCache = { at: Date.now(), data: list.slice(0, 100) };
+  threadCache = { at: Date.now(), data: list };
   return threadCache.data;
 }
+
+const normVi = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().trim();
+const isNoiseMsg = (content) => {
+  const c = String(content || '').trim();
+  if (!c) return true;
+  if (/^https?:\/\/\S+\.(?:jpg|jpeg|png|webp|gif)(?:\?\S*)?$/i.test(c)) return true;
+  if (/s\.shopee\.vn|shp\.ee|lazada\.vn\/s\./i.test(c)) return true;
+  return false;
+};
 
 export async function chatContext(query = '') {
   const s = readSession();
@@ -217,24 +230,64 @@ export async function chatContext(query = '') {
   const thList = await threads().catch(() => []);
   const nameById = new Map(thList.map((t) => [t.id, t.name]));
   const total = all('SELECT COUNT(*) n FROM zalo_personal_msgs')[0]?.n || 0;
-  const keywords = String(query).toLowerCase().match(/[\p{L}\d]{2,}/gu)?.filter((w) => !['zalo', 'xem', 'tim', 'bao', 'cac', 'tin', 'gan', 'day', 'thu', 'truy', 'cap'].includes(w)) || [];
-  let rows = [];
-  if (keywords.length) {
-    const like = keywords.slice(0, 4).map(() => 'LOWER(content) LIKE ?').join(' OR ');
-    rows = all(`SELECT * FROM zalo_personal_msgs WHERE ${like} ORDER BY ts DESC LIMIT 35`, ...keywords.slice(0, 4).map((k) => `%${k}%`));
+  const qNorm = normVi(query);
+  const since48h = Date.now() - 48 * 3600000;
+
+  const picked = [];
+  const seen = new Set();
+  const addRows = (arr, maxAdd = 25, allowNoise = false) => {
+    let n = 0;
+    for (const r of arr || []) {
+      if (seen.has(r.msg_id)) continue;
+      if (!allowNoise && isNoiseMsg(r.content)) continue;
+      seen.add(r.msg_id);
+      picked.push(r);
+      if (++n >= maxAdd) break;
+    }
+  };
+
+  // 1. Ưu tiên cao nhất: các nhóm được nhắc tên trong câu hỏi (vd: "nhóm Báo tiền" -> "NHÓM BÁO TIỀN").
+  const matchedGroups = thList.filter((t) => {
+    if (t.type !== 1) return false;
+    const gNorm = normVi(t.name);
+    if (gNorm.length < 3) return false;
+    const stripped = gNorm.replace(/^nhom\s+/, '');
+    return qNorm.includes(gNorm) || (stripped.length >= 4 && qNorm.includes(stripped));
+  });
+  for (const g of matchedGroups.slice(0, 5)) {
+    const gRows = all('SELECT * FROM zalo_personal_msgs WHERE thread_id = ? ORDER BY ts DESC LIMIT 25', g.id);
+    addRows(gRows, 20, false);
   }
-  const recent = all('SELECT * FROM zalo_personal_msgs ORDER BY ts DESC LIMIT 35');
-  const seen = new Set(rows.map((r) => r.msg_id));
-  for (const r of recent) if (!seen.has(r.msg_id) && rows.length < 50) rows.push(r);
+
+  // 2. Nếu câu hỏi liên quan tiền / thanh toán / công nợ: luôn kéo các tin biến động số dư ngân hàng 48h qua.
+  if (/tien|thanh toan|cong no|chuyen khoan|hoa don|bao tien|thu chi|ngan hang/i.test(qNorm)) {
+    const bankRows = all(
+      `SELECT * FROM zalo_personal_msgs WHERE ts >= ? AND (
+        content LIKE '%VND%' OR content LIKE '%GD:%' OR content LIKE '%SDC:%'
+        OR LOWER(content) LIKE '%vietinbank%' OR LOWER(content) LIKE '%vietcombank%'
+        OR LOWER(content) LIKE '%bidv%' OR LOWER(content) LIKE '%techcombank%'
+        OR LOWER(content) LIKE '%mbbank%' OR LOWER(content) LIKE '%chuyển khoản%'
+        OR LOWER(content) LIKE '%báo tiền%' OR LOWER(content) LIKE '%chuyển tiền%'
+      ) ORDER BY ts DESC LIMIT 30`,
+      since48h,
+    );
+    addRows(bankRows, 20, false);
+  }
+
+  // 3. Tin nhắn chữ gần nhất (đã lọc bỏ link ảnh trần và tin rác Shopee để không trôi tin công việc).
+  const recent = all('SELECT * FROM zalo_personal_msgs ORDER BY ts DESC LIMIT 200');
+  addRows(recent, Math.max(25, 65 - picked.length), false);
+
+  picked.sort((a, b) => b.ts - a.ts);
   const fmtTs = (ts) => new Date(ts).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  const lines = rows.map((r) => {
+  const lines = picked.slice(0, 65).map((r) => {
     const where = nameById.get(r.thread_id) || (r.thread_type ? `Nhóm ${r.thread_id}` : r.sender_name || r.thread_id);
     const who = r.sender_name ? `${r.sender_name}: ` : '';
-    return `- [${fmtTs(r.ts)}] [${where}] ${who}${r.content.slice(0, 300)}`;
+    return `- [${fmtTs(r.ts)}] [${where}] ${who}${r.content.slice(0, 320)}`;
   });
   return `\n## Dữ liệu Zalo cá nhân đang kết nối (tài khoản: ${s.name || s.ownId || 'Zalo'})
-Đã đồng bộ ${total} tin nhắn gần đây trong bộ đệm AI Hub (cùng ${thList.length} bạn bè/nhóm).
-${lines.length ? `Các tin nhắn liên quan / gần nhất:\n${lines.join('\n')}` : 'Chưa có tin nhắn nào được đồng bộ từ Zalo về bộ đệm (Zalo chỉ gửi tin mới và một phần lịch sử gần đây sau khi kết nối; hãy chờ có tin mới hoặc mở lại sau ít phút).'}
+Đã đồng bộ ${total} tin nhắn trong bộ đệm AI Hub (${thList.filter((t) => t.type === 1).length} nhóm, ${thList.filter((t) => t.type === 0).length} liên hệ).${matchedGroups.length ? ` Nhóm khớp yêu cầu: ${matchedGroups.map((g) => g.name).join(', ')}.` : ''}
+${lines.length ? `Các tin nhắn quan trọng / gần nhất (đã lọc bỏ link ảnh trần & quảng cáo Shopee):\n${lines.join('\n')}` : 'Chưa có tin nhắn nào được đồng bộ từ Zalo về bộ đệm.'}
 Lưu ý: Chỉ tổng hợp dựa trên các tin nhắn có thật ở trên, tuyệt đối không bịa thêm tin nhắn.`;
 }
 
