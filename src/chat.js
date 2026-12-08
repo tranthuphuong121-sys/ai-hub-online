@@ -12,7 +12,7 @@ import { extractJson } from './prompts.js';
 import * as LIVE from './live.js';
 import { createProject, onHandoffResolved, requestApproval } from './orchestrator.js';
 import { workspace, readContext, readSnapshot, snapshotContext, replaceText } from './chat-workspace.js';
-import { classify, pickTopics, topicsOf, isTopic } from './chat-topics.js';
+import { classify, pickTopics, primaryTopic, topicsOf, isTopic } from './chat-topics.js';
 import * as ZP from './zalo-personal.js';
 import * as INT from './integrations.js';
 import * as QUOTA from './quota.js';
@@ -470,8 +470,11 @@ export function send(channel, text, meta = {}, options = {}) {
     ...(options.compare ? { compare: true, compareId: `cmp_${Date.now().toString(36)}` } : {}),
     ...(w ? { workspaceName: w.name, workspaceMode: edit ? 'propose' : 'read' } : {}) };
   Object.defineProperty(turn, 'text', { value: t, enumerable: false }); // chỉ dùng nội bộ, không lưu vào meta
-  // Mọi kênh chat đều tự gắn lĩnh vực cụ thể cho lượt hỏi và câu trả lời.
-  turn.topics = pickTopics(t, channel === 'general' ? topic : undefined);
+  // Mọi kênh chat đều tự gắn lĩnh vực cụ thể cho lượt hỏi và câu trả lời (đưa lĩnh vực chính lên đầu).
+  const matchedTopics = pickTopics(t, channel === 'general' ? topic : undefined);
+  const mainTopic = primaryTopic(t, channel === 'general' ? topic : undefined);
+  turn.topics = [mainTopic, ...matchedTopics.filter((k) => k !== mainTopic)];
+  turn.primaryTopic = mainTopic;
   turn.sourceId = post(channel, 'user', t, turn);
   // "Hãy nhớ …", "từ nay …" → ghi nhớ ngay theo lời người dùng.
   try {

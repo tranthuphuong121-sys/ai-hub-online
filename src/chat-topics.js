@@ -17,7 +17,7 @@ const CORE_TOPICS = [
   ['business', 'Nghiệp vụ', /nghiệp vụ|kinh doanh|doanh thu|quy trình|khách hàng|hợp đồng|báo giá|dự toán|chào thầu|nhà cung cấp|đơn hàng|chuyển phát nhanh|giao hàng|tiến độ|kế hoạch|kiểm soát|tổng kết|lịch hẹn|lịch họp|công việc|dự án|bàn giao|đối tác|vận hành/iu],
   ['documentation', 'Tài liệu', /tài liệu|soạn thảo|hướng dẫn|báo cáo|\breadme\b|văn bản|công văn|biên bản|tờ trình|hồ sơ|thủ tục|hành chính|phòng 1 cửa|một cửa|ubnd|xã|phường|giấy tờ|chứng nhận|đăng ký|pháp lý|nghị định|thông tư|luật/iu],
   ['life', 'Đời sống', /gia đình|con cái|sinh con|mấy con|bé gái|bé trai|\bcon\b.*\btuổi\b|nhà cửa|nuôi dạy|tâm lý|hôn nhân|thời tiết|giải trí|thể thao|phim|nhạc/iu],
-  ['coding', 'Lập trình', /lập trình|mã nguồn|javascript|python|\bcode\b|\bapi\b|\bsql\b|phần mềm|ứng dụng|\bhub\b|\bscript\b|hệ thống|tài khoản|cài đặt|tích hợp|tự động|webhook|telegram|ollama|google sheet|excel|zalo|gmail|máy tính|điện thoại|\bapp\b|\bweb\b/iu],
+  ['coding', 'Lập trình', /lập trình|mã nguồn|javascript|python|\bcode\b|\bapi\b|\bsql\b|phần mềm|ứng dụng|\bhub\b|\bscript\b|hệ thống|tài khoản|cài đặt|tích hợp|tự động|webhook|telegram|ollama|google sheet|excel|zalo|gmail|máy tính|\bapp\b|\bweb\b/iu],
   ['testing', 'Kiểm thử', /kiểm thử|kiểm tra lỗi|\btest\b|\bdebug\b|\bbug\b|sửa lỗi|khắc phục|lỗi hệ thống|không hoạt động|bị lỗi/iu],
   ['research', 'Nghiên cứu', /nghiên cứu|tìm hiểu|tìm kiếm|tra cứu|nguồn dẫn|so sánh|phân tích|đánh giá|tư vấn|lựa chọn|nên chọn|nên dùng|nên làm|tại sao|như thế nào|kinh nghiệm|gợi ý|đề xuất/iu],
   ['creative', 'Sáng tạo', /sáng tạo|thiết kế|giao diện|hình ảnh|ý tưởng|(?:^|\s)vẽ(?=$|[\s,.!?:])|bức (?:ảnh|tranh|hình)|tấm (?:ảnh|hình)|tạo ảnh|\blogo\b|poster|banner|video|viết bài|màu sắc/iu],
