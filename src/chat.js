@@ -470,15 +470,15 @@ export function send(channel, text, meta = {}, options = {}) {
     ...(options.compare ? { compare: true, compareId: `cmp_${Date.now().toString(36)}` } : {}),
     ...(w ? { workspaceName: w.name, workspaceMode: edit ? 'propose' : 'read' } : {}) };
   Object.defineProperty(turn, 'text', { value: t, enumerable: false }); // chỉ dùng nội bộ, không lưu vào meta
-  // Chat chung tự xếp theo lĩnh vực: câu trả lời mang cùng "topics" (qua meta của lượt) nên nằm chung mục.
-  if (channel === 'general') turn.topics = pickTopics(t, topic);
+  // Mọi kênh chat đều tự gắn lĩnh vực cụ thể cho lượt hỏi và câu trả lời.
+  turn.topics = pickTopics(t, channel === 'general' ? topic : undefined);
   turn.sourceId = post(channel, 'user', t, turn);
   // "Hãy nhớ …", "từ nay …" → ghi nhớ ngay theo lời người dùng.
   try {
     const remembered = MEM.rememberExplicit(t, { sourceChannel: channel, sourceMessageId: turn.sourceId });
     if (remembered.length) run('UPDATE chats SET meta = ? WHERE id = ?', JSON.stringify({ ...turn, userMemoryIds: remembered }), turn.sourceId);
   } catch (e) { console.error('Ghi nhớ:', e.message); }
-  try { classify(turn.sourceId, t, turn.topics || topicsOf(t)); } catch (error) { console.error('Phân loại Chat:', error.message); }
+  try { classify(turn.sourceId, t, turn.topics); } catch (error) { console.error('Phân loại Chat:', error.message); }
   audit(null, null, 'user', 'chat.send', { channel });
   const job = (channel === 'general' || threadId) ? generalChat(t, turn, context, edit, channel)
     : privateChat(privateId, turn, context, edit);
@@ -496,7 +496,7 @@ function backfillTopics() {
     for (const r of rows) {
       const meta = J(r.meta, {});
       if (Array.isArray(meta.topics)) { byId.set(r.id, meta.topics); if (r.author === 'user') lastUser = meta.topics; continue; }
-      const topics = r.author === 'user' ? pickTopics(r.content) : byId.get(meta.sourceId) || lastUser || ['other'];
+      const topics = r.author === 'user' ? pickTopics(r.content) : byId.get(meta.sourceId) || lastUser || ['life'];
       if (r.author === 'user') { lastUser = topics; classify(r.id, r.content, topics); }
       byId.set(r.id, topics);
       run('UPDATE chats SET meta = ? WHERE id = ?', JSON.stringify({ ...meta, topics }), r.id);

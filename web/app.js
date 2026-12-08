@@ -1914,13 +1914,19 @@ function renderTopicRadarHtml(data, selectedKey = '') {
     return `<circle cx="${x}" cy="${y}" r="5" fill="var(--accent, currentColor)"><title>${esc(row.label)} · ${row.count} lượt · ${Math.round(row.percent)}%</title></circle>
       <text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle" fill="currentColor" font-size="12">${esc(row.label)}</text>`;
   }).join('');
-  return `<p class="small muted" style="margin:4px 0 8px">${data.total} lượt hỏi · ${data.classified} đã phân loại · ${data.total - data.classified} chưa phân loại</p>`
+  const summaryLine = data.primaryOnly
+    ? `${data.total} lượt hỏi · ${data.classified} đã phân loại (100% — tổng cột Lượt bằng tổng lượt hỏi)`
+    : `${data.total} lượt hỏi · ${data.classified} đã phân loại${data.total - data.classified > 0 ? ` · ${data.total - data.classified} chưa phân loại` : ''}`;
+  const noteLine = data.primaryOnly
+    ? 'Mỗi lượt hỏi xếp vào 1 lĩnh vực chính. Bấm tên lĩnh vực để xem câu hỏi gần đây.'
+    : 'Một câu hỏi có thể thuộc nhiều lĩnh vực. Bấm tên lĩnh vực để xem câu hỏi gần đây.';
+  return `<p class="small muted" style="margin:4px 0 8px">${summaryLine}</p>`
     + (data.classified ? `<div class="radar-wrap">
       <div>
         <svg class="topic-radar" viewBox="0 0 320 270" role="img" aria-label="Sơ đồ mạng nhện theo lĩnh vực">
           ${[25, 50, 75, 100].map((r) => `<polygon points="${data.topics.map((_, i) => point(i, r).join(',')).join(' ')}" fill="none" stroke="currentColor" opacity=".2"/>`).join('')}
           ${axes}<polygon points="${data.topics.map((row, i) => point(i, row.percent).join(',')).join(' ')}" fill="var(--accent, currentColor)" fill-opacity=".22" stroke="var(--accent, currentColor)" stroke-width="2"/>${dots}</svg>
-        <p class="small muted">Một câu hỏi có thể thuộc nhiều lĩnh vực. Bấm tên lĩnh vực để xem câu hỏi gần đây.</p>
+        <p class="small muted">${noteLine}</p>
       </div>
       <div class="radar-table-col">
         <table><thead><tr><th>Lĩnh vực</th><th>Lượt</th><th>Tỷ lệ</th></tr></thead><tbody>${data.topics.map((row) =>

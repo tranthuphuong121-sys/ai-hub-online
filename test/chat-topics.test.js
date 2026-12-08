@@ -24,16 +24,18 @@ test('không bao giờ phân loại vào mục Khác (other) mà luôn có lĩnh
   assert.ok(t2.length >= 1 && !t2.includes('other'));
 });
 
-test('stats("all", 30) tổng hợp sơ đồ mạng nhện trên toàn bộ các kênh chat', () => {
+test('stats("all", 30) tổng hợp sơ đồ mạng nhện với tổng cột Lượt bằng đúng tổng lượt hỏi', () => {
   const ts = now();
-  const r1 = run('INSERT INTO chats (channel, author, content, created_at) VALUES (?,?,?,?)', 'general', 'user', 'kiểm tra công nợ tháng 12', ts);
-  classify(Number(r1.lastInsertRowid), 'kiểm tra công nợ tháng 12');
-  const r2 = run('INSERT INTO chats (channel, author, content, created_at) VALUES (?,?,?,?)', 'thread:sched_demo', 'user', 'soạn báo cáo hợp đồng khách hàng', ts);
-  classify(Number(r2.lastInsertRowid), 'soạn báo cáo hợp đồng khách hàng');
+  const r1 = run('INSERT INTO chats (channel, author, content, created_at) VALUES (?,?,?,?)', 'general', 'user', 'kiểm tra công nợ hóa đơn thuế tháng 12', ts);
+  classify(Number(r1.lastInsertRowid), 'kiểm tra công nợ hóa đơn thuế tháng 12');
+  const r2 = run('INSERT INTO chats (channel, author, content, created_at) VALUES (?,?,?,?)', 'thread:sched_demo', 'user', 'soạn biên bản báo cáo văn bản hành chính', ts);
+  classify(Number(r2.lastInsertRowid), 'soạn biên bản báo cáo văn bản hành chính');
 
   const allStats = stats('all', 30);
-  assert.ok(allStats.total >= 2);
-  assert.ok(allStats.classified >= 2);
+  const sumCounts = allStats.topics.reduce((s, t) => s + t.count, 0);
+  assert.equal(allStats.primaryOnly, true);
+  assert.equal(allStats.classified, allStats.total);
+  assert.equal(sumCounts, allStats.total);
   const acc = allStats.topics.find((t) => t.key === 'accounting');
   const doc = allStats.topics.find((t) => t.key === 'documentation');
   assert.ok(acc && acc.count >= 1);

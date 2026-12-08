@@ -40,17 +40,33 @@ export function classify(id, text, keys = pickTopics(text)) {
   return finalKeys;
 }
 
-// Tự động phân loại lại các bản ghi cũ từng bị xếp vào "other" (Khác) sang lĩnh vực cụ thể.
+// Chọn 1 lĩnh vực chính duy nhất cho mỗi câu hỏi (đếm số từ khóa khớp nhiều nhất, không bao giờ "Khác").
+export function primaryTopic(text, current) {
+  const s = String(text || '');
+  let bestKey = '';
+  let bestScore = 0;
+  for (const [key, , re] of topics) {
+    const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
+    const matches = s.match(g);
+    const score = matches ? matches.length : 0;
+    if (score > bestScore) { bestScore = score; bestKey = key; }
+  }
+  if (bestKey) return bestKey;
+  return pickTopics(s, current)[0];
+}
+
+// Tự động phân loại lại toàn bộ tin cũ chưa có lĩnh vực hoặc từng bị xếp vào "other" (Khác).
 export function reclassifyOther() {
   const legacy = all(`SELECT DISTINCT c.id, c.content, c.meta FROM chats c
-    JOIN chat_topics t ON t.message_id = c.id WHERE t.topic = 'other'`);
+    LEFT JOIN chat_topics t ON t.message_id = c.id
+    WHERE c.author = 'user' AND (t.message_id IS NULL OR t.topic = 'other')`);
   for (const row of legacy) {
     const keys = pickTopics(row.content);
     run("DELETE FROM chat_topics WHERE message_id = ? AND topic = 'other'", row.id);
     for (const k of keys) run('INSERT OR IGNORE INTO chat_topics VALUES (?,?)', row.id, k);
     try {
       const m = JSON.parse(row.meta || '{}');
-      if (Array.isArray(m.topics)) {
+      if (Array.isArray(m.topics) && m.topics.includes('other')) {
         m.topics = [...new Set([...m.topics.filter((x) => isTopic(x)), ...keys])];
         run('UPDATE chats SET meta = ? WHERE id = ?', JSON.stringify(m), row.id);
       }
@@ -64,20 +80,37 @@ export function stats(channel, days, topic) {
   if (![0, 7, 30].includes(days)) throw new Error('Khoảng thời gian không hợp lệ');
   const cutoff = days ? now() - days * 86400000 : 0;
   const allChannels = channel === 'all';
-  const rows = allChannels
-    ? all(`SELECT c.id, t.topic FROM chats c LEFT JOIN chat_topics t ON c.id = t.message_id
-        WHERE c.author = 'user' AND c.created_at >= ?`, cutoff)
-    : all(`SELECT c.id, t.topic FROM chats c LEFT JOIN chat_topics t ON c.id = t.message_id
-        WHERE c.channel = ? AND c.author = 'user' AND c.created_at >= ?`, channel, cutoff);
+  if (allChannels) {
+    // Trên Tổng quan: mỗi lượt hỏi xếp vào ĐÚNG 1 lĩnh vực chính để tổng cột Lượt luôn bằng tổng lượt hỏi (100%).
+    const msgs = all(`SELECT id, channel, content, created_at FROM chats
+      WHERE author = 'user' AND created_at >= ? ORDER BY id DESC`, cutoff);
+    const counts = new Map(topics.map(([key]) => [key, 0]));
+    const matched = [];
+    for (const m of msgs) {
+      const p = primaryTopic(m.content);
+      counts.set(p, (counts.get(p) || 0) + 1);
+      if (topic && p === topic && matched.length < 100) matched.push(m);
+    }
+    const total = msgs.length;
+    return {
+      total,
+      classified: total,
+      primaryOnly: true,
+      topics: topics.map(([key, label]) => {
+        const count = counts.get(key) || 0;
+        return { key, label, count, percent: total ? (count / total) * 100 : 0 };
+      }),
+      messages: matched,
+    };
+  }
+  const rows = all(`SELECT c.id, t.topic FROM chats c LEFT JOIN chat_topics t ON c.id = t.message_id
+    WHERE c.channel = ? AND c.author = 'user' AND c.created_at >= ?`, channel, cutoff);
   const total = new Set(rows.map((row) => row.id)).size;
   const named = rows.filter((row) => row.topic && row.topic !== OTHER);
   const classified = new Set(named.map((row) => row.id)).size;
-  const messages = !topic ? [] : (allChannels
-    ? all(`SELECT c.id,c.channel,c.content,c.created_at FROM chats c JOIN chat_topics t ON c.id = t.message_id
-        WHERE c.author = 'user' AND c.created_at >= ? AND t.topic = ? ORDER BY c.id DESC LIMIT 100`, cutoff, topic)
-    : all(`SELECT c.id,c.channel,c.content,c.created_at FROM chats c JOIN chat_topics t ON c.id = t.message_id
-        WHERE c.channel = ? AND c.author = 'user' AND c.created_at >= ? AND t.topic = ? ORDER BY c.id DESC LIMIT 100`,
-      channel, cutoff, topic));
+  const messages = topic ? all(`SELECT c.id,c.channel,c.content,c.created_at FROM chats c JOIN chat_topics t ON c.id = t.message_id
+    WHERE c.channel = ? AND c.author = 'user' AND c.created_at >= ? AND t.topic = ? ORDER BY c.id DESC LIMIT 100`,
+  channel, cutoff, topic) : [];
   return {
     total, classified, topics: topics.map(([key, label]) => {
       const count = named.filter((row) => row.topic === key).length;
