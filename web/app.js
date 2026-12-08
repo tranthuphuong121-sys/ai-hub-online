@@ -1967,44 +1967,48 @@ function setupChatControls(channel) {
 
 function renderTopicRadarHtml(data, selectedKey = '') {
   if (Array.isArray(data?.topics) && data.topics.length) syncTopicsMeta(data.topics);
+  const shown = (data.topics || []).filter((r) => (r.count || 0) > 0);
   const cx = 180, cy = 140, maxR = 95, lblR = 118;
-  const maxPct = Math.max(...data.topics.map((r) => r.percent || 0), 0);
+  const maxPct = Math.max(...shown.map((r) => r.percent || 0), 0);
   const radPct = (row) => (maxPct > 0 ? ((row.percent || 0) / maxPct) * 100 : 0);
   const point = (index, percent) => {
-    const angle = index * Math.PI * 2 / data.topics.length - Math.PI / 2;
+    const angle = index * Math.PI * 2 / Math.max(shown.length, 1) - Math.PI / 2;
     const r = (percent / 100) * maxR;
     return [cx + Math.cos(angle) * r, cy + Math.sin(angle) * r];
   };
   const labelPt = (index) => {
-    const angle = index * Math.PI * 2 / data.topics.length - Math.PI / 2;
+    const angle = index * Math.PI * 2 / Math.max(shown.length, 1) - Math.PI / 2;
     return [cx + Math.cos(angle) * lblR, cy + Math.sin(angle) * lblR];
   };
-  const axes = data.topics.map((row, index) => {
+  const axes = shown.map((row, index) => {
     const [x, y] = point(index, 100);
     return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="currentColor" opacity=".25"/>`;
   }).join('');
-  const dots = data.topics.map((row, index) => {
+  const rings = shown.length >= 3
+    ? [25, 50, 75, 100].map((r) => `<polygon points="${shown.map((_, i) => point(i, r).join(',')).join(' ')}" fill="none" stroke="currentColor" opacity=".2"/>`).join('')
+    : [25, 50, 75, 100].map((r) => `<circle cx="${cx}" cy="${cy}" r="${(r / 100) * maxR}" fill="none" stroke="currentColor" opacity=".2"/>`).join('');
+  const dots = shown.map((row, index) => {
     const [x, y] = point(index, radPct(row));
     const [lx, ly] = labelPt(index);
     return `<circle cx="${x}" cy="${y}" r="4.5" fill="var(--accent, currentColor)"><title>${esc(row.label)} · ${row.count} lượt · ${Math.round(row.percent)}%</title></circle>
       <text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle" fill="currentColor" font-size="11">${esc(row.label)}</text>`;
   }).join('');
   const summaryLine = data.primaryOnly
-    ? `${data.total} lượt hỏi · ${data.classified} đã phân loại (100% — tổng cột Lượt bằng tổng lượt hỏi · ${data.topics.length} nhóm lĩnh vực)`
+    ? `${data.total} lượt hỏi · ${data.classified} đã phân loại (100% · ${shown.length} lĩnh vực có phát sinh)`
     : `${data.total} lượt hỏi · ${data.classified} đã phân loại${data.total - data.classified > 0 ? ` · ${data.total - data.classified} chưa phân loại` : ''}`;
   const noteLine = data.primaryOnly
-    ? 'Lĩnh vực nhiều nhất chạm vòng ngoài cùng; các nhóm khác tỷ lệ theo nhóm cao nhất. Bấm tên lĩnh vực để xem câu hỏi gần đây.'
+    ? 'Chỉ hiện các lĩnh vực có phát sinh; nhóm nhiều nhất chạm vòng ngoài cùng. Bấm tên lĩnh vực để xem câu hỏi gần đây.'
     : 'Một câu hỏi có thể thuộc nhiều lĩnh vực. Bấm tên lĩnh vực để xem câu hỏi gần đây.';
   return `<p class="small muted" style="margin:4px 0 8px">${summaryLine}</p>`
-    + (data.classified ? `<div class="radar-wrap">
+    + (data.classified && shown.length ? `<div class="radar-wrap">
       <div>
         <svg class="topic-radar" viewBox="0 0 360 280" role="img" aria-label="Sơ đồ mạng nhện theo lĩnh vực">
-          ${[25, 50, 75, 100].map((r) => `<polygon points="${data.topics.map((_, i) => point(i, r).join(',')).join(' ')}" fill="none" stroke="currentColor" opacity=".2"/>`).join('')}
-          ${axes}<polygon points="${data.topics.map((row, i) => point(i, radPct(row)).join(',')).join(' ')}" fill="var(--accent, currentColor)" fill-opacity=".22" stroke="var(--accent, currentColor)" stroke-width="2"/>${dots}</svg>
+          ${rings}
+          ${axes}<polygon points="${shown.map((row, i) => point(i, radPct(row)).join(',')).join(' ')}" fill="var(--accent, currentColor)" fill-opacity=".22" stroke="var(--accent, currentColor)" stroke-width="2"/>${dots}</svg>
         <p class="small muted">${noteLine}</p>
       </div>
       <div class="radar-table-col">
-        <table><thead><tr><th>Lĩnh vực</th><th>Lượt</th><th>Tỷ lệ</th></tr></thead><tbody>${data.topics.map((row) =>
+        <table><thead><tr><th>Lĩnh vực</th><th>Lượt</th><th>Tỷ lệ</th></tr></thead><tbody>${shown.map((row) =>
           `<tr class="${selectedKey === row.key ? 'active-row' : ''}"><th><button class="ghost" data-topic="${row.key}">${esc(row.label)}</button>${row.custom ? ` <button type="button" class="linkbtn muted" data-del-topic="${esc(row.key)}" title="Xóa nhóm lĩnh vực tùy chỉnh này">×</button>` : ''}</th><td>${row.count}</td><td>${Math.round(row.percent)}%</td></tr>`).join('')}</tbody></table>
         ${selectedKey ? `<div class="radar-msgs"><div class="small muted" style="margin:8px 0 4px"><b>Câu hỏi thuộc lĩnh vực đã chọn (${data.messages.length}):</b></div><ul>${data.messages.slice(0, 15).map((m) => `<li class="small">${esc(String(m.content || '').slice(0, 220))}${m.channel ? ` <a href="#/chat/${encodeURIComponent(m.channel)}" class="muted">[mở]</a>` : ''}</li>`).join('') || '<li class="small muted">Không có câu hỏi.</li>'}</ul></div>` : ''}
       </div>
