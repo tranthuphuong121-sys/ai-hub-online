@@ -123,7 +123,15 @@ window.Office = (() => {
     ORDER.forEach((k, i) => { const c = i % cols, r = Math.floor(i / cols); rooms[k] = { key: k, label: ROOM_LABEL[k], x: E + c * RW, y: ROOF + r * RH, w: RW, h: RH, floor: ROOF + r * RH + RH - 16, row: r }; });
     return { cols, rows, seats, RW, W, H, rooms, bottomFloor: ROOF + rows * RH - 16 };
   }
-  const seatX = (room, i, n) => { const k = Math.max(layout.seats, n); return room.x + 46 + (room.w - 92) * (i + 0.5) / k; };
+  const seatX = (room, i, n) => {
+    if (room.key === 'lounge') {
+      const k = Math.max(1, n);
+      const pad = room.w * 0.2;
+      return room.x + pad + (room.w - pad * 2) * (i + 0.5) / k;
+    }
+    const k = Math.max(layout.seats, n);
+    return room.x + 46 + (room.w - 92) * (i + 0.5) / k;
+  };
 
   function windowSvg(x, y, w, h, id) {
     return `<g class="win">
