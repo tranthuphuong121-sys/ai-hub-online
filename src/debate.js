@@ -13,6 +13,7 @@ import { extractJson } from './prompts.js';
 import * as LIVE from './live.js';
 import * as O from './orchestrator.js';
 import * as MEM from './memory.js';
+import { pickTopics } from './chat-topics.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS debates (
@@ -99,13 +100,14 @@ export function active() {
 export function view(id) {
   const d = load(id);
   if (!d) return null;
-  return { ...d, rounds: MODES[d.mode].map((r) => ({ n: r, ...ROUNDS[r] })),
+  return { ...d, topics: pickTopics(d.topic), rounds: MODES[d.mode].map((r) => ({ n: r, ...ROUNDS[r] })),
     interventions: all("SELECT content, round, created_at FROM debate_entries WHERE debate_id = ? AND kind = 'director' ORDER BY id", id) };
 }
 export const list = () => all(`SELECT d.id, d.topic, d.mode, d.status, d.round, d.created_at, d.updated_at, d.project_id, d.approval_id,
     json_extract(d.verdict, '$.recommended') AS recommended,
     (SELECT COUNT(*) FROM debate_entries e WHERE e.debate_id = d.id AND e.kind IN ('answer','verdict')) AS entries
-  FROM debates d ORDER BY d.created_at DESC LIMIT 200`);
+  FROM debates d ORDER BY d.created_at DESC LIMIT 200`)
+  .map((d) => ({ ...d, topics: pickTopics(d.topic) }));
 // Số tin cũ của Hội đồng trước khi có phòng tranh luận (không thuộc cuộc họp nào).
 export const legacyCount = () => get("SELECT COUNT(*) AS n FROM chats WHERE channel = 'council' AND json_extract(meta, '$.debateId') IS NULL").n;
 

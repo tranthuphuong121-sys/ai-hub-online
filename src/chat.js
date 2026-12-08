@@ -358,9 +358,24 @@ ${context}${zaloCtx}${cxCtx}${webCtx}${folderCtx}${skillCtx}`;
 
 // Hội đồng AI = Phòng tranh luận 5 vòng (src/debate.js). Tin nhắn ở kênh Hội đồng: mở cuộc họp mới, hoặc là ý kiến của Giám đốc khi đang họp.
 export function listThreads() {
-  return all(`SELECT t.id, t.title, t.created_at, t.updated_at,
+  const rows = all(`SELECT t.id, t.title, t.created_at, t.updated_at,
       (SELECT COUNT(*) FROM chats c WHERE c.channel = 'thread:' || t.id) AS count
     FROM chat_threads t ORDER BY t.updated_at DESC LIMIT 200`);
+  const topicRows = all(`SELECT c.channel, ct.topic, COUNT(*) AS n
+    FROM chats c JOIN chat_topics ct ON ct.message_id = c.id
+    WHERE c.channel LIKE 'thread:%' AND c.author = 'user'
+    GROUP BY c.channel, ct.topic ORDER BY n DESC`);
+  const byChan = new Map();
+  for (const r of topicRows) {
+    if (!byChan.has(r.channel)) byChan.set(r.channel, []);
+    byChan.get(r.channel).push(r.topic);
+  }
+  return rows.map((t) => {
+    const raw = byChan.get(`thread:${t.id}`) || [];
+    const named = raw.filter((k) => k !== 'other');
+    const topics = named.length ? named.slice(0, 3) : pickTopics(t.title);
+    return { ...t, topics };
+  });
 }
 export function createThread(title = '') {
   const id = `c_${randomUUID().replace(/-/g, '').slice(0, 10)}`;

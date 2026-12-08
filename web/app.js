@@ -704,6 +704,11 @@ const CHAT_TOPICS = [['accounting', 'Kế toán'], ['business', 'Nghiệp vụ']
   ['research', 'Nghiên cứu'], ['documentation', 'Tài liệu'], ['creative', 'Sáng tạo'], ['other', 'Khác']];
 const topicLabel = (k) => CHAT_TOPICS.find(([key]) => key === k)?.[1] || k;
 const inTopic = (m, topic) => !topic || (m.meta?.topics || []).includes(topic);
+function topicTagsHtml(topics = [], prefix = '') {
+  const list = [...new Set((Array.isArray(topics) ? topics : []).filter(Boolean))];
+  if (!list.length) return '';
+  return `<span class="topic-tags">${prefix ? `<span class="muted">${prefix}</span>` : ''}${list.map((k) => `<span class="topic-tag" data-t="${esc(k)}">${esc(topicLabel(k))}</span>`).join('')}</span>`;
+}
 const dayKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
 function dayLabel(t) {
   const d = new Date(t), today = new Date();
@@ -811,7 +816,8 @@ function bubbleHtml(m, channel) {
     if (m.author === 'user') {
       const rq = m.meta?.replyTo;
       const quoteHtml = rq ? `<div class="reply-quote" data-jump-msg="${esc(rq.id)}" title="Bấm để xem tin nhắn gốc"><b>↩ ${esc(rq.name || agentName(rq.author))}</b>: ${esc(rq.snippet || '')}</div>` : '';
-      return `<div class="bubble me" data-mid="${m.id}">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : m.meta?.phase === 'director' ? '<div class="by">Giám đốc can thiệp · đưa vào vòng kế tiếp</div>' : m.meta?.phase === 'topic' ? '<div class="by">Chủ đề tranh luận</div>' : ''}${quoteHtml}<span data-order-text>${linkifyText(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}${memoryNoteHtml(m.meta?.userMemoryIds, true)}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)} · <button type="button" class="linkbtn" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button> · <button type="button" class="linkbtn" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div>
+      const msgTopics = m.meta?.topics?.length ? topicTagsHtml(m.meta.topics, 'Lĩnh vực: ') : '';
+      return `<div class="bubble me" data-mid="${m.id}">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : m.meta?.phase === 'director' ? '<div class="by">Giám đốc can thiệp · đưa vào vòng kế tiếp</div>' : m.meta?.phase === 'topic' ? '<div class="by">Chủ đề tranh luận</div>' : ''}${quoteHtml}<span data-order-text>${linkifyText(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}${msgTopics ? `<div class="msg-topic-note">${msgTopics}</div>` : ''}${memoryNoteHtml(m.meta?.userMemoryIds, true)}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)} · <button type="button" class="linkbtn" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button> · <button type="button" class="linkbtn" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div>
       ${channel === 'council' ? '' : m.projectId ? `<a href="#/project/${esc(m.projectId)}/tasks">Xem việc đã giao</a>` : `<button type="button" class="ghost small" data-work-order="${m.id}" data-order-agent="${esc(m.meta?.agentId || '')}">Giao việc</button>`}</div>`;
     }
     if (m.author === 'system') return m.meta?.phase === 'round' ? `<div class="daysep debate-round"><span>${esc(m.content)}</span></div>` : `<div class="bubble sys">${esc(m.content)} <button type="button" class="linkbtn" data-act="del-msg" data-id="${m.id}" title="Xóa dòng này" style="margin-left:6px">×</button></div>`;
@@ -837,7 +843,7 @@ function renderThreadList(threads, activeChannel, q = '') {
   return groups.map(([label, arr]) => `<div class="thread-grp">${esc(label)}</div>${arr.map((t) => {
     const ch = `thread:${t.id}`;
     return `<div class="thread-row ${ch === activeChannel ? 'on' : ''}">
-      <a href="#/chat/${encodeURIComponent(ch)}" class="thread-link"><span class="thread-title">${esc(t.title)}</span><span class="small muted">${fmtDm(t.updated_at)} · ${t.count || 0} tin</span></a>
+      <a href="#/chat/${encodeURIComponent(ch)}" class="thread-link"><span class="thread-title">${esc(t.title)}</span><span class="small muted">${fmtDm(t.updated_at)} · ${t.count || 0} tin</span>${topicTagsHtml(t.topics)}</a>
       <button type="button" class="ghost thread-btn" data-th-ren="${esc(t.id)}" title="Đổi tên">✎</button>
       <button type="button" class="ghost thread-btn" data-th-del="${esc(t.id)}" title="Xóa">×</button>
     </div>`;
@@ -861,7 +867,7 @@ function renderDebateList(st, sel, q = '') {
     const live = ['running', 'paused'].includes(d.status);
     return `<div class="thread-row ${d.id === sel ? 'on' : ''}">
       <a href="#/council/${esc(d.id)}" class="thread-link" title="${esc(d.topic)}${d.recommended ? `\nKết luận: ${esc(d.recommended)}` : ''}"><span class="thread-title">${esc(d.topic)}</span>
-        <span class="small muted"><span class="pill ${cls}" style="font-size:10.5px;padding:0 6px">${esc(stLabel)}</span> ${fmtDm(d.created_at)} · ${d.mode === 'quick' ? '3' : '5'} vòng · ${d.entries || 0} phát biểu</span></a>
+        <span class="small muted"><span class="pill ${cls}" style="font-size:10.5px;padding:0 6px">${esc(stLabel)}</span> ${fmtDm(d.created_at)} · ${d.mode === 'quick' ? '3' : '5'} vòng · ${d.entries || 0} phát biểu</span>${topicTagsHtml(d.topics)}</a>
       ${live ? '' : `<button type="button" class="ghost thread-btn" data-debate-del="${esc(d.id)}" title="Xóa cuộc họp">×</button>`}</div>`;
   }).join('')}`).join('');
   return (rows || (k ? '<div class="small muted" style="padding:6px 4px">Không tìm thấy cuộc họp.</div>' : '<div class="small muted" style="padding:6px 4px">Chưa có cuộc họp nào.</div>'))
@@ -958,7 +964,7 @@ async function debatePanelHtml(sel = COUNCIL_SEL(), msgs = null) {
   const btn = (a, t, primary) => `<button type="button" class="${primary ? 'primary ' : ''}small" data-debate-act="${a}" data-debate-id="${esc(d.id)}">${t}</button>`;
   const stageMsgs = msgs || [...CHAT_MSGS.values()].filter((m) => m.meta?.debateId === d.id);
   return `<div class="card debate-panel" data-debate="${esc(d.id)}">
-    <div class="row" style="gap:8px;align-items:center"><span class="pill ${cls}">${label}</span><b style="flex:1">${esc(d.topic.length > 120 ? d.topic.slice(0, 120) + '…' : d.topic)}</b>
+    <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="pill ${cls}">${label}</span><b style="flex:1">${esc(d.topic.length > 120 ? d.topic.slice(0, 120) + '…' : d.topic)}</b>${topicTagsHtml(d.topics, 'Lĩnh vực: ')}
       <span class="small muted">${d.round ? `Vòng ${Math.max(idx, 1)}/${total}${DEBATE_ROUND_NAMES[d.round] ? ` – ${DEBATE_ROUND_NAMES[d.round]}` : ''}` : 'Chuẩn bị'}</span></div>
     <div class="debate-steps">${d.rounds.map((r) => `<span class="${r.n < d.round || d.status === 'completed' ? 'done' : r.n === d.round && live ? 'on' : ''}">${r.n}. ${esc(r.name)}</span>`).join('')}</div>
     <div class="small">Thành viên: ${d.members.map((m) => `${esc(m.name)} <span class="muted">[${esc(m.family)}${m.model ? ` · ${esc(m.model)}` : ''}]</span>`).join(', ')}${d.chair ? ` · Chủ tọa: <b>${esc(agentName(d.chair))}</b>` : ''}</div>
@@ -1240,7 +1246,7 @@ async function chatHtml(channel, topic = '', debateSel = '') {
       <div style="height:1px;background:var(--line);margin:8px 0"></div>
       ${chans.map(([c, n, on]) => `<a href="#/chat/${encodeURIComponent(c)}" class="${c === channel && !topic ? 'on' : ''}">${c === 'general' ? icon('chat') : av(c.slice(6), 26)}<span>${esc(n)}${c === 'general' && channel === 'general' ? ' <span class="small muted">(tất cả)</span>' : ''}</span><span class="st ${on ? 'on' : ''}"></span></a>${c === 'general' && sections.length ? `<div class="topiclist">${sections.map((x) => `<a href="#/chat/general/${x.key}" class="${x.key === topic ? 'on' : ''}"><span>${esc(x.label)}</span><span class="small muted">${x.n} · ${esc(dayLabel(x.last))}</span></a>`).join('')}</div>` : ''}`).join('')}
       <a href="#/council">${icon('council')}<span>Hội đồng AI</span></a></div>`}
-    <div class="card chatbox"><header><b id="chat-title">${esc(title)}</b><div class="small muted">${hint}</div>
+    <div class="card chatbox"><header><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b id="chat-title">${esc(title)}</b>${topicTagsHtml(isCouncil ? curDebate?.topics : (curThread?.topics || (topic ? [topic] : [])), 'Lĩnh vực: ')}</div><div class="small muted">${hint}</div>
       <details id="chat-search"><summary>Tìm trong lịch sử</summary>
         <form id="chat-search-form" class="row"><label>Từ khóa <input name="query" required maxlength="200" type="search"></label><button>Tìm</button></form>
         <div id="chat-search-result" aria-live="polite"></div></details>

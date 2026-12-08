@@ -372,6 +372,17 @@ a.chat-link { color: var(--accent); text-decoration: underline; word-break: brea
 .radar-table-col tr.active-row { background: var(--accent-soft); }
 .radar-msgs ul { margin: 4px 0 0; padding-left: 18px; max-height: 220px; overflow: auto; }
 @media (max-width: 780px) { .radar-wrap { grid-template-columns: 1fr; } }
+.topic-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 2px; font-size: 11px; }
+.topic-tag { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(25, 118, 210, .2); line-height: 1.45; }
+.topic-tag[data-t="accounting"] { background: #e8f5e9; color: #1b5e20; border-color: #a5d6a7; }
+.topic-tag[data-t="business"] { background: #fff3e0; color: #e65100; border-color: #ffcc80; }
+.topic-tag[data-t="documentation"] { background: #e3f2fd; color: #0d47a1; border-color: #90caf9; }
+.topic-tag[data-t="coding"] { background: #ede7f6; color: #4527a0; border-color: #b39ddb; }
+.topic-tag[data-t="testing"] { background: #fce4ec; color: #880e4f; border-color: #f48fb1; }
+.topic-tag[data-t="research"] { background: #e0f2f1; color: #004d40; border-color: #80cbc4; }
+.topic-tag[data-t="creative"] { background: #f3e5f5; color: #6a1b9a; border-color: #ce93d8; }
+.topic-tag[data-t="other"] { background: var(--panel2); color: var(--muted); border-color: var(--line); }
+.msg-topic-note { margin-top: 4px; }
 @media (max-width: 640px) {
   #odetail:not([hidden]) { top: auto; bottom: 66px; max-height: 60dvh; }
 }
