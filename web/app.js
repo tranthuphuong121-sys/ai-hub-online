@@ -700,12 +700,12 @@ function detailHtml() {
 // =====================================================================================
 // CHAT + HỘI ĐỒNG
 // =====================================================================================
-const CHAT_TOPICS = [['accounting', 'Kế toán'], ['business', 'Nghiệp vụ'], ['coding', 'Lập trình'], ['testing', 'Kiểm thử'],
-  ['research', 'Nghiên cứu'], ['documentation', 'Tài liệu'], ['creative', 'Sáng tạo'], ['other', 'Khác']];
+const CHAT_TOPICS = [['accounting', 'Kế toán'], ['business', 'Nghiệp vụ'], ['documentation', 'Tài liệu'], ['life', 'Đời sống'],
+  ['coding', 'Lập trình'], ['testing', 'Kiểm thử'], ['research', 'Nghiên cứu'], ['creative', 'Sáng tạo']];
 const topicLabel = (k) => CHAT_TOPICS.find(([key]) => key === k)?.[1] || k;
 const inTopic = (m, topic) => !topic || (m.meta?.topics || []).includes(topic);
 function topicTagsHtml(topics = [], prefix = '') {
-  const list = [...new Set((Array.isArray(topics) ? topics : []).filter(Boolean))];
+  const list = [...new Set((Array.isArray(topics) ? topics : []).filter((k) => k && k !== 'other'))];
   if (!list.length) return '';
   return `<span class="topic-tags">${prefix ? `<span class="muted">${prefix}</span>` : ''}${list.map((k) => `<span class="topic-tag" data-t="${esc(k)}">${esc(topicLabel(k))}</span>`).join('')}</span>`;
 }

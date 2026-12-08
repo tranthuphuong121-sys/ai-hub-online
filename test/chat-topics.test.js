@@ -8,16 +8,20 @@ process.env.AIHUB_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'aihub-topics-'))
 const { pickTopics, classify, stats } = await import('../src/chat-topics.js');
 const { run, now } = await import('../src/db.js');
 
-test('xếp tin vào lĩnh vực theo từ khoá', () => {
+test('xếp tin vào lĩnh vực cụ thể theo từ khoá (bao gồm Đời sống)', () => {
   assert.deepEqual(pickTopics('tổng hợp công nợ phải thu tháng 11'), ['accounting']);
   assert.deepEqual(pickTopics('ai vẽ đẹp nhất hãy vẽ cho tôi 1 bức ảnh 12 con giáp'), ['creative']);
   assert.ok(pickTopics('soạn biên bản đối chiếu công nợ').includes('documentation'));
+  assert.ok(pickTopics('gia đình nên sinh mấy con').includes('life'));
+  assert.ok(pickTopics('phòng 1 cửa của xã Phúc Thịnh').includes('documentation'));
 });
 
-test('không khớp thì theo mục đang đứng, cuối cùng là Khác', () => {
-  assert.deepEqual(pickTopics('xin chào'), ['other']);
+test('không bao giờ phân loại vào mục Khác (other) mà luôn có lĩnh vực cụ thể', () => {
+  const t1 = pickTopics('xin chào');
+  assert.ok(t1.length >= 1 && !t1.includes('other'));
   assert.deepEqual(pickTopics('xin chào', 'accounting'), ['accounting']);
-  assert.deepEqual(pickTopics('xin chào', 'khong-co'), ['other']);
+  const t2 = pickTopics('hôm nay nên ăn gì?', 'khong-co');
+  assert.ok(t2.length >= 1 && !t2.includes('other'));
 });
 
 test('stats("all", 30) tổng hợp sơ đồ mạng nhện trên toàn bộ các kênh chat', () => {

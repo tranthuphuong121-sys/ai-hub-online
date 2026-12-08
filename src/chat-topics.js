@@ -2,36 +2,63 @@ import { db, run, all, now } from './db.js';
 
 db.exec('CREATE TABLE IF NOT EXISTS chat_topics (message_id INTEGER NOT NULL, topic TEXT NOT NULL, PRIMARY KEY(message_id, topic))');
 
-// Lĩnh vực của Chat chung. Mỗi tin của người dùng được xếp vào một hoặc nhiều lĩnh vực theo từ khoá;
-// câu trả lời của AI đi theo lĩnh vực của tin gốc. Không khớp lĩnh vực nào → "Khác".
+// Lĩnh vực phân loại hội thoại & tranh luận. Mỗi tin của người dùng được xếp vào một hoặc nhiều lĩnh vực cụ thể
+// (không bao giờ rơi vào mục "Khác").
 const topics = [
-  ['accounting', 'Kế toán', /kế toán|công nợ|hoá đơn|hóa đơn|thanh toán|quyết toán|tạm ứng|hoàn ứng|chứng từ|sổ sách|thuế|\bvat\b|ngân sách|đối chiếu|phải thu|phải trả|lương|chi phí/iu],
-  ['business', 'Nghiệp vụ', /nghiệp vụ|kinh doanh|doanh thu|quy trình|khách hàng|hợp đồng|báo giá|dự toán|chào thầu|nhà cung cấp|đơn hàng/iu],
-  ['coding', 'Lập trình', /lập trình|mã nguồn|javascript|python|\bcode\b|\bapi\b|\bsql\b|phần mềm|\bhub\b|\bscript\b/iu],
-  ['testing', 'Kiểm thử', /kiểm thử|kiểm tra lỗi|\btest\b|\bdebug\b|\bbug\b|sửa lỗi/iu],
-  ['research', 'Nghiên cứu', /nghiên cứu|tìm hiểu|tìm kiếm|tra cứu|nguồn dẫn|so sánh/iu],
-  ['documentation', 'Tài liệu', /tài liệu|soạn thảo|hướng dẫn|báo cáo|\breadme\b|văn bản|công văn|biên bản|tờ trình/iu],
-  ['creative', 'Sáng tạo', /sáng tạo|thiết kế|giao diện|hình ảnh|ý tưởng|(?:^|\s)vẽ(?=$|[\s,.!?:])|bức (?:ảnh|tranh|hình)|tấm (?:ảnh|hình)|tạo ảnh|\blogo\b|poster|banner/iu],
+  ['accounting', 'Kế toán', /kế toán|công nợ|hoá đơn|hóa đơn|thanh toán|quyết toán|tạm ứng|hoàn ứng|chứng từ|sổ sách|thuế|\bvat\b|ngân sách|đối chiếu|phải thu|phải trả|lương|chi phí|chuyển khoản|ngân hàng|báo tiền|số dư|thu chi|tài chính|tiền về|tiền mặt|bhxh|bảo hiểm/iu],
+  ['business', 'Nghiệp vụ', /nghiệp vụ|kinh doanh|doanh thu|quy trình|khách hàng|hợp đồng|báo giá|dự toán|chào thầu|nhà cung cấp|đơn hàng|chuyển phát nhanh|giao hàng|tiến độ|kế hoạch|kiểm soát|tổng kết|lịch hẹn|lịch họp|công việc|dự án|bàn giao|đối tác|nhân sự|vận hành/iu],
+  ['documentation', 'Tài liệu', /tài liệu|soạn thảo|hướng dẫn|báo cáo|\breadme\b|văn bản|công văn|biên bản|tờ trình|hồ sơ|thủ tục|hành chính|phòng 1 cửa|một cửa|ubnd|xã|phường|giấy tờ|chứng nhận|đăng ký|pháp lý|nghị định|thông tư|luật/iu],
+  ['life', 'Đời sống', /gia đình|con cái|sinh con|mấy con|bé gái|bé trai|\bcon\b.*\btuổi\b|đồ uống|ăn uống|món ăn|nấu ăn|sức khỏe|du lịch|mua sắm|nhà cửa|học tập|giáo dục|trường học|nuôi dạy|tâm lý|hôn nhân|thời tiết|giải trí|thể thao|phim|nhạc/iu],
+  ['coding', 'Lập trình', /lập trình|mã nguồn|javascript|python|\bcode\b|\bapi\b|\bsql\b|phần mềm|ứng dụng|\bhub\b|\bscript\b|hệ thống|tài khoản|cài đặt|tích hợp|tự động|webhook|telegram|ollama|google sheet|excel|zalo|gmail|máy tính|điện thoại|\bapp\b|\bweb\b/iu],
+  ['testing', 'Kiểm thử', /kiểm thử|kiểm tra lỗi|\btest\b|\bdebug\b|\bbug\b|sửa lỗi|khắc phục|lỗi hệ thống|không hoạt động|bị lỗi/iu],
+  ['research', 'Nghiên cứu', /nghiên cứu|tìm hiểu|tìm kiếm|tra cứu|nguồn dẫn|so sánh|phân tích|đánh giá|tư vấn|lựa chọn|nên chọn|nên dùng|nên làm|tại sao|như thế nào|kinh nghiệm|gợi ý|đề xuất/iu],
+  ['creative', 'Sáng tạo', /sáng tạo|thiết kế|giao diện|hình ảnh|ý tưởng|(?:^|\s)vẽ(?=$|[\s,.!?:])|bức (?:ảnh|tranh|hình)|tấm (?:ảnh|hình)|tạo ảnh|\blogo\b|poster|banner|video|viết bài|quảng cáo|màu sắc/iu],
 ];
 export const OTHER = 'other';
-export const TOPIC_LIST = [...topics.map(([key, label]) => ({ key, label })), { key: OTHER, label: 'Khác' }];
+export const TOPIC_LIST = topics.map(([key, label]) => ({ key, label }));
 const KEYS = new Set(TOPIC_LIST.map((t) => t.key));
 export const isTopic = (key) => KEYS.has(key);
 
-// Các lĩnh vực của một đoạn chữ (không gồm "Khác").
+// Các lĩnh vực khớp từ khóa của một đoạn chữ.
 export const topicsOf = (text) => topics.filter(([, , re]) => re.test(String(text || ''))).map(([key]) => key);
 
-// Lĩnh vực cho một tin mới: theo từ khoá; không khớp thì lấy mục người dùng đang đứng, cuối cùng là "Khác".
+// Lĩnh vực cho một tin mới: luôn trả về ít nhất 1 lĩnh vực cụ thể (không bao giờ trả về "Khác").
 export function pickTopics(text, current) {
-  const found = topicsOf(text);
+  const s = String(text || '');
+  const found = topicsOf(s);
   if (found.length) return found;
-  return [current && isTopic(current) ? current : OTHER];
+  if (current && isTopic(current)) return [current];
+  if (/\?|nên|chọn|hỏi|là gì|bao nhiêu|ở đâu|khi nào/iu.test(s)) return ['research'];
+  if (/làm|gửi|xem|kiểm|lịch|ngày|tuần|tháng|nhóm/iu.test(s)) return ['business'];
+  return ['life'];
 }
 
 export function classify(id, text, keys = pickTopics(text)) {
-  for (const key of keys) run('INSERT OR IGNORE INTO chat_topics VALUES (?,?)', id, key);
-  return keys;
+  const valid = (Array.isArray(keys) ? keys : []).filter((k) => isTopic(k));
+  const finalKeys = valid.length ? valid : pickTopics(text);
+  for (const key of finalKeys) run('INSERT OR IGNORE INTO chat_topics VALUES (?,?)', id, key);
+  return finalKeys;
 }
+
+// Tự động phân loại lại các bản ghi cũ từng bị xếp vào "other" (Khác) sang lĩnh vực cụ thể.
+export function reclassifyOther() {
+  const legacy = all(`SELECT DISTINCT c.id, c.content, c.meta FROM chats c
+    JOIN chat_topics t ON t.message_id = c.id WHERE t.topic = 'other'`);
+  for (const row of legacy) {
+    const keys = pickTopics(row.content);
+    run("DELETE FROM chat_topics WHERE message_id = ? AND topic = 'other'", row.id);
+    for (const k of keys) run('INSERT OR IGNORE INTO chat_topics VALUES (?,?)', row.id, k);
+    try {
+      const m = JSON.parse(row.meta || '{}');
+      if (Array.isArray(m.topics)) {
+        m.topics = [...new Set([...m.topics.filter((x) => isTopic(x)), ...keys])];
+        run('UPDATE chats SET meta = ? WHERE id = ?', JSON.stringify(m), row.id);
+      }
+    } catch {}
+  }
+  return legacy.length;
+}
+try { reclassifyOther(); } catch {}
 
 export function stats(channel, days, topic) {
   if (![0, 7, 30].includes(days)) throw new Error('Khoảng thời gian không hợp lệ');
