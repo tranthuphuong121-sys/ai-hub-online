@@ -2865,7 +2865,18 @@ async function viewDashboard() {
   const activeSched = (d.schedules || []).filter((s) => s.enabled);
   const pendingCount = (d.approvals?.length || 0) + (d.handoffs?.length || 0);
   const calEvents = d.calendar?.events || [];
-  return `<h1>Tổng quan Giám đốc</h1><p class="sub">Toàn cảnh công việc hôm nay — lịch họp, báo cáo tự động, phê duyệt và hạn mức đội AI trên một màn hình.</p>
+  return `<h1>Tổng quan Giám đốc</h1><p class="sub">Toàn cảnh công việc hôm nay — sơ đồ mạng nhện lĩnh vực, lịch họp, báo cáo tự động, phê duyệt và hạn mức đội AI.</p>
+  <div class="card dash-radar-card" style="margin-bottom:14px">
+    <div class="row spread" style="gap:8px;flex-wrap:wrap">
+      <h2 style="margin:0">Sơ đồ mạng nhện — Lĩnh vực công việc</h2>
+      <select id="dash-radar-days" style="width:auto;padding:4px 8px;font-size:12.5px">
+        <option value="7">7 ngày qua</option>
+        <option value="30" selected>30 ngày qua</option>
+        <option value="0">Tất cả thời gian</option>
+      </select>
+    </div>
+    <div id="dash-radar-body"><p class="small muted">Đang tải sơ đồ…</p></div>
+  </div>
   <div class="kpis">
     <div class="kpi"><span>Lịch họp (48h)</span><b>${calEvents.length}</b></div>
     <div class="kpi"><span>Chờ phê duyệt</span><b style="color:${pendingCount ? 'var(--warn)' : 'inherit'}">${pendingCount}</b></div>
@@ -2894,17 +2905,6 @@ async function viewDashboard() {
         <div class="muted" style="margin:3px 0">${esc(String(r.preview || '').replace(/\s+/g, ' ').slice(0, 180))}…</div>
         <a href="#/chat/${encodeURIComponent(r.channel)}">Xem toàn bộ →</a></div>`).join('')
         : '<div class="small muted" style="margin-top:8px">Chưa có báo cáo tự động nào. Tạo lịch tại <a href="#/schedules">Lịch hẹn</a>.</div>'}
-    </div>
-    <div class="card dash-radar-card">
-      <div class="row spread" style="gap:8px;flex-wrap:wrap">
-        <h2 style="margin:0">Sơ đồ mạng nhện — Lĩnh vực công việc</h2>
-        <select id="dash-radar-days" style="width:auto;padding:4px 8px;font-size:12.5px">
-          <option value="7">7 ngày qua</option>
-          <option value="30" selected>30 ngày qua</option>
-          <option value="0">Tất cả thời gian</option>
-        </select>
-      </div>
-      <div id="dash-radar-body"><p class="small muted">Đang tải sơ đồ…</p></div>
     </div>
     <div class="card"><div class="row spread"><h2 style="margin:0">Chờ bạn duyệt &amp; Dự án mở</h2><a class="small" href="#/inbox">Phê duyệt →</a></div>
       ${pendingCount ? d.approvals.map((a) => `<div class="row spread small" style="padding:6px 0;border-bottom:1px dashed var(--line)"><span>${esc(a.title)}</span><a href="#/inbox">Duyệt</a></div>`).join('')
