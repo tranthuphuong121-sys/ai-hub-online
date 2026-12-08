@@ -5,7 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 
 process.env.AIHUB_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'aihub-topics-'));
-const { pickTopics, classify, stats } = await import('../src/chat-topics.js');
+const { pickTopics, classify, stats, addCustomTopic, deleteCustomTopic, listTopicDefs } = await import('../src/chat-topics.js');
 const { run, now } = await import('../src/db.js');
 
 test('xếp tin vào lĩnh vực cụ thể theo từ khoá (bao gồm Đời sống)', () => {
@@ -40,4 +40,20 @@ test('stats("all", 30) tổng hợp sơ đồ mạng nhện với tổng cột L
   const doc = allStats.topics.find((t) => t.key === 'documentation');
   assert.ok(acc && acc.count >= 1);
   assert.ok(doc && doc.count >= 1);
+});
+
+test('tự mở rộng nhóm lĩnh vực mới và cho phép thêm/xóa lĩnh vực tùy chỉnh', () => {
+  // Nội dung liên quan Giáo dục / Du lịch tự động mở rộng nhóm mới
+  const edu = pickTopics('Lịch học Tiếng Anh Ocean Edu và Robotics tuần này');
+  assert.ok(edu.includes('education'));
+  assert.ok(listTopicDefs().some((t) => t.key === 'education'));
+
+  // Người dùng tự thêm lĩnh vực tùy chỉnh
+  const added = addCustomTopic({ label: 'Vận tải', keywords: 'xe tải, container, cảng biển' });
+  assert.ok(added.key.startsWith('custom_'));
+  assert.ok(pickTopics('Kiểm tra lịch container ra cảng biển').includes(added.key));
+
+  // Xóa lĩnh vực tùy chỉnh
+  deleteCustomTopic(added.key);
+  assert.ok(!listTopicDefs().some((t) => t.key === added.key));
 });

@@ -700,8 +700,13 @@ function detailHtml() {
 // =====================================================================================
 // CHAT + HỘI ĐỒNG
 // =====================================================================================
-const CHAT_TOPICS = [['accounting', 'Kế toán'], ['business', 'Nghiệp vụ'], ['documentation', 'Tài liệu'], ['life', 'Đời sống'],
+let CHAT_TOPICS = [['accounting', 'Kế toán'], ['business', 'Nghiệp vụ'], ['documentation', 'Tài liệu'], ['life', 'Đời sống'],
   ['coding', 'Lập trình'], ['testing', 'Kiểm thử'], ['research', 'Nghiên cứu'], ['creative', 'Sáng tạo']];
+function syncTopicsMeta(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  CHAT_TOPICS = list.map((t) => [t.key, t.label]);
+}
+api('GET', '/api/chat-topics-meta').then(syncTopicsMeta).catch(() => {});
 const topicLabel = (k) => CHAT_TOPICS.find(([key]) => key === k)?.[1] || k;
 const inTopic = (m, topic) => !topic || (m.meta?.topics || []).includes(topic);
 function topicTagsHtml(topics = [], prefix = '') {
@@ -1900,37 +1905,44 @@ function setupChatControls(channel) {
 }
 
 function renderTopicRadarHtml(data, selectedKey = '') {
+  if (Array.isArray(data?.topics) && data.topics.length) syncTopicsMeta(data.topics);
+  const cx = 180, cy = 140, maxR = 95, lblR = 118;
   const point = (index, percent) => {
     const angle = index * Math.PI * 2 / data.topics.length - Math.PI / 2;
-    return [160 + Math.cos(angle) * percent, 135 + Math.sin(angle) * percent];
+    const r = (percent / 100) * maxR;
+    return [cx + Math.cos(angle) * r, cy + Math.sin(angle) * r];
+  };
+  const labelPt = (index) => {
+    const angle = index * Math.PI * 2 / data.topics.length - Math.PI / 2;
+    return [cx + Math.cos(angle) * lblR, cy + Math.sin(angle) * lblR];
   };
   const axes = data.topics.map((row, index) => {
     const [x, y] = point(index, 100);
-    return `<line x1="160" y1="135" x2="${x}" y2="${y}" stroke="currentColor" opacity=".25"/>`;
+    return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="currentColor" opacity=".25"/>`;
   }).join('');
   const dots = data.topics.map((row, index) => {
     const [x, y] = point(index, row.percent);
-    const [lx, ly] = point(index, 120);
-    return `<circle cx="${x}" cy="${y}" r="5" fill="var(--accent, currentColor)"><title>${esc(row.label)} · ${row.count} lượt · ${Math.round(row.percent)}%</title></circle>
-      <text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle" fill="currentColor" font-size="12">${esc(row.label)}</text>`;
+    const [lx, ly] = labelPt(index);
+    return `<circle cx="${x}" cy="${y}" r="4.5" fill="var(--accent, currentColor)"><title>${esc(row.label)} · ${row.count} lượt · ${Math.round(row.percent)}%</title></circle>
+      <text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle" fill="currentColor" font-size="11">${esc(row.label)}</text>`;
   }).join('');
   const summaryLine = data.primaryOnly
-    ? `${data.total} lượt hỏi · ${data.classified} đã phân loại (100% — tổng cột Lượt bằng tổng lượt hỏi)`
+    ? `${data.total} lượt hỏi · ${data.classified} đã phân loại (100% — tổng cột Lượt bằng tổng lượt hỏi · ${data.topics.length} nhóm lĩnh vực)`
     : `${data.total} lượt hỏi · ${data.classified} đã phân loại${data.total - data.classified > 0 ? ` · ${data.total - data.classified} chưa phân loại` : ''}`;
   const noteLine = data.primaryOnly
-    ? 'Mỗi lượt hỏi xếp vào 1 lĩnh vực chính. Bấm tên lĩnh vực để xem câu hỏi gần đây.'
+    ? 'Mỗi lượt hỏi xếp vào 1 lĩnh vực chính (tự mở rộng nhóm mới khi gặp chủ đề ngoài danh sách). Bấm tên lĩnh vực để xem câu hỏi gần đây.'
     : 'Một câu hỏi có thể thuộc nhiều lĩnh vực. Bấm tên lĩnh vực để xem câu hỏi gần đây.';
   return `<p class="small muted" style="margin:4px 0 8px">${summaryLine}</p>`
     + (data.classified ? `<div class="radar-wrap">
       <div>
-        <svg class="topic-radar" viewBox="0 0 320 270" role="img" aria-label="Sơ đồ mạng nhện theo lĩnh vực">
+        <svg class="topic-radar" viewBox="0 0 360 280" role="img" aria-label="Sơ đồ mạng nhện theo lĩnh vực">
           ${[25, 50, 75, 100].map((r) => `<polygon points="${data.topics.map((_, i) => point(i, r).join(',')).join(' ')}" fill="none" stroke="currentColor" opacity=".2"/>`).join('')}
           ${axes}<polygon points="${data.topics.map((row, i) => point(i, row.percent).join(',')).join(' ')}" fill="var(--accent, currentColor)" fill-opacity=".22" stroke="var(--accent, currentColor)" stroke-width="2"/>${dots}</svg>
         <p class="small muted">${noteLine}</p>
       </div>
       <div class="radar-table-col">
         <table><thead><tr><th>Lĩnh vực</th><th>Lượt</th><th>Tỷ lệ</th></tr></thead><tbody>${data.topics.map((row) =>
-          `<tr class="${selectedKey === row.key ? 'active-row' : ''}"><th><button class="ghost" data-topic="${row.key}">${esc(row.label)}</button></th><td>${row.count}</td><td>${Math.round(row.percent)}%</td></tr>`).join('')}</tbody></table>
+          `<tr class="${selectedKey === row.key ? 'active-row' : ''}"><th><button class="ghost" data-topic="${row.key}">${esc(row.label)}</button>${row.custom ? ` <button type="button" class="linkbtn muted" data-del-topic="${esc(row.key)}" title="Xóa nhóm lĩnh vực tùy chỉnh này">×</button>` : ''}</th><td>${row.count}</td><td>${Math.round(row.percent)}%</td></tr>`).join('')}</tbody></table>
         ${selectedKey ? `<div class="radar-msgs"><div class="small muted" style="margin:8px 0 4px"><b>Câu hỏi thuộc lĩnh vực đã chọn (${data.messages.length}):</b></div><ul>${data.messages.slice(0, 15).map((m) => `<li class="small">${esc(String(m.content || '').slice(0, 220))}${m.channel ? ` <a href="#/chat/${encodeURIComponent(m.channel)}" class="muted">[mở]</a>` : ''}</li>`).join('') || '<li class="small muted">Không có câu hỏi.</li>'}</ul></div>` : ''}
       </div>
     </div>` :
@@ -2964,11 +2976,14 @@ async function viewDashboard() {
   <div class="card dash-radar-card" style="margin-bottom:14px">
     <div class="row spread" style="gap:8px;flex-wrap:wrap">
       <h2 style="margin:0">Sơ đồ mạng nhện — Lĩnh vực công việc</h2>
-      <select id="dash-radar-days" style="width:auto;padding:4px 8px;font-size:12.5px">
-        <option value="7">7 ngày qua</option>
-        <option value="30" selected>30 ngày qua</option>
-        <option value="0">Tất cả thời gian</option>
-      </select>
+      <div class="row" style="gap:6px">
+        <button type="button" class="ghost small" id="dash-radar-add" title="Thêm nhóm lĩnh vực mới kèm từ khóa nhận diện">+ Thêm lĩnh vực</button>
+        <select id="dash-radar-days" style="width:auto;padding:4px 8px;font-size:12.5px">
+          <option value="7">7 ngày qua</option>
+          <option value="30" selected>30 ngày qua</option>
+          <option value="0">Tất cả thời gian</option>
+        </select>
+      </div>
     </div>
     <div id="dash-radar-body"><p class="small muted">Đang tải sơ đồ…</p></div>
   </div>
@@ -3026,7 +3041,33 @@ function dashboardAfter() {
     } catch (e) { if (id === reqId) body.textContent = e.message; }
   };
   days.onchange = () => { activeKey = ''; load(''); };
-  body.onclick = (e) => { const key = e.target.closest('[data-topic]')?.dataset.topic; if (key) load(key); };
+  $('#dash-radar-add')?.addEventListener('click', async () => {
+    const label = prompt('Tên nhóm lĩnh vực mới (ví dụ: Bất động sản, Xây dựng, Vận tải, Giáo dục):');
+    if (!label || !label.trim()) return;
+    const keywords = prompt(`Các từ khóa nhận diện cho "${label.trim()}" (phân cách bằng dấu phẩy):`, label.trim().toLowerCase());
+    if (keywords === null) return;
+    try {
+      await api('POST', '/api/chat-topics/custom', { label: label.trim(), keywords });
+      toast(`Đã thêm lĩnh vực "${label.trim()}"`);
+      activeKey = '';
+      load('');
+    } catch (e) { toast(`Lỗi: ${e.message}`); }
+  });
+  body.onclick = async (e) => {
+    const del = e.target.closest('[data-del-topic]');
+    if (del) {
+      if (!confirm('Xóa nhóm lĩnh vực tùy chỉnh này?')) return;
+      try {
+        await api('DELETE', `/api/chat-topics/custom/${encodeURIComponent(del.dataset.delTopic)}`);
+        toast('Đã xóa nhóm lĩnh vực');
+        activeKey = '';
+        load('');
+      } catch (err) { toast(`Lỗi: ${err.message}`); }
+      return;
+    }
+    const key = e.target.closest('[data-topic]')?.dataset.topic;
+    if (key) load(key);
+  };
   load('');
 }
 
