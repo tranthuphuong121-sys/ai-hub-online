@@ -52,6 +52,18 @@ export function getAgent(id) {
 }
 export const listAgents = () => all('SELECT id FROM agents ORDER BY created_at').map((r) => getAgent(r.id));
 
+const CORE_AGENT_IDS = new Set(['claude', 'chatgpt', 'gemini']);
+export function deleteAgent(id) {
+  const a = get('SELECT id, name FROM agents WHERE id = ?', id);
+  if (!a) throw new Error('Không tìm thấy AI');
+  if (CORE_AGENT_IDS.has(id)) throw new Error('Không thể xóa tài khoản AI mặc định cốt lõi (bạn có thể tắt "Tham gia")');
+  run('DELETE FROM capabilities WHERE agent_id = ?', id);
+  run('DELETE FROM agents WHERE id = ?', id);
+  audit(null, null, 'user', 'agent.delete', { id, name: a.name });
+  emit('agents');
+  return { ok: true, id };
+}
+
 export async function detectAgent(id) {
   const a = getAgent(id);
   const r = await PROVIDERS[a.provider].detect(a);

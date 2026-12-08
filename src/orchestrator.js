@@ -841,6 +841,21 @@ export function setProjectState(projectId, action) {
   tick();
 }
 
+export function deleteProject(projectId) {
+  const p = get('SELECT id, title, status FROM projects WHERE id = ?', projectId);
+  if (!p) throw new Error('Không tìm thấy dự án');
+  if (!['completed', 'cancelled'].includes(p.status)) {
+    for (const t of all("SELECT id FROM tasks WHERE project_id = ? AND status NOT IN ('done','cancelled')", projectId)) cancelTask(t.id);
+  }
+  for (const tbl of ['tests', 'bugs', 'messages', 'approvals', 'handoffs', 'runs', 'memory', 'audit', 'tasks']) {
+    run(`DELETE FROM ${tbl} WHERE project_id = ?`, projectId);
+  }
+  run('DELETE FROM projects WHERE id = ?', projectId);
+  audit(null, null, 'user', 'project.delete', { id: projectId, title: p.title });
+  emit('project', { projectId, deleted: true });
+  return { ok: true, id: projectId };
+}
+
 // Phục hồi sau khi máy chủ khởi động lại: không có tiến trình nào còn chạy thật.
 export function recover() {
   const n = run(`UPDATE tasks SET status = 'queued', note = 'Khởi động lại máy chủ — chạy lại nhiệm vụ'

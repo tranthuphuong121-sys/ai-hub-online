@@ -190,7 +190,7 @@ const NOTIF = {
     p.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px">
         <b style="font-size:15px">Thông báo ${this.unreadCount() ? `(${this.unreadCount()})` : ''}</b>
         <div class="row" style="gap:6px">
-          ${this.items.length ? '<button type="button" class="small" id="notif-readall">Đã đọc hết</button>' : ''}
+          ${this.items.length ? '<button type="button" class="small" id="notif-readall">Đã đọc hết</button><button type="button" class="small danger" id="notif-clear">Xóa hết</button>' : ''}
           <button type="button" class="small" id="notif-test">Thử</button>
           <button type="button" class="small" id="notif-close">×</button>
         </div>
@@ -200,12 +200,13 @@ const NOTIF = {
         ${deskBtn}
       </div>
       ${this.items.length ? this.items.map((it) => `<div class="notif-item ${it.read ? '' : 'unread'}" data-nid="${esc(it.id)}">
-        <div class="row" style="justify-content:space-between;gap:6px"><b style="font-size:13px">${esc(it.title)}</b><span class="small muted">${fmtShort(it.at)}</span></div>
+        <div class="row" style="justify-content:space-between;gap:6px"><b style="font-size:13px">${esc(it.title)}</b><span class="row" style="gap:4px"><span class="small muted">${fmtShort(it.at)}</span><button type="button" class="linkbtn" data-ndel="${esc(it.id)}" title="Xóa thông báo">×</button></span></div>
         ${it.body ? `<div class="small muted" style="margin-top:2px">${esc(it.body)}</div>` : ''}
       </div>`).join('') : '<div class="empty" style="padding:18px 8px">Chưa có thông báo mới.</div>'}`;
 
     p.querySelector('#notif-close').onclick = () => { p.hidden = true; };
     p.querySelector('#notif-readall')?.addEventListener('click', () => this.markAllRead());
+    p.querySelector('#notif-clear')?.addEventListener('click', () => { this.items = []; this.syncChrome(); this.renderPanel(); });
     p.querySelector('#notif-test').onclick = () => this.push({ title: 'Thông báo thử từ AI Hub', body: 'Khi có tin nhắn AI, lịch hẹn chạy xong hoặc mục chờ duyệt mới, thẻ sẽ hiện ở góc phải này.', href: location.hash || '#/office', kind: 'ok' });
     p.querySelector('#notif-sound').onchange = (e) => { this.sound = e.target.checked; store.set('aihub_notif_sound', this.sound); };
     p.querySelector('#notif-desk')?.addEventListener('click', async () => {
@@ -216,7 +217,9 @@ const NOTIF = {
       } catch {}
     });
     p.querySelectorAll('.notif-item').forEach((el) => {
-      el.onclick = () => {
+      el.onclick = (e) => {
+        const del = e.target.closest('[data-ndel]');
+        if (del) { e.stopPropagation(); this.items = this.items.filter((x) => x.id !== del.dataset.ndel); this.syncChrome(); this.renderPanel(); return; }
         const it = this.items.find((x) => x.id === el.dataset.nid);
         if (!it) return;
         this.markRead(it.id);
@@ -713,12 +716,12 @@ function msgUsageHtml(m) {
 
 function bubbleHtml(m, channel) {
   {
-    if (m.author === 'user') return `<div class="bubble me" data-mid="${m.id}">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : m.meta?.phase === 'director' ? '<div class="by">Giám đốc can thiệp · đưa vào vòng kế tiếp</div>' : m.meta?.phase === 'topic' ? '<div class="by">Chủ đề tranh luận</div>' : ''}<span data-order-text>${linkifyText(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}${memoryNoteHtml(m.meta?.userMemoryIds, true)}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)} · <button type="button" class="linkbtn" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button></div>
+    if (m.author === 'user') return `<div class="bubble me" data-mid="${m.id}">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : m.meta?.phase === 'director' ? '<div class="by">Giám đốc can thiệp · đưa vào vòng kế tiếp</div>' : m.meta?.phase === 'topic' ? '<div class="by">Chủ đề tranh luận</div>' : ''}<span data-order-text>${linkifyText(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}${memoryNoteHtml(m.meta?.userMemoryIds, true)}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)} · <button type="button" class="linkbtn" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button> · <button type="button" class="linkbtn" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div>
       ${channel === 'council' ? '' : m.projectId ? `<a href="#/project/${esc(m.projectId)}/tasks">Xem việc đã giao</a>` : `<button type="button" class="ghost small" data-work-order="${m.id}" data-order-agent="${esc(m.meta?.agentId || '')}">Giao việc</button>`}</div>`;
-    if (m.author === 'system') return m.meta?.phase === 'round' ? `<div class="daysep debate-round"><span>${esc(m.content)}</span></div>` : `<div class="bubble sys">${esc(m.content)}</div>`;
+    if (m.author === 'system') return m.meta?.phase === 'round' ? `<div class="daysep debate-round"><span>${esc(m.content)}</span></div>` : `<div class="bubble sys">${esc(m.content)} <button type="button" class="linkbtn" data-act="del-msg" data-id="${m.id}" title="Xóa dòng này" style="margin-left:6px">×</button></div>`;
     const verdict = m.meta?.phase === 'verdict';
     const conf = m.meta?.confidence ? ` · tin cậy: ${{ high: 'cao', medium: 'trung bình', low: 'thấp' }[m.meta.confidence] || m.meta.confidence}` : '';
-    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${memoryNoteHtml(m.meta?.memoryIds, false)}${msgUsageHtml(m)}<div class="row bubble-tools">${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}<button type="button" class="ghost small" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button></div></div>`;
+    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${memoryNoteHtml(m.meta?.memoryIds, false)}${msgUsageHtml(m)}<div class="row bubble-tools">${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}<button type="button" class="ghost small" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button><button type="button" class="ghost small" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div></div>`;
   }
 }
 
@@ -1554,10 +1557,10 @@ async function viewProjects() {
     </form></div>
   <div class="grid" style="margin-top:14px">${ps.map((p) => {
     const total = Object.values(p.counts).reduce((a, b) => a + b, 0); const done = p.counts.done || 0;
-    return `<a class="card" href="#/project/${p.id}" style="color:inherit"><div class="row spread"><b>${esc(p.title)}</b>${pill(p.status)}</div>
+    return `<div class="card"><div class="row spread"><a href="#/project/${p.id}" style="color:inherit;font-weight:700">${esc(p.title)}</a><span class="row" style="gap:6px">${pill(p.status)}<button type="button" class="danger small" data-act="del-proj" data-id="${p.id}" title="Xóa dự án">Xóa</button></span></div>
       <div class="who" style="margin:6px 0">Trưởng nhóm: ${who(p.leader_id)} · Giám sát: ${who(p.supervisor_id)}</div>
       <div class="progress"><div style="width:${total ? (done / total) * 100 : 0}%"></div></div>
-      <div class="row spread small muted" style="margin-top:6px"><span>${done}/${total} nhiệm vụ · cấp ${p.level} · ${p.usage.runs} lượt AI</span>${p.pendingApprovals ? `<span class="pill warn">${p.pendingApprovals} chờ duyệt</span>` : ''}</div></a>`;
+      <div class="row spread small muted" style="margin-top:6px"><span>${done}/${total} nhiệm vụ · cấp ${p.level} · ${p.usage.runs} lượt AI</span><span class="row" style="gap:6px">${p.pendingApprovals ? `<span class="pill warn">${p.pendingApprovals} chờ duyệt</span>` : ''}<a href="#/project/${p.id}">Mở →</a></span></div></div>`;
   }).join('') || '<div class="empty">Chưa có dự án.</div>'}</div>`;
 }
 
@@ -1573,7 +1576,8 @@ async function viewProject() {
     <div class="row">${pill(p.status)}
       ${canPause ? `<button data-act="proj" data-a="pause">Tạm dừng</button>` : ''}${canResume ? `<button data-act="proj" data-a="resume">Tiếp tục</button>` : ''}
       ${p.status === 'needs_attention' && !total ? `<button data-act="replan">Lập lại kế hoạch</button>` : ''}
-      ${!['completed', 'cancelled'].includes(p.status) ? `<button class="danger" data-act="proj" data-a="cancel">Hủy dự án</button>` : ''}</div></div>
+      ${!['completed', 'cancelled'].includes(p.status) ? `<button class="danger" data-act="proj" data-a="cancel">Hủy dự án</button>` : ''}
+      <button type="button" class="danger" data-act="del-proj" data-id="${p.id}">Xóa dự án</button></div></div>
     <div class="progress" style="margin-top:10px"><div style="width:${total ? (done / total) * 100 : 0}%"></div></div>
     <nav class="tabs">${tabs.map(([k, t]) => `<a href="#/project/${id}/${k}" class="${k === tab ? 'on' : ''}">${t}</a>`).join('')}</nav>${body}`;
 }
@@ -1833,7 +1837,7 @@ function viewAgents() {
     <div class="row" style="margin-top:10px"><label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" style="width:auto" data-act="enable" data-id="${a.id}" ${a.enabled ? 'checked' : ''}> Tham gia</label>
       ${a.kind !== 'manual' ? `<button data-act="test" data-id="${a.id}">Kiểm tra kết nối</button>` : ''}<button data-act="model" data-id="${a.id}">Model</button>
       ${a.usable && a.kind !== 'api' ? `<a class="btn" href="#/chat/agent:${esc(a.id)}">Chat</a>` : ''}
-      ${a.cooldown_until > Date.now() ? `<button data-act="uncool" data-id="${a.id}">Bỏ tạm nghỉ</button>` : ''}${accountTools(a)}</div></div>`; }).join('')}</div>
+      ${a.cooldown_until > Date.now() ? `<button data-act="uncool" data-id="${a.id}">Bỏ tạm nghỉ</button>` : ''}${accountTools(a)}${!['claude', 'chatgpt', 'gemini'].includes(a.id) ? `<button type="button" class="danger" data-act="del-agent" data-id="${a.id}">Xóa</button>` : ''}</div></div>`; }).join('')}</div>
   <div class="card tablewrap" style="margin-top:14px"><h2>Điểm năng lực theo lĩnh vực</h2><p class="small muted">Bấm vào ô để chỉnh tay (được ghi nhật ký). Số nhỏ = số mẫu thực tế.</p>
     <table class="heat"><tr><th>Năng lực</th>${AGENTS.map((a) => `<th>${esc(a.name)}</th>`).join('')}</tr>
     ${skills.map(([k, label]) => `<tr><td>${esc(label)}</td>${AGENTS.map((a) => { const c = a.scores[k] || { score: 50, samples: 0 }; return `<td class="s" style="${color(c.score)}" data-act="score" data-id="${a.id}" data-skill="${k}">${Math.round(c.score)}<sub class="muted"> ${c.samples}</sub></td>`; }).join('')}</tr>`).join('')}</table></div>
@@ -2479,6 +2483,9 @@ function bindCommon() {
       toast(r.enabled ? 'Đã bật tự khởi động AI Hub cùng Windows' : 'Đã tắt khởi động cùng Windows');
     }, null, false);
     if (a === 'proj') { if (el.dataset.a === 'cancel' && !confirm('Hủy toàn bộ dự án? Các nhiệm vụ đang chạy sẽ dừng ở lượt kế tiếp.')) return; act(el, () => api('POST', `/api/projects/${pid}/${el.dataset.a}`)); }
+    if (a === 'del-proj') { if (!confirm('Xóa hẳn dự án này và toàn bộ lịch sử nhiệm vụ của nó?')) return; act(el, async () => { await api('DELETE', `/api/projects/${id}`); if (route[0] === 'project' && route[1] === id) location.hash = '#/projects'; else await render(); }, 'Đã xóa dự án', false); }
+    if (a === 'del-msg') { if (!confirm('Xóa tin nhắn này?')) return; act(el, async () => { await api('DELETE', `/api/chat-messages/${id}`); el.closest('.bubble')?.remove(); }, 'Đã xóa tin nhắn', false); }
+    if (a === 'del-agent') { if (!confirm('Xóa tài khoản AI này khỏi danh sách?')) return; act(el, () => api('DELETE', `/api/agents/${id}`), 'Đã xóa AI'); }
     if (a === 'replan') act(el, () => api('POST', `/api/projects/${pid}/replan`), 'Đang lập lại kế hoạch');
     if (a === 'task') { const d = await api('GET', `/api/projects/${pid}`); const dlg = $('#taskdlg'); dlg.innerHTML = taskDialog(d.tasks.find((t) => t.id === id), d); dlg.showModal(); dlg.onclick = main.onclick; }
     if (a === 'close') el.closest('dialog').close();

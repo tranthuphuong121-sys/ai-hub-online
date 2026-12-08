@@ -158,6 +158,7 @@ const routes = [
   ['GET', /^\/api\/agents\/([\w-]+)\/login$/, (req, m) => loginStatus(m[1])],
   ['POST', /^\/api\/agents\/([\w-]+)\/login\/code$/, (req, m, body) => sendLoginCode(m[1], body.code)],
   ['DELETE', /^\/api\/agents\/([\w-]+)\/login$/, (req, m) => cancelLogin(m[1])],
+  ['DELETE', /^\/api\/agents\/([\w-]+)$/, (req, m) => R.deleteAgent(m[1])],
   ['POST', /^\/api\/agents$/, async (req, m, body) => {
     const id = (body.id || uid('a_')).replace(/[^\w-]/g, '');
     const a = R.addAgent({ id, name: body.name || id, provider: body.provider, model: body.model || '', config: body.config || {} });
@@ -177,6 +178,7 @@ const routes = [
   ['POST', /^\/api\/agents\/([\w-]+)\/test$/, async (req, m) => agentView(await R.testAgent(m[1]))],
   ['PUT', /^\/api\/agents\/([\w-]+)\/scores$/, (req, m, body) => { R.setScores(m[1], body.scores || {}); return agentView(R.getAgent(m[1])); }],
 
+  ['DELETE', /^\/api\/projects\/([\w-]+)$/, (req, m) => O.deleteProject(m[1])],
   ['GET', /^\/api\/projects$/, () => all('SELECT id, title, status, level, leader_id, supervisor_id, created_at, updated_at FROM projects ORDER BY created_at DESC').map((p) => ({
     ...p, counts: Object.fromEntries(all('SELECT status, COUNT(*) n FROM tasks WHERE project_id = ? GROUP BY status', p.id).map((r) => [r.status, r.n])),
     pendingApprovals: get("SELECT COUNT(*) n FROM approvals WHERE project_id = ? AND status = 'pending'", p.id).n,
@@ -216,6 +218,7 @@ const routes = [
   ['POST', /^\/api\/chat-threads$/, (req, m, body) => CHAT.createThread(body?.title)],
   ['PATCH', /^\/api\/chat-threads\/([\w-]+)$/, (req, m, body) => CHAT.renameThread(m[1], body?.title)],
   ['DELETE', /^\/api\/chat-threads\/([\w-]+)$/, (req, m) => CHAT.deleteThread(m[1])],
+  ['DELETE', /^\/api\/chat-messages\/(\d+)$/, (req, m) => CHAT.deleteMessage(Number(m[1]))],
   ['GET', /^\/api\/chat\/([\w:-]+)$/, (req, m) => CHAT.history(m[1])],
   ['POST', /^\/api\/chat$/, (req, m, body) => {
     if (body.workspaceId || body.file) CW.localOnly(req);

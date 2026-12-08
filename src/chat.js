@@ -339,6 +339,14 @@ export function deleteThread(id) {
   return { ok: true, id };
 }
 
+export function deleteMessage(id) {
+  const row = get('SELECT id, channel FROM chats WHERE id = ?', id);
+  if (!row) throw new Error('Không tìm thấy tin nhắn');
+  run('DELETE FROM chats WHERE id = ?', id);
+  emit('chat', { channel: row.channel, deletedId: id });
+  return { ok: true, id };
+}
+
 export function send(channel, text, meta = {}, options = {}) {
   const t = String(text || '').trim();
   if (!t) throw new Error('Tin nhắn trống');
