@@ -257,32 +257,31 @@ a.chat-link { color: var(--accent); text-decoration: underline; word-break: brea
 /* Chuyển động nhân vật động đang nói chuyện / phát biểu */
 .spk-stage-fig { display: flex; justify-content: center; margin: 0 0 -4px; }
 .spk-svg { display: block; overflow: visible; }
-.spk-body { transform-origin: 0 -22px; animation: spkBreathe 3.2s ease-in-out infinite; }
-.spk-eyes { transform-origin: 0 -64.5px; animation: spkBlink 4.8s ease-in-out infinite; }
+.spk-body { transform-box: view-box; transform-origin: 0 -22px; animation: spkBreathe 2.8s ease-in-out infinite; }
+.spk-eyes { transform-box: fill-box; transform-origin: center; animation: spkBlink 4.2s ease-in-out infinite; }
+.spk-arm-l { transform-box: view-box; transform-origin: -13px -45px; animation: spkIdleArm 3.4s ease-in-out infinite; }
 .spk-mouth-talk, .spk-waves { opacity: 0; }
-.debate-seat.active .spk-head, .debate-seat.speaking .spk-head { transform-origin: 0 -54px; animation: spkNod 2.1s ease-in-out infinite; }
-.debate-seat.active .spk-arm-r, .debate-seat.speaking .spk-arm-r { transform-origin: 13px -45px; animation: spkGesture 1.5s ease-in-out infinite; }
+.debate-seat.active .spk-head, .debate-seat.speaking .spk-head { transform-box: view-box; transform-origin: 0 -54px; animation: spkNod 1.8s ease-in-out infinite; }
+.debate-seat.active .spk-arm-r, .debate-seat.speaking .spk-arm-r { transform-box: view-box; transform-origin: 13px -45px; animation: spkGesture 1.3s ease-in-out infinite; }
 .debate-seat.active .spk-mouth-idle, .debate-seat.speaking .spk-mouth-idle { opacity: 0; }
-.debate-seat.active .spk-mouth-talk, .debate-seat.speaking .spk-mouth-talk { opacity: 1; transform-origin: 0 -58.5px; animation: spkTalk .55s ease-in-out infinite; }
+.debate-seat.active .spk-mouth-talk, .debate-seat.speaking .spk-mouth-talk { opacity: 1; transform-box: fill-box; transform-origin: center; animation: spkTalk .48s ease-in-out infinite; }
 .debate-seat.active .spk-waves, .debate-seat.speaking .spk-waves { opacity: 1; }
-.debate-seat.active .spk-waves .w1, .debate-seat.speaking .spk-waves .w1 { animation: spkWave 1.4s ease-in-out infinite; }
-.debate-seat.active .spk-waves .w2, .debate-seat.speaking .spk-waves .w2 { animation: spkWave 1.4s ease-in-out .28s infinite; }
-.debate-seat.thinking .spk-head { transform-origin: 0 -54px; animation: spkThink 2.4s ease-in-out infinite; }
-@keyframes spkBreathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.6px); } }
-@keyframes spkBlink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.12); } }
-@keyframes spkNod { 0%, 100% { transform: rotate(0deg); } 35% { transform: rotate(3.2deg); } 70% { transform: rotate(-2.4deg); } }
-@keyframes spkGesture { 0%, 100% { transform: rotate(0deg); } 45% { transform: rotate(-16deg) translateY(-1px); } }
-@keyframes spkTalk { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1.15); } }
-@keyframes spkWave { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
-@keyframes spkThink { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+.debate-seat.active .spk-waves .w1, .debate-seat.speaking .spk-waves .w1 { animation: spkWave 1.2s ease-in-out infinite; }
+.debate-seat.active .spk-waves .w2, .debate-seat.speaking .spk-waves .w2 { animation: spkWave 1.2s ease-in-out .25s infinite; }
+.debate-seat.thinking .spk-head { transform-box: view-box; transform-origin: 0 -54px; animation: spkThink 2.2s ease-in-out infinite; }
+@keyframes spkBreathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.4px); } }
+@keyframes spkBlink { 0%, 90%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes spkIdleArm { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(5deg); } }
+@keyframes spkNod { 0%, 100% { transform: rotate(0deg); } 35% { transform: rotate(5.5deg); } 70% { transform: rotate(-4deg); } }
+@keyframes spkGesture { 0%, 100% { transform: rotate(0deg); } 45% { transform: rotate(-26deg) translateY(-2px); } }
+@keyframes spkTalk { 0%, 100% { transform: scaleY(.3) scaleX(.85); } 50% { transform: scaleY(1.3) scaleX(1.05); } }
+@keyframes spkWave { 0%, 100% { opacity: .15; } 50% { opacity: 1; } }
+@keyframes spkThink { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
 .debate-table-bar { height: 8px; margin-top: 8px; border-radius: 999px; background: linear-gradient(90deg, transparent, var(--line2) 15%, var(--line2) 85%, transparent); opacity: .7; }
 /* Tối ưu độ thoáng & khả năng đọc của giao diện chung */
 .chatbox header { padding: 10px 14px; }
 .bubble { line-height: 1.55; }
 .card { transition: border-color .18s ease, box-shadow .18s ease; }
-@media (prefers-reduced-motion: reduce) {
-  .debate-seat.speaking .debate-av-wrap, .eq-bars i, .spk-body, .spk-eyes, .spk-head, .spk-arm-r, .spk-mouth-talk, .spk-waves path { animation: none !important; }
-}
 .login { max-width: 440px; margin: 12vh auto; }
 
 /* ---------- Chat ---------- */
@@ -405,7 +404,7 @@ a.chat-link { color: var(--accent); text-decoration: underline; word-break: brea
   h1 { font-size: 21px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *:not(.officesvg:not(.still) *) { animation-iteration-count: 1 !important; transition-duration: .001s !important; }
+  *:not(.officesvg:not(.still) *):not(.spk-svg):not(.spk-svg *):not(.eq-bars):not(.eq-bars *) { animation-iteration-count: 1 !important; transition-duration: .001s !important; }
 }
 
 /* Chat chung: mục lĩnh vực + dòng chia theo ngày */
