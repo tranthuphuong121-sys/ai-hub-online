@@ -868,11 +868,11 @@ async function refreshCouncilSide() {
   const el = $('#debate-list'); if (el) el.innerHTML = renderDebateList(DEBATES, COUNCIL_SEL(), $('#debate-search')?.value || '');
 }
 const MIC_SVG = '<svg class="debate-mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>';
-function debateStageHtml(d, msgs = []) {
-  if (!d?.members?.length) return '';
-  const live = ['running', 'paused'].includes(d.status);
-  const voiceCur = window.Voice?.state()?.current;
-  const speakingAuthor = voiceCur && !window.Voice.state().paused ? voiceCur.author : null;
+function speakerDockHtml(channel, msgs = [], debate = null) {
+  const isCouncil = channel === 'council';
+  const voiceSt = window.Voice?.state();
+  const voiceCur = voiceSt?.current && !voiceSt.paused ? voiceSt.current : null;
+  const speakingAuthor = voiceCur?.author || null;
   const lastByMember = new Map();
   let lastSpeakerId = null;
   for (const m of msgs) {
@@ -881,34 +881,60 @@ function debateStageHtml(d, msgs = []) {
       lastSpeakerId = m.author;
     }
   }
-  const seats = d.members.map((mem) => {
-    const isChair = d.chair === mem.id;
+  let members = [];
+  if (isCouncil && debate?.members?.length) {
+    members = debate.members.map((m) => ({ id: m.id, name: m.name, family: m.family, isChair: debate.chair === m.id }));
+  } else if (channel.startsWith('agent:')) {
+    const id = channel.slice(6);
+    const a = AGENTS.find((x) => x.id === id);
+    if (a) members = [{ id: a.id, name: a.name, family: a.providerLabel || '' }];
+  } else {
+    // Chat chung / Hội thoại / Hội đồng mới: hiện các AI đang hoạt động (ưu tiên AI vừa trả lời lên đầu).
+    const pool = AGENTS.filter((a) => a.enabled && a.kind !== 'api' && a.kind !== 'manual');
+    const seen = new Set();
+    const ordered = [];
+    if (lastSpeakerId) {
+      const lastA = pool.find((x) => x.id === lastSpeakerId);
+      if (lastA) { ordered.push(lastA); seen.add(lastA.id); }
+    }
+    for (const a of pool) {
+      if (!seen.has(a.id) && (lastByMember.has(a.id) || a.usable)) { ordered.push(a); seen.add(a.id); }
+    }
+    members = ordered.slice(0, 4).map((a) => ({ id: a.id, name: a.name, family: a.model || a.providerLabel || '' }));
+  }
+  const waiting = msgs.length && msgs[msgs.length - 1]?.author === 'user' && Date.now() - msgs[msgs.length - 1].created_at < 10 * 60000;
+  const cards = members.map((mem) => {
+    const full = AGENTS.find((x) => x.id === mem.id);
     const isSpeaking = speakingAuthor === mem.id;
     const lastMsg = lastByMember.get(mem.id);
     const isLatest = !speakingAuthor && lastSpeakerId === mem.id;
     const stateCls = isSpeaking ? 'speaking' : isLatest ? 'active' : '';
     let bubbleTxt = '';
     if (isSpeaking && voiceCur?.text) {
-      bubbleTxt = `"${esc(String(voiceCur.text).slice(0, 95))}${voiceCur.text.length > 95 ? '…' : ''}"`;
+      bubbleTxt = `"${esc(String(voiceCur.text).slice(0, 100))}${voiceCur.text.length > 100 ? '…' : ''}"`;
+    } else if (waiting && (isLatest || members.length === 1)) {
+      bubbleTxt = '<span class="muted">Đang suy nghĩ &amp; chuẩn bị trả lời…</span>';
     } else if (lastMsg) {
       const clean = String(lastMsg.content || '').replace(/```[\s\S]*?```/g, '').replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim();
-      bubbleTxt = `"${esc(clean.slice(0, 88))}${clean.length > 88 ? '…' : ''}"`;
-    } else if (live) {
-      bubbleTxt = '<span class="muted">Đang lắng nghe &amp; chuẩn bị phát biểu…</span>';
+      bubbleTxt = `"${esc(clean.slice(0, 95))}${clean.length > 95 ? '…' : ''}"`;
+    } else if (isCouncil) {
+      bubbleTxt = '<span class="muted">Sẵn sàng phát biểu khi cuộc họp bắt đầu</span>';
     } else {
-      bubbleTxt = '<span class="muted">Sẵn sàng phát biểu</span>';
+      bubbleTxt = '<span class="muted">Sẵn sàng trò chuyện — gõ @' + esc(mem.id) + ' để gọi</span>';
     }
     const statusTag = isSpeaking
       ? '<span class="eq-bars" aria-label="Đang nói"><i></i><i></i><i></i></span>'
-      : isLatest && live ? '<span class="pill acc" style="font-size:10px;padding:1px 6px">Vừa nói</span>' : '';
+      : isLatest ? '<span class="pill acc" style="font-size:10px;padding:1px 6px">Vừa nói</span>' : '';
+    const qLine = quotaShort(full?.quota);
     return `<div class="debate-seat ${stateCls}" data-stage-agent="${esc(mem.id)}" title="Bấm để nghe lại phát biểu gần nhất của ${esc(mem.name)}">
       <div class="debate-speech" data-stage-bubble="${esc(mem.id)}">${bubbleTxt}</div>
-      <div class="debate-av-wrap">${av(mem.id, 52)}</div>
+      <div class="debate-av-wrap">${av(mem.id, 54)}</div>
       <div class="debate-podium">${MIC_SVG}<span>${esc(mem.name)}</span>${statusTag}</div>
-      <div class="small muted">${isChair ? '<span class="pill warn" style="font-size:10px;padding:1px 6px">Chủ tọa</span> ' : ''}${esc(mem.family || '')}</div>
+      <div class="small muted">${mem.isChair ? '<span class="pill warn" style="font-size:10px;padding:1px 6px">Chủ tọa</span> ' : ''}${qLine || esc(mem.family || '')}</div>
     </div>`;
   }).join('');
-  return `<div class="debate-stage" id="debate-stage"><div class="debate-stage-grid">${seats}</div><div class="debate-table-bar"></div></div>`;
+  return `<div class="row spread" style="margin-bottom:2px"><b style="font-size:13.5px">${isCouncil ? 'Bàn phát biểu Hội đồng' : 'Nhân vật đang trao đổi'}</b><span class="small muted">${members.length} AI</span></div>
+    <div class="debate-stage-grid" id="debate-stage">${cards || '<div class="small muted">Chưa có AI nào sẵn sàng.</div>'}</div>`;
 }
 
 async function debatePanelHtml(sel = COUNCIL_SEL(), msgs = null) {
@@ -929,7 +955,6 @@ async function debatePanelHtml(sel = COUNCIL_SEL(), msgs = null) {
     <div class="row" style="gap:8px;align-items:center"><span class="pill ${cls}">${label}</span><b style="flex:1">${esc(d.topic.length > 120 ? d.topic.slice(0, 120) + '…' : d.topic)}</b>
       <span class="small muted">${d.round ? `Vòng ${Math.max(idx, 1)}/${total}${DEBATE_ROUND_NAMES[d.round] ? ` – ${DEBATE_ROUND_NAMES[d.round]}` : ''}` : 'Chuẩn bị'}</span></div>
     <div class="debate-steps">${d.rounds.map((r) => `<span class="${r.n < d.round || d.status === 'completed' ? 'done' : r.n === d.round && live ? 'on' : ''}">${r.n}. ${esc(r.name)}</span>`).join('')}</div>
-    ${debateStageHtml(d, stageMsgs)}
     <div class="small">Thành viên: ${d.members.map((m) => `${esc(m.name)} <span class="muted">[${esc(m.family)}${m.model ? ` · ${esc(m.model)}` : ''}]</span>`).join(', ')}${d.chair ? ` · Chủ tọa: <b>${esc(agentName(d.chair))}</b>` : ''}</div>
     ${d.error && d.status !== 'completed' ? `<div class="small" style="color:var(--warn)">${esc(d.error)}</div>` : ''}
     ${d.approval_id ? `<div class="small">Kết luận có việc cần làm → <a href="#/inbox">Phê duyệt #${d.approval_id}</a>${d.project_id ? ` · <a href="#/project/${esc(d.project_id)}">Mở dự án</a>` : ''}</div>` : ''}
@@ -1234,7 +1259,9 @@ async function chatHtml(channel, topic = '', debateSel = '') {
         <span id="chat-target" class="small muted"></span>
         <div id="chat-workspace" class="row"></div></div>`}
       <div id="chat-attach-bar" class="small" style="padding:4px 12px 0" hidden></div>
-      <form class="chatform" id="chatf"><div id="mention-pop" class="mention-pop" hidden></div>${isCouncil ? '<select id="debate-mode" title="Chế độ tranh luận" style="width:auto"><option value="full">5 vòng</option><option value="quick">Nhanh (3 vòng)</option></select>' : '<button type="button" id="chat-attach-btn" class="ghost" title="Đính kèm tệp Excel (.xlsx), Word (.docx), CSV, TXT… (hoặc kéo thả vào đây)">Đính kèm</button><input type="file" id="chat-file" accept=".xlsx,.docx,.csv,.tsv,.txt,.md,.json,.log,.xml,.html,.js,.ts,.py,.sql" hidden>'}${window.Voice?.state().micSupported ? '<button type="button" id="mic-btn" class="ghost" title="Nói để nhập (tiếng Việt)" aria-pressed="false">Micro</button>' : ''}<textarea id="chatin" placeholder="${isCouncil ? (DEBATES?.active ? (DEBATES.active.id === debateSel ? 'Ý kiến của Giám đốc — đưa vào vòng kế tiếp…' : 'Đang có cuộc họp khác — tin nhắn sẽ là ý kiến cho cuộc họp đang diễn ra…') : 'Chủ đề cho cuộc họp mới…') : 'Nhập tin nhắn… (gõ @ để chọn AI, kéo thả tệp Excel/Word, Enter để gửi)'}"></textarea><button class="primary">Gửi</button></form></div></div><dialog id="work-order-dialog"></dialog>`;
+      <form class="chatform" id="chatf"><div id="mention-pop" class="mention-pop" hidden></div>${isCouncil ? '<select id="debate-mode" title="Chế độ tranh luận" style="width:auto"><option value="full">5 vòng</option><option value="quick">Nhanh (3 vòng)</option></select>' : '<button type="button" id="chat-attach-btn" class="ghost" title="Đính kèm tệp Excel (.xlsx), Word (.docx), CSV, TXT… (hoặc kéo thả vào đây)">Đính kèm</button><input type="file" id="chat-file" accept=".xlsx,.docx,.csv,.tsv,.txt,.md,.json,.log,.xml,.html,.js,.ts,.py,.sql" hidden>'}${window.Voice?.state().micSupported ? '<button type="button" id="mic-btn" class="ghost" title="Nói để nhập (tiếng Việt)" aria-pressed="false">Micro</button>' : ''}<textarea id="chatin" placeholder="${isCouncil ? (DEBATES?.active ? (DEBATES.active.id === debateSel ? 'Ý kiến của Giám đốc — đưa vào vòng kế tiếp…' : 'Đang có cuộc họp khác — tin nhắn sẽ là ý kiến cho cuộc họp đang diễn ra…') : 'Chủ đề cho cuộc họp mới…') : 'Nhập tin nhắn… (gõ @ để chọn AI, kéo thả tệp Excel/Word, Enter để gửi)'}"></textarea><button class="primary">Gửi</button></form></div>
+    <aside class="card speaker-dock" id="speaker-dock">${speakerDockHtml(channel, msgs, isCouncil && debateSel && !['new', 'legacy'].includes(debateSel) ? (DEBATES?.list || []).find((x) => x.id === debateSel) || DEBATES?.active : null)}</aside>
+  </div><dialog id="work-order-dialog"></dialog>`;
 }
 function chatAfter() {
   const log = $('#chatlog'); log.scrollTop = log.scrollHeight;
@@ -1249,6 +1276,15 @@ function chatAfter() {
   setupVoice(log, input);
   setupChatExport(channel);
   setupMemoryClicks(log);
+  $('#speaker-dock')?.addEventListener('click', (e) => {
+    const seat = e.target.closest('[data-stage-agent]');
+    if (!seat) return;
+    const aid = seat.dataset.stageAgent;
+    const last = [...CHAT_MSGS.values()].filter((m) => m.author === aid).pop();
+    if (last && window.Voice?.state().supported) Voice.replay(speakItem(last));
+    else if (last) toast(`${agentName(aid)}: ${String(last.content).slice(0, 90)}…`);
+    else if (channel !== 'council' && input) { input.value = `@${aid} ${input.value}`; input.focus(); input.oninput?.(); }
+  });
   $('#new-thread')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
     const t = await api('POST', '/api/chat-threads', {});
     location.hash = `#/chat/thread:${t.id}`;
@@ -1789,6 +1825,11 @@ async function chatLive(ev) {
   const sel = log.dataset.debate || '';
   const fresh = (await api('GET', `/api/chat/${encodeURIComponent(ch)}`)).filter((m) => (ch === 'council' ? inDebate(m, sel) : inTopic(m, topic)));
   log.innerHTML = chatLogHtml(fresh, ch);
+  const dock = $('#speaker-dock');
+  if (dock) {
+    const deb = ch === 'council' && sel && !['new', 'legacy'].includes(sel) ? (DEBATES?.list || []).find((x) => x.id === sel) || DEBATES?.active : null;
+    dock.innerHTML = speakerDockHtml(ch, fresh, deb);
+  }
   autoSpeak(fresh, ch);
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
