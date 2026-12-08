@@ -972,5 +972,38 @@ window.Office = (() => {
   function portrait(a, size = 44) {
     return `<svg viewBox="-22 -90 44 44" width="${size}" height="${size}" style="display:block"><g class="officesvg-portrait">${charSvg({ ...a, name: '' }).replace(/<g class="tag">[\s\S]*?<\/g>/, '')}</g></svg>`;
   }
-  return { mount, update, setPrefs, relayout, portrait, setSpeaking, phase: () => PHASES[phaseNow()].label, lookFor };
+  // Nhân vật động ngồi trước micro phát biểu (dùng cho cột bên phải ở Chat và Phòng tranh luận).
+  function speakerAvatar(a, width = 124, height = 104) {
+    const L = lookFor(a);
+    const h = hairSvg(L);
+    return `<svg class="spk-svg" viewBox="-46 -96 92 84" width="${width}" height="${height}" aria-hidden="true">
+      <ellipse cx="0" cy="-28" rx="34" ry="26" fill="rgba(233,196,106,.16)" class="spk-halo"/>
+      <g class="spk-body">
+        <g class="spk-arm-l"><path d="M-13 -45 Q-22 -35 -18 -24" stroke="${L.top2}" stroke-width="6.5" fill="none" stroke-linecap="round"/><circle cx="-18" cy="-23" r="3.4" fill="${L.skin}"/></g>
+        <g class="spk-arm-r"><path d="M13 -45 Q24 -38 25 -29" stroke="${L.top2}" stroke-width="6.5" fill="none" stroke-linecap="round"/><circle cx="25" cy="-29" r="3.4" fill="${L.skin}"/></g>
+        <path d="M-14 -48 Q-15 -22 -11 -20 L11 -20 Q15 -22 14 -48 Q0 -55 -14 -48Z" fill="${L.top}" stroke="${INK}" stroke-width="1.2"/>
+        <g class="spk-head">${h.back}
+          <rect x="-3" y="-53" width="6" height="5" fill="${L.skin}"/>
+          <circle cx="0" cy="-65" r="13.5" fill="${L.skin}" stroke="${INK}" stroke-width="1.2"/>
+          <circle cx="-13" cy="-64" r="2.6" fill="${L.skin}" stroke="${INK}" stroke-width=".8"/><circle cx="13" cy="-64" r="2.6" fill="${L.skin}" stroke="${INK}" stroke-width=".8"/>
+          ${h.front}
+          <g class="spk-eyes"><ellipse cx="-5" cy="-64.5" rx="1.6" ry="2" fill="#2d2420"/><ellipse cx="5" cy="-64.5" rx="1.6" ry="2" fill="#2d2420"/></g>
+          <circle cx="-8.5" cy="-60" r="2.4" fill="#f19c8a" opacity=".48"/><circle cx="8.5" cy="-60" r="2.4" fill="#f19c8a" opacity=".48"/>
+          <path class="spk-mouth-idle" d="M-3.5 -59 q3.5 3 7 0" stroke="#7a3b2a" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+          <ellipse class="spk-mouth-talk" cx="0" cy="-58.5" rx="3.4" ry="2.6" fill="#7a3b2a"/>
+          ${accSvg(L)}
+        </g>
+      </g>
+      <g class="spk-waves" stroke="#5f8f4f" fill="none" stroke-width="1.6" stroke-linecap="round">
+        <path class="w1" d="M22 -58 q5 4 0 8"/><path class="w2" d="M27 -62 q7 8 0 16"/>
+      </g>
+      <g class="spk-podium">
+        <rect x="-34" y="-22" width="68" height="10" rx="3" fill="#c08a5a" stroke="${INK}" stroke-width="1.2"/>
+        <rect x="-28" y="-12" width="56" height="4" rx="1.5" fill="#9a6a44"/>
+        <path d="M12 -22 L12 -32 L6 -37" stroke="#3b4a55" stroke-width="2" fill="none" stroke-linecap="round"/>
+        <ellipse cx="4" cy="-38" rx="3.5" ry="2.4" fill="#3b4a55"/>
+      </g>
+    </svg>`;
+  }
+  return { mount, update, setPrefs, relayout, portrait, speakerAvatar, setSpeaking, phase: () => PHASES[phaseNow()].label, lookFor };
 })();

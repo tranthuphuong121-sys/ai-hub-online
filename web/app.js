@@ -908,12 +908,13 @@ function speakerDockHtml(channel, msgs = [], debate = null) {
     const isSpeaking = speakingAuthor === mem.id;
     const lastMsg = lastByMember.get(mem.id);
     const isLatest = !speakingAuthor && lastSpeakerId === mem.id;
-    const stateCls = isSpeaking ? 'speaking' : isLatest ? 'active' : '';
+    const isThinking = waiting && (isLatest || members.length === 1);
+    const stateCls = isSpeaking ? 'speaking' : isThinking ? 'thinking active' : isLatest ? 'active' : '';
     let bubbleTxt = '';
     if (isSpeaking && voiceCur?.text) {
       bubbleTxt = `"${esc(String(voiceCur.text).slice(0, 100))}${voiceCur.text.length > 100 ? '…' : ''}"`;
-    } else if (waiting && (isLatest || members.length === 1)) {
-      bubbleTxt = '<span class="muted">Đang suy nghĩ &amp; chuẩn bị trả lời…</span>';
+    } else if (isThinking) {
+      bubbleTxt = '<span class="muted">Đang suy nghĩ &amp; chuẩn bị trả lời <span class="typing-dots"><span></span><span></span><span></span></span></span>';
     } else if (lastMsg) {
       const clean = String(lastMsg.content || '').replace(/```[\s\S]*?```/g, '').replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim();
       bubbleTxt = `"${esc(clean.slice(0, 95))}${clean.length > 95 ? '…' : ''}"`;
@@ -924,11 +925,12 @@ function speakerDockHtml(channel, msgs = [], debate = null) {
     }
     const statusTag = isSpeaking
       ? '<span class="eq-bars" aria-label="Đang nói"><i></i><i></i><i></i></span>'
-      : isLatest ? '<span class="pill acc" style="font-size:10px;padding:1px 6px">Vừa nói</span>' : '';
+      : isLatest ? '<span class="pill acc" style="font-size:10px;padding:1px 6px">Đang phát biểu</span>' : '';
     const qLine = quotaShort(full?.quota);
+    const fig = full && window.Office?.speakerAvatar ? window.Office.speakerAvatar(full, 128, 104) : av(mem.id, 54);
     return `<div class="debate-seat ${stateCls}" data-stage-agent="${esc(mem.id)}" title="Bấm để nghe lại phát biểu gần nhất của ${esc(mem.name)}">
       <div class="debate-speech" data-stage-bubble="${esc(mem.id)}">${bubbleTxt}</div>
-      <div class="debate-av-wrap">${av(mem.id, 54)}</div>
+      <div class="spk-stage-fig">${fig}</div>
       <div class="debate-podium">${MIC_SVG}<span>${esc(mem.name)}</span>${statusTag}</div>
       <div class="small muted">${mem.isChair ? '<span class="pill warn" style="font-size:10px;padding:1px 6px">Chủ tọa</span> ' : ''}${qLine || esc(mem.family || '')}</div>
     </div>`;
