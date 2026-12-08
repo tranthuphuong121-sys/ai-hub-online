@@ -1812,6 +1812,38 @@ function setupChatControls(channel) {
     ...(local && current ? { workspaceId: current.id, file: $('#chat-file')?.value.trim() } : {}) });
 }
 
+function renderTopicRadarHtml(data, selectedKey = '') {
+  const point = (index, percent) => {
+    const angle = index * Math.PI * 2 / data.topics.length - Math.PI / 2;
+    return [160 + Math.cos(angle) * percent, 135 + Math.sin(angle) * percent];
+  };
+  const axes = data.topics.map((row, index) => {
+    const [x, y] = point(index, 100);
+    return `<line x1="160" y1="135" x2="${x}" y2="${y}" stroke="currentColor" opacity=".25"/>`;
+  }).join('');
+  const dots = data.topics.map((row, index) => {
+    const [x, y] = point(index, row.percent);
+    const [lx, ly] = point(index, 120);
+    return `<circle cx="${x}" cy="${y}" r="5" fill="var(--accent, currentColor)"><title>${esc(row.label)} · ${row.count} lượt · ${Math.round(row.percent)}%</title></circle>
+      <text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle" fill="currentColor" font-size="12">${esc(row.label)}</text>`;
+  }).join('');
+  return `<p class="small muted" style="margin:4px 0 8px">${data.total} lượt hỏi · ${data.classified} đã phân loại · ${data.total - data.classified} chưa phân loại</p>`
+    + (data.classified ? `<div class="radar-wrap">
+      <div>
+        <svg class="topic-radar" viewBox="0 0 320 270" role="img" aria-label="Sơ đồ mạng nhện theo lĩnh vực">
+          ${[25, 50, 75, 100].map((r) => `<polygon points="${data.topics.map((_, i) => point(i, r).join(',')).join(' ')}" fill="none" stroke="currentColor" opacity=".2"/>`).join('')}
+          ${axes}<polygon points="${data.topics.map((row, i) => point(i, row.percent).join(',')).join(' ')}" fill="var(--accent, currentColor)" fill-opacity=".22" stroke="var(--accent, currentColor)" stroke-width="2"/>${dots}</svg>
+        <p class="small muted">Một câu hỏi có thể thuộc nhiều lĩnh vực. Bấm tên lĩnh vực để xem câu hỏi gần đây.</p>
+      </div>
+      <div class="radar-table-col">
+        <table><thead><tr><th>Lĩnh vực</th><th>Lượt</th><th>Tỷ lệ</th></tr></thead><tbody>${data.topics.map((row) =>
+          `<tr class="${selectedKey === row.key ? 'active-row' : ''}"><th><button class="ghost" data-topic="${row.key}">${esc(row.label)}</button></th><td>${row.count}</td><td>${Math.round(row.percent)}%</td></tr>`).join('')}</tbody></table>
+        ${selectedKey ? `<div class="radar-msgs"><div class="small muted" style="margin:8px 0 4px"><b>Câu hỏi thuộc lĩnh vực đã chọn (${data.messages.length}):</b></div><ul>${data.messages.slice(0, 15).map((m) => `<li class="small">${esc(String(m.content || '').slice(0, 220))}${m.channel ? ` <a href="#/chat/${encodeURIComponent(m.channel)}" class="muted">[mở]</a>` : ''}</li>`).join('') || '<li class="small muted">Không có câu hỏi.</li>'}</ul></div>` : ''}
+      </div>
+    </div>` :
+    '<p class="small muted">Chưa có câu hỏi được phân loại trong khoảng thời gian này.</p>');
+}
+
 function setupChatTopics(channel) {
   const details = $('#chat-topics');
   const days = $('#topic-days');
@@ -1822,29 +1854,7 @@ function setupChatTopics(channel) {
     try {
       const data = await api('GET', `/api/chat-topics/${encodeURIComponent(channel)}?days=${days.value}&topic=${encodeURIComponent(key)}`);
       if (id !== request) return;
-      const point = (index, percent) => {
-        const angle = index * Math.PI * 2 / data.topics.length - Math.PI / 2;
-        return [160 + Math.cos(angle) * percent, 135 + Math.sin(angle) * percent];
-      };
-      const axes = data.topics.map((row, index) => {
-        const [x, y] = point(index, 100);
-        return `<line x1="160" y1="135" x2="${x}" y2="${y}" stroke="currentColor" opacity=".25"/>`;
-      }).join('');
-      const dots = data.topics.map((row, index) => {
-        const [x, y] = point(index, row.percent);
-        const [lx, ly] = point(index, 120);
-        return `<circle cx="${x}" cy="${y}" r="5" fill="currentColor"><title>${esc(row.label)} · ${row.count} lượt · ${Math.round(row.percent)}%</title></circle>
-          <text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle" fill="currentColor" font-size="12">${esc(row.label)}</text>`;
-      }).join('');
-      output.innerHTML = `<p class="small">${data.total} lượt hỏi · ${data.classified} đã phân loại · ${data.total - data.classified} chưa phân loại</p>`
-        + (data.classified ? `<svg class="topic-radar" viewBox="0 0 320 270" role="img" aria-label="Sơ đồ nhện theo lĩnh vực">
-          ${[25, 50, 75, 100].map((r) => `<polygon points="${data.topics.map((_, i) => point(i, r).join(',')).join(' ')}" fill="none" stroke="currentColor" opacity=".2"/>`).join('')}
-          ${axes}<polygon points="${data.topics.map((row, i) => point(i, row.percent).join(',')).join(' ')}" fill="currentColor" fill-opacity=".2" stroke="currentColor"/>${dots}</svg>
-          <p class="small muted">Một câu hỏi có thể thuộc nhiều lĩnh vực.</p>
-          <table><thead><tr><th>Lĩnh vực</th><th>Lượt</th><th>Tỷ lệ</th></tr></thead><tbody>${data.topics.map((row) =>
-          `<tr><th><button class="ghost" data-topic="${row.key}">${esc(row.label)}</button></th><td>${row.count}</td><td>${Math.round(row.percent)}%</td></tr>`).join('')}</tbody></table>
-          ${key ? `<ul>${data.messages.map((m) => `<li>${esc(m.content)}</li>`).join('') || '<li>Không có câu hỏi.</li>'}</ul>` : ''}` :
-          '<p class="small muted">Chưa có câu hỏi được phân loại trong khoảng thời gian này.</p>');
+      output.innerHTML = renderTopicRadarHtml(data, key);
     } catch (error) { if (id === request) output.textContent = error.message; }
   };
   details.ontoggle = () => { if (details.open) load(); };
@@ -2885,6 +2895,17 @@ async function viewDashboard() {
         <a href="#/chat/${encodeURIComponent(r.channel)}">Xem toàn bộ →</a></div>`).join('')
         : '<div class="small muted" style="margin-top:8px">Chưa có báo cáo tự động nào. Tạo lịch tại <a href="#/schedules">Lịch hẹn</a>.</div>'}
     </div>
+    <div class="card dash-radar-card">
+      <div class="row spread" style="gap:8px;flex-wrap:wrap">
+        <h2 style="margin:0">Sơ đồ mạng nhện — Lĩnh vực công việc</h2>
+        <select id="dash-radar-days" style="width:auto;padding:4px 8px;font-size:12.5px">
+          <option value="7">7 ngày qua</option>
+          <option value="30" selected>30 ngày qua</option>
+          <option value="0">Tất cả thời gian</option>
+        </select>
+      </div>
+      <div id="dash-radar-body"><p class="small muted">Đang tải sơ đồ…</p></div>
+    </div>
     <div class="card"><div class="row spread"><h2 style="margin:0">Chờ bạn duyệt &amp; Dự án mở</h2><a class="small" href="#/inbox">Phê duyệt →</a></div>
       ${pendingCount ? d.approvals.map((a) => `<div class="row spread small" style="padding:6px 0;border-bottom:1px dashed var(--line)"><span>${esc(a.title)}</span><a href="#/inbox">Duyệt</a></div>`).join('')
         : '<div class="small muted" style="margin-top:6px">Không có mục nào chờ duyệt.</div>'}
@@ -2894,8 +2915,28 @@ async function viewDashboard() {
   </div>`;
 }
 
+function dashboardAfter() {
+  const days = $('#dash-radar-days');
+  const body = $('#dash-radar-body');
+  if (!days || !body) return;
+  let reqId = 0;
+  let activeKey = '';
+  const load = async (key = '') => {
+    activeKey = key === activeKey ? '' : key;
+    const id = ++reqId;
+    try {
+      const data = await api('GET', `/api/chat-topics/all?days=${days.value}&topic=${encodeURIComponent(activeKey)}`);
+      if (id !== reqId) return;
+      body.innerHTML = renderTopicRadarHtml(data, activeKey);
+    } catch (e) { if (id === reqId) body.textContent = e.message; }
+  };
+  days.onchange = () => { activeKey = ''; load(''); };
+  body.onclick = (e) => { const key = e.target.closest('[data-topic]')?.dataset.topic; if (key) load(key); };
+  load('');
+}
+
 const VIEWS = {
-  dashboard: { html: viewDashboard },
+  dashboard: { html: viewDashboard, after: dashboardAfter },
   office: { html: officeHtml, after: officeAfter, live: () => officeLive() },
   chat: { html: () => chatHtml(route[1] || 'general', route[2] || ''), after: chatAfter, live: chatLive },
   council: { html: () => chatHtml('council', '', route[1] || ''), after: chatAfter, live: chatLive },

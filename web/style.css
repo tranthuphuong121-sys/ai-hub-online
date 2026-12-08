@@ -364,8 +364,14 @@ a.chat-link { color: var(--accent); text-decoration: underline; word-break: brea
 #chat-search-result { max-height: 35dvh; overflow: auto; }
 .chat-search-item { border-bottom: 1px solid var(--line2); padding: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 #topic-results { max-height: 55dvh; overflow: auto; }
-.topic-radar { width: min(100%,400px); display: block; }
+.topic-radar { width: min(100%, 380px); display: block; margin: 0 auto; }
 .topic-radar + p { margin-top: 0; }
+.dash-radar-card { grid-column: 1 / -1; }
+.radar-wrap { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.radar-table-col table { width: 100%; }
+.radar-table-col tr.active-row { background: var(--accent-soft); }
+.radar-msgs ul { margin: 4px 0 0; padding-left: 18px; max-height: 220px; overflow: auto; }
+@media (max-width: 780px) { .radar-wrap { grid-template-columns: 1fr; } }
 @media (max-width: 640px) {
   #odetail:not([hidden]) { top: auto; bottom: 66px; max-height: 60dvh; }
 }
