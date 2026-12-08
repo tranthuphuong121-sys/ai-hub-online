@@ -97,6 +97,35 @@ export function deleteCustomTopic(key) {
   return { ok: true, key: k };
 }
 
+export function setMessageTopic(messageId, { topicKey = '', newLabel = '', keywords = '' } = {}) {
+  const id = Number(messageId);
+  const row = get('SELECT id, channel, content, meta FROM chats WHERE id = ?', id);
+  if (!row) throw new Error('Không tìm thấy tin nhắn');
+  let key = String(topicKey || '').trim();
+  const cleanNew = String(newLabel || '').trim();
+  if (cleanNew) {
+    const existing = getAllTopicDefs().find((t) => t[1].toLowerCase() === cleanNew.toLowerCase());
+    key = existing ? existing[0] : addCustomTopic({ label: cleanNew, keywords }).key;
+  }
+  if (!isTopic(key)) throw new Error('Lĩnh vực không hợp lệ');
+  run('DELETE FROM chat_topics WHERE message_id = ?', id);
+  run('INSERT OR IGNORE INTO chat_topics VALUES (?,?)', id, key);
+  let meta = {};
+  try { meta = JSON.parse(row.meta || '{}'); } catch {}
+  meta.topics = [key];
+  meta.manualTopic = key;
+  run('UPDATE chats SET meta = ? WHERE id = ?', JSON.stringify(meta), id);
+  // Đồng bộ lĩnh vực cho các câu trả lời AI gắn với tin nhắn này
+  for (const r of all("SELECT id, meta FROM chats WHERE json_extract(meta, '$.sourceId') = ?", id)) {
+    try {
+      const rm = JSON.parse(r.meta || '{}');
+      rm.topics = [key];
+      run('UPDATE chats SET meta = ? WHERE id = ?', JSON.stringify(rm), r.id);
+    } catch {}
+  }
+  return { ok: true, id, channel: row.channel, topic: key, topics: [key], defs: listTopicDefs() };
+}
+
 export const OTHER = 'other';
 export const TOPIC_LIST = CORE_TOPICS.map(([key, label]) => ({ key, label }));
 export const isTopic = (key) => getAllTopicDefs().some((t) => t[0] === key);
@@ -168,12 +197,14 @@ export function stats(channel, days, topic) {
   const allChannels = channel === 'all';
   if (allChannels) {
     // Trên Tổng quan: mỗi lượt hỏi xếp vào ĐÚNG 1 lĩnh vực chính để tổng cột Lượt luôn bằng tổng lượt hỏi (100%).
-    const msgs = all(`SELECT id, channel, content, created_at FROM chats
+    const msgs = all(`SELECT id, channel, content, meta, created_at FROM chats
       WHERE author = 'user' AND created_at >= ? ORDER BY id DESC`, cutoff);
     const counts = new Map();
     const matched = [];
     for (const m of msgs) {
-      const p = primaryTopic(m.content);
+      let manual = '';
+      try { const pm = JSON.parse(m.meta || '{}'); if (pm.manualTopic && isTopic(pm.manualTopic)) manual = pm.manualTopic; } catch {}
+      const p = manual || primaryTopic(m.content);
       counts.set(p, (counts.get(p) || 0) + 1);
       if (topic && p === topic && matched.length < 100) matched.push(m);
     }

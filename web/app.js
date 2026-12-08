@@ -707,6 +707,61 @@ function syncTopicsMeta(list) {
   CHAT_TOPICS = list.map((t) => [t.key, t.label]);
 }
 api('GET', '/api/chat-topics-meta').then(syncTopicsMeta).catch(() => {});
+
+async function openMessageTopicPicker(msgId, channel) {
+  try { syncTopicsMeta(await api('GET', '/api/chat-topics-meta')); } catch {}
+  const msg = CHAT_MSGS.get(msgId);
+  const currentKeys = new Set(msg?.meta?.topics || []);
+  let dlg = $('#topic-picker-dlg');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'topic-picker-dlg';
+    document.body.appendChild(dlg);
+  }
+  const snippet = String(msg?.content || '').replace(/\s+/g, ' ').slice(0, 110);
+  dlg.innerHTML = `<div style="min-width:min(420px,86vw);max-width:500px">
+    <div class="row spread" style="margin-bottom:8px"><h3 style="margin:0">Phân loại lĩnh vực cho tin nhắn</h3><button type="button" class="ghost small" id="tp-close">×</button></div>
+    ${snippet ? `<div class="small muted" style="margin-bottom:10px;padding:6px 8px;border-radius:8px;background:var(--panel2)">"${esc(snippet)}${(msg?.content?.length || 0) > 110 ? '…' : ''}"</div>` : ''}
+    <div class="small" style="font-weight:700;margin-bottom:6px">Chọn lĩnh vực có sẵn (bấm để lưu ngay):</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:12px" id="tp-existing">
+      ${CHAT_TOPICS.map(([k, lb]) => `<button type="button" class="${currentKeys.has(k) ? 'primary' : 'ghost'} small" data-pick-topic="${esc(k)}">${esc(lb)}</button>`).join('')}
+    </div>
+    <div style="border-top:1px dashed var(--line);padding-top:10px">
+      <div class="small" style="font-weight:700;margin-bottom:6px">Hoặc tạo nhóm lĩnh vực mới &amp; gắn ngay:</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        <input id="tp-new-label" placeholder="Tên lĩnh vực mới (vd: Vận tải, Xây dựng…)" style="flex:1;min-width:170px">
+        <input id="tp-new-kw" placeholder="Từ khóa (tùy chọn, ngăn dấu phẩy)" style="flex:1;min-width:170px">
+        <button type="button" class="primary small" id="tp-create-btn">Tạo &amp; gắn</button>
+      </div>
+    </div>
+  </div>`;
+  const apply = async (payload) => {
+    try {
+      const res = await api('PATCH', `/api/chat-messages/${msgId}/topic`, payload);
+      if (res?.defs) syncTopicsMeta(res.defs);
+      dlg.close();
+      toast(`Đã gắn lĩnh vực: ${topicLabel(res.topic)}`);
+      if (channel?.startsWith('thread:')) {
+        CHAT_THREADS = await api('GET', '/api/chat-threads').catch(() => CHAT_THREADS);
+        const tl = $('#thread-list');
+        if (tl) tl.innerHTML = renderThreadList(CHAT_THREADS, channel, $('#thread-search')?.value || '');
+      }
+      await chatLive({ type: 'chat', channel });
+    } catch (e) { toast(`Lỗi: ${e.message}`); }
+  };
+  dlg.querySelector('#tp-close').onclick = () => dlg.close();
+  dlg.querySelector('#tp-existing').onclick = (e) => {
+    const b = e.target.closest('[data-pick-topic]');
+    if (b) apply({ topicKey: b.dataset.pickTopic });
+  };
+  dlg.querySelector('#tp-create-btn').onclick = () => {
+    const newLabel = dlg.querySelector('#tp-new-label').value.trim();
+    const keywords = dlg.querySelector('#tp-new-kw').value.trim();
+    if (!newLabel) { toast('Hãy nhập tên lĩnh vực mới'); return; }
+    apply({ newLabel, keywords });
+  };
+  dlg.showModal();
+}
 const topicLabel = (k) => CHAT_TOPICS.find(([key]) => key === k)?.[1] || k;
 const inTopic = (m, topic) => !topic || (m.meta?.topics || []).includes(topic);
 function topicTagsHtml(topics = [], prefix = '') {
@@ -848,8 +903,8 @@ function bubbleHtml(m, channel) {
     if (m.author === 'user') {
       const rq = m.meta?.replyTo;
       const quoteHtml = rq ? `<div class="reply-quote" data-jump-msg="${esc(rq.id)}" title="Bấm để xem tin nhắn gốc"><b>↩ ${esc(rq.name || agentName(rq.author))}</b>: ${esc(rq.snippet || '')}</div>` : '';
-      const msgTopics = m.meta?.topics?.length ? topicTagsHtml(m.meta.topics, 'Lĩnh vực: ') : '';
-      return `<div class="bubble me" data-mid="${m.id}">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : m.meta?.phase === 'director' ? '<div class="by">Giám đốc can thiệp · đưa vào vòng kế tiếp</div>' : m.meta?.phase === 'topic' ? '<div class="by">Chủ đề tranh luận</div>' : ''}${quoteHtml}<span data-order-text>${linkifyText(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}${msgTopics ? `<div class="msg-topic-note">${msgTopics}</div>` : ''}${memoryNoteHtml(m.meta?.userMemoryIds, true)}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)} · <button type="button" class="linkbtn" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button> · <button type="button" class="linkbtn" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div>
+      const msgTopics = m.meta?.topics?.length ? topicTagsHtml(m.meta.topics, 'Lĩnh vực: ') : '<span class="muted">Lĩnh vực:</span>';
+      return `<div class="bubble me" data-mid="${m.id}">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : m.meta?.phase === 'director' ? '<div class="by">Giám đốc can thiệp · đưa vào vòng kế tiếp</div>' : m.meta?.phase === 'topic' ? '<div class="by">Chủ đề tranh luận</div>' : ''}${quoteHtml}<span data-order-text>${linkifyText(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}<div class="msg-topic-note">${msgTopics} <button type="button" class="linkbtn" data-edit-topic="${m.id}" title="Đổi lĩnh vực hoặc tạo lĩnh vực mới cho tin nhắn này" style="margin-left:4px">✎ Sửa</button></div>${memoryNoteHtml(m.meta?.userMemoryIds, true)}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)} · <button type="button" class="linkbtn" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button> · <button type="button" class="linkbtn" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div>
       ${channel === 'council' ? '' : m.projectId ? `<a href="#/project/${esc(m.projectId)}/tasks">Xem việc đã giao</a>` : `<button type="button" class="ghost small" data-work-order="${m.id}" data-order-agent="${esc(m.meta?.agentId || '')}">Giao việc</button>`}</div>`;
     }
     if (m.author === 'system') return m.meta?.phase === 'round' ? `<div class="daysep debate-round"><span>${esc(m.content)}</span></div>` : `<div class="bubble sys">${esc(m.content)} <button type="button" class="linkbtn" data-act="del-msg" data-id="${m.id}" title="Xóa dòng này" style="margin-left:6px">×</button></div>`;
@@ -1371,6 +1426,11 @@ function chatAfter() {
     $('#chat-reply-rm')?.addEventListener('click', () => { replyTo = null; renderReplyBar(); });
   };
   log.addEventListener('click', (e) => {
+    const et = e.target.closest('[data-edit-topic]');
+    if (et) {
+      openMessageTopicPicker(Number(et.dataset.editTopic), channel);
+      return;
+    }
     const rb = e.target.closest('[data-reply-msg]');
     if (rb) {
       const m = CHAT_MSGS.get(Number(rb.dataset.replyMsg));

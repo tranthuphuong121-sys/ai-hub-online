@@ -14,7 +14,7 @@ import * as W from './workspace.js';
 import { checkAndroidBuild, isGradleCommand, isAndroidBuild, prepareAndroidBuild, prepareGradleWrapper } from './android-build.js';
 import * as CHAT from './chat.js';
 import * as CW from './chat-workspace.js';
-import { stats as chatStats, listTopicDefs, addCustomTopic, deleteCustomTopic } from './chat-topics.js';
+import { stats as chatStats, listTopicDefs, addCustomTopic, deleteCustomTopic, setMessageTopic } from './chat-topics.js';
 import { snapshot as officeSnapshot } from './office.js';
 import * as INT from './integrations.js';
 import * as ZP from './zalo-personal.js';
@@ -318,6 +318,7 @@ const routes = [
   ['GET', /^\/api\/chat-topics-meta$/, () => listTopicDefs()],
   ['POST', /^\/api\/chat-topics\/custom$/, (req, m, body) => addCustomTopic(body || {})],
   ['DELETE', /^\/api\/chat-topics\/custom\/([\w-]+)$/, (req, m) => deleteCustomTopic(m[1])],
+  ['PATCH', /^\/api\/chat-messages\/(\d+)\/topic$/, (req, m, body) => setMessageTopic(Number(m[1]), body || {})],
   ['GET', /^\/api\/chat-topics\/([\w:-]+)$/, (req, m, body, url) =>
     chatStats(m[1], Number(url.searchParams.get('days') ?? 30), url.searchParams.get('topic'))],
   ['GET', /^\/api\/chat-workspaces\/local$/, (req) => { CW.localOnly(req); return { local: true }; }],

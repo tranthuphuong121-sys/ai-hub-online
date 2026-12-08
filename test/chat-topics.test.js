@@ -5,7 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 
 process.env.AIHUB_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'aihub-topics-'));
-const { pickTopics, classify, stats, addCustomTopic, deleteCustomTopic, listTopicDefs } = await import('../src/chat-topics.js');
+const { pickTopics, classify, stats, addCustomTopic, deleteCustomTopic, listTopicDefs, setMessageTopic } = await import('../src/chat-topics.js');
 const { run, now } = await import('../src/db.js');
 
 test('xếp tin vào lĩnh vực cụ thể theo từ khoá (bao gồm Đời sống)', () => {
@@ -56,4 +56,23 @@ test('tự mở rộng nhóm lĩnh vực mới và cho phép thêm/xóa lĩnh v�
   // Xóa lĩnh vực tùy chỉnh
   deleteCustomTopic(added.key);
   assert.ok(!listTopicDefs().some((t) => t.key === added.key));
+});
+
+test('setMessageTopic sửa hoặc tạo lĩnh vực mới trực tiếp trên từng tin nhắn và đồng bộ Tổng quan', () => {
+  const ts = now();
+  const r = run('INSERT INTO chats (channel, author, content, meta, created_at) VALUES (?,?,?,?,?)',
+    'general', 'user', 'Kiểm tra tiến độ công trình Sóc Sơn', '{}', ts);
+  const mid = Number(r.lastInsertRowid);
+
+  // Tạo lĩnh vực mới trực tiếp trên tin nhắn
+  const res = setMessageTopic(mid, { newLabel: 'Xây dựng', keywords: 'công trình, xây dựng' });
+  assert.ok(res.topic.startsWith('custom_'));
+  const st = stats('all', 30);
+  const xd = st.topics.find((t) => t.key === res.topic);
+  assert.ok(xd && xd.count >= 1);
+
+  // Đổi sang lĩnh vực có sẵn
+  const res2 = setMessageTopic(mid, { topicKey: 'accounting' });
+  assert.equal(res2.topic, 'accounting');
+  deleteCustomTopic(res.topic);
 });
