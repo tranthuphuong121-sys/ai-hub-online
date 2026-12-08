@@ -125,6 +125,79 @@ function extractPdfBasic(buf) {
   return joined || '';
 }
 
+function parseCsvLine(line, sep = ',') {
+  const out = [];
+  let cur = '';
+  let inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQ) {
+      if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+      else if (ch === '"') inQ = false;
+      else cur += ch;
+    } else if (ch === '"') {
+      inQ = true;
+    } else if (ch === sep) {
+      out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+export function extractRowsFromBuffer(filename, buf, maxRows = 200) {
+  const ext = path.extname(String(filename || '')).toLowerCase();
+  if (ext === '.csv' || ext === '.tsv') {
+    const sep = ext === '.tsv' ? '\t' : ',';
+    const text = buf.toString('utf8').replace(/^\uFEFF/, '');
+    const rows = text.split(/\r?\n/).filter((l) => l.trim()).slice(0, maxRows).map((l) => parseCsvLine(l, sep));
+    return { sheetName: path.basename(filename, ext), rows };
+  }
+  if (ext === '.xlsx') {
+    const zip = unzipEntries(buf);
+    const shared = [];
+    const ssXml = zip.get('xl/sharedStrings.xml')?.toString('utf8') || '';
+    if (ssXml) {
+      for (const m of ssXml.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)) {
+        shared.push(Array.from(m[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g), (t) => decodeXmlEntities(t[1])).join(''));
+      }
+    }
+    const wbXml = zip.get('xl/workbook.xml')?.toString('utf8') || '';
+    const sheetName = decodeXmlEntities(/<sheet\b[^>]*name="([^"]+)"/.exec(wbXml)?.[1] || 'Sheet1');
+    const firstSheet = Array.from(zip.keys())
+      .filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k))
+      .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]))[0];
+    if (!firstSheet) return { sheetName, rows: [] };
+    const xml = zip.get(firstSheet).toString('utf8');
+    const rows = [];
+    for (const rm of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
+      const cells = [];
+      for (const cm of rm[1].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)) {
+        const attrs = cm[1];
+        const body = cm[2];
+        const type = /\bt="([^"]+)"/.exec(attrs)?.[1] || '';
+        let val = '';
+        if (type === 's') {
+          const idx = Number(/<v>(\d+)<\/v>/.exec(body)?.[1]);
+          val = Number.isFinite(idx) ? (shared[idx] ?? '') : '';
+        } else if (type === 'inlineStr') {
+          val = Array.from(body.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g), (t) => decodeXmlEntities(t[1])).join('');
+        } else {
+          val = decodeXmlEntities(/<v>([\s\S]*?)<\/v>/.exec(body)?.[1] || '');
+        }
+        cells.push(val.replace(/\s+/g, ' ').trim());
+      }
+      if (cells.some(Boolean)) rows.push(cells.slice(0, 26));
+      if (rows.length >= maxRows) break;
+    }
+    return { sheetName, rows };
+  }
+  return { sheetName: '', rows: [] };
+}
+
 export function extractTextFromBuffer(filename, buf, maxChars = 12000, savedPath = '') {
   const ext = path.extname(String(filename || '')).toLowerCase();
   const base = path.basename(String(filename || 'tep'));
@@ -161,12 +234,14 @@ export function extractTextFromBuffer(filename, buf, maxChars = 12000, savedPath
 
   const clean = full.replace(/\u0000/g, '').trim();
   const truncated = clean.length > maxChars;
+  const tableData = ['.xlsx', '.csv', '.tsv'].includes(ext) ? extractRowsFromBuffer(base, buf, 200) : null;
   return {
     filename: base,
     size: buf.length,
-    kind: 'text',
+    kind: ext.replace(/^\./, '') || 'text',
     savedPath,
     text: truncated ? `${clean.slice(0, maxChars)}\n… [đã rút gọn phần sau vì vượt ${maxChars} ký tự]` : clean,
     truncated,
+    ...(tableData?.rows?.length ? { sheetName: tableData.sheetName, rows: tableData.rows } : {}),
   };
 }

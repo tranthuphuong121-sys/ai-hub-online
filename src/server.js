@@ -322,9 +322,25 @@ const routes = [
     CW.localOnly(req);
     return body.pick ? CW.pickWorkspace() : CW.registerWorkspace(body.path);
   }],
+  ['GET', /^\/api\/chat-workspaces\/([\w-]+)\/files$/, (req, m) => {
+    CW.localOnly(req);
+    return { files: CW.listWorkspaceFiles(m[1]) };
+  }],
   ['POST', /^\/api\/chat-workspaces\/([\w-]+)\/open$/, (req, m) => {
     CW.localOnly(req);
     return CW.openWorkspace(m[1]);
+  }],
+  ['POST', /^\/api\/integrations\/sheets-upload$/, (req, m, body) => {
+    const rawUrl = String(body?.urlOrId || body?.spreadsheetId || '').trim();
+    const idMatch = /\/spreadsheets\/d\/([a-zA-Z0-9_-]{10,})/.exec(rawUrl);
+    const spreadsheetId = idMatch ? idMatch[1] : rawUrl;
+    const sheetName = String(body?.sheetName || 'Sheet1').trim().replace(/^'+|'+$/g, '');
+    const mode = body?.mode === 'update' ? 'update' : 'append';
+    const range = String(body?.range || (mode === 'update' ? `'${sheetName}'!A1` : `'${sheetName}'!A:Z`)).trim();
+    const values = Array.isArray(body?.values) ? body.values : [];
+    const summary = String(body?.summary || `Đẩy ${values.length} dòng lên Google Sheets (${sheetName})`).trim();
+    const res = INT.sheetsProposeWrite({ action: mode, spreadsheetId, range, values, summary });
+    return { ok: true, ...res };
   }],
   ['POST', /^\/api\/chat-workspaces\/([\w-]+)\/request$/, (req, m, body) => {
     CW.localOnly(req);

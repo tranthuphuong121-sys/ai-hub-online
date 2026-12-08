@@ -77,8 +77,33 @@ test('extractTextFromBuffer đọc chuẩn .xlsx, .docx và .csv tiếng Việt'
   const xlsx = extractTextFromBuffer('thanh-toan.xlsx', xlsxZip);
   assert.ok(xlsx.text.includes('Thanh toán 2026'));
   assert.ok(xlsx.text.includes('Công ty Đông Á | 250000'));
+  assert.equal(xlsx.sheetName, 'Thanh toán 2026');
+  assert.deepEqual(xlsx.rows, [['Khách hàng'], ['Công ty Đông Á', '250000']]);
+  assert.deepEqual(csv.rows, [['Dự án', 'Số tiền'], ['Đông Á', '500000']]);
 
   assert.throws(() => extractTextFromBuffer('file.exe', Buffer.from('MZ')), /chưa hỗ trợ/);
+});
+
+test('listWorkspaceFiles quét tệp trong thư mục và bỏ qua thư mục ẩn / node_modules', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { registerWorkspace, listWorkspaceFiles } = await import('../src/chat-workspace.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aihub-wsfiles-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'README.md'), '# Demo', 'utf8');
+    fs.mkdirSync(path.join(dir, 'docs'));
+    fs.writeFileSync(path.join(dir, 'docs', 'ke-hoach.txt'), 'Nội dung', 'utf8');
+    fs.mkdirSync(path.join(dir, 'node_modules'));
+    fs.writeFileSync(path.join(dir, 'node_modules', 'pkg.js'), 'x', 'utf8');
+    fs.mkdirSync(path.join(dir, '.git'));
+    fs.writeFileSync(path.join(dir, '.git', 'HEAD'), 'ref', 'utf8');
+    const ws = registerWorkspace(dir);
+    const files = listWorkspaceFiles(ws.id);
+    assert.deepEqual(files, ['docs/ke-hoach.txt', 'README.md']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('extractSheetWrites tách khối sheets-ghi khỏi nội dung trả lời AI', () => {

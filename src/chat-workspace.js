@@ -70,6 +70,33 @@ export function openWorkspace(id) {
   });
 }
 
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.venv', '__pycache__', 'vendor']);
+export function listWorkspaceFiles(id, limit = 200) {
+  const root = workspace(id).root;
+  const out = [];
+  const walk = (dir, depth) => {
+    if (depth > 4 || out.length >= limit) return;
+    let items;
+    try { items = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const ent of items) {
+      if (out.length >= limit) break;
+      if (ent.name.startsWith('.')) continue;
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (!SKIP_DIRS.has(ent.name)) walk(full, depth + 1);
+      } else if (ent.isFile()) {
+        try {
+          const st = fs.statSync(full);
+          if (st.size <= 65536) out.push(path.relative(root, full).replace(/\\/g, '/'));
+        } catch {}
+      }
+    }
+  };
+  walk(root, 0);
+  out.sort((a, b) => a.localeCompare(b));
+  return out;
+}
+
 export function grantRead(id, channel, agentId, once, file) {
   const { relative } = resolveFile(workspace(id), file);
   const r = run('INSERT INTO chat_workspace_grants (workspace_id,channel,agent_id,expires_at,remaining,file) VALUES (?,?,?,?,?,?)',
