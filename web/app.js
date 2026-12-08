@@ -1687,11 +1687,12 @@ function approvalItem(a) {
   if (a.kind === 'debate_plan') {
     let d;
     try { d = JSON.parse(a.detail); } catch { d = {}; }
-    const tasks = Array.isArray(d.tasks) ? d.tasks : (Array.isArray(d.plan) ? d.plan : []);
+    const tasks = Array.isArray(d.actions) ? d.actions : (Array.isArray(d.tasks) ? d.tasks : (Array.isArray(d.plan) ? d.plan : []));
+    const rec = d.recommended || d.summary || d.recommendation || '';
     return `<div class="card" style="box-shadow:none"><div class="row spread"><b>${esc(a.title)}</b><span class="pill warn">Đề xuất tạo dự án từ Hội đồng AI</span></div>
       <p class="small muted" style="margin:6px 0">Sau khi kết thúc cuộc họp trong <b>Phòng tranh luận</b>, Chủ tọa đề xuất chuyển kết luận thành một dự án thực tế gồm các bước dưới đây. Nếu bạn chỉ hỏi tham khảo (không cần đội AI lập dự án chạy tiếp) thì bấm <b>Từ chối</b> để đóng mục này.</p>
       ${d.topic ? `<div class="small" style="margin:4px 0"><b>Chủ đề:</b> ${esc(d.topic)}</div>` : ''}
-      ${d.summary || d.recommendation ? `<div class="small" style="margin:4px 0"><b>Kết luận đề xuất:</b> ${esc(d.summary || d.recommendation)}</div>` : ''}
+      ${rec ? `<div class="small" style="margin:6px 0;padding:8px 10px;border-radius:8px;background:var(--panel2)"><b>Kết luận đề xuất:</b> ${esc(rec)}</div>` : ''}
       ${tasks.length ? `<div style="margin:8px 0"><b class="small">Các bước dự kiến (${tasks.length}):</b><ol class="small" style="margin:4px 0 0;padding-left:20px">${tasks.map((t) => `<li style="margin-bottom:6px"><b>${esc(t.title || t.name || 'Bước')}</b>${t.goal ? ` — ${esc(t.goal)}` : ''}${Array.isArray(t.acceptance) && t.acceptance.length ? `<div class="muted">Tiêu chí: ${t.acceptance.map((x) => esc(x)).join('; ')}</div>` : ''}</li>`).join('')}</ol></div>` : `<pre>${esc(a.detail)}</pre>`}
       <label>Ghi chú (tùy chọn)</label><input data-note="${a.id}" placeholder="vd: Không cần tạo dự án, chỉ tham khảo">
       <div class="row" style="margin-top:8px"><button class="primary" data-act="approve" data-id="${a.id}">Phê duyệt tạo dự án</button><button class="danger" data-act="reject" data-id="${a.id}">Từ chối (bỏ qua)</button></div></div>`;
