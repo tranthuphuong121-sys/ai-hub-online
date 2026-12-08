@@ -16,6 +16,8 @@ import { classify, pickTopics, topicsOf, isTopic } from './chat-topics.js';
 import * as ZP from './zalo-personal.js';
 import * as INT from './integrations.js';
 import * as QUOTA from './quota.js';
+import * as WEB from './web-search.js';
+import * as FW from './folder-watch.js';
 import * as SK from './skills.js';
 import * as DEBATE from './debate.js';
 import * as MEM from './memory.js';
@@ -187,13 +189,15 @@ async function privateChat(agentId, turn, context, edit) {
   const zaloCtx = /\bzalo\b/i.test(turn.text || '') ? await ZP.chatContext(turn.text).catch(() => '') : '';
   const threadText = INT.needsComposioContext(turn.text) ? history(channel, 60).map((m) => m.content).join('\n') : '';
   const cxCtx = INT.needsComposioContext(turn.text) ? await INT.composioChatContext(turn.text, threadText).catch(() => '') : '';
+  const webCtx = WEB.needsWebSearch(turn.text) ? await WEB.webSearchContext(turn.text).catch(() => '') : '';
+  const folderCtx = FW.localFoldersContext(turn.text || '');
   const skillCtx = SK.contextFor(turn.text || '');
   const prompt = `Bạn là ${agent.name}, một thành viên của đội AI trong AI Hub. Đây là cuộc trò chuyện riêng với người dùng (giám đốc). ${teamContext()}
 Trả lời ngắn gọn, bằng tiếng Việt, trung thực; nếu không chắc thì nói rõ.
 
 Lịch sử gần đây:
 ${transcript(channel, turn)}
-${context}${zaloCtx}${cxCtx}${skillCtx}`;
+${context}${zaloCtx}${cxCtx}${webCtx}${folderCtx}${skillCtx}`;
   await answer(agent, prompt, channel, turn, edit, { allowFailover: !edit });
 }
 
@@ -337,6 +341,8 @@ async function generalChat(text, turn, context, edit, channel = 'general') {
   const zaloCtx = /\bzalo\b/i.test(text || '') ? await ZP.chatContext(text).catch(() => '') : '';
   const threadText = INT.needsComposioContext(text) ? history(channel, 60).map((m) => m.content).join('\n') : '';
   const cxCtx = INT.needsComposioContext(text) ? await INT.composioChatContext(text, threadText).catch(() => '') : '';
+  const webCtx = WEB.needsWebSearch(text) ? await WEB.webSearchContext(text).catch(() => '') : '';
+  const folderCtx = FW.localFoldersContext(text || '');
   const skillCtx = SK.contextFor(text || '');
   await Promise.all(targets.map(async (agent) => {
     const prompt = `Bạn là ${agent.name} trong kênh chat chung của đội AI (AI Hub). ${teamContext()}
@@ -344,7 +350,7 @@ Trả lời tin nhắn mới nhất, ngắn gọn, tiếng Việt, trung thực.
 
 Lịch sử kênh:
 ${transcript(channel, turn)}
-${context}${zaloCtx}${cxCtx}${skillCtx}`;
+${context}${zaloCtx}${cxCtx}${webCtx}${folderCtx}${skillCtx}`;
     await answer(agent, prompt, channel, turn, edit, { allowFailover: !edit });
   }));
 }

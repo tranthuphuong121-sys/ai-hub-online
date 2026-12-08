@@ -813,7 +813,7 @@ function bubbleHtml(m, channel) {
     if (m.author === 'system') return m.meta?.phase === 'round' ? `<div class="daysep debate-round"><span>${esc(m.content)}</span></div>` : `<div class="bubble sys">${esc(m.content)} <button type="button" class="linkbtn" data-act="del-msg" data-id="${m.id}" title="Xóa dòng này" style="margin-left:6px">×</button></div>`;
     const verdict = m.meta?.phase === 'verdict';
     const conf = m.meta?.confidence ? ` · tin cậy: ${{ high: 'cao', medium: 'trung bình', low: 'thấp' }[m.meta.confidence] || m.meta.confidence}` : '';
-    return `<div class="bubble ${verdict ? 'verdict' : ''} ${m.meta?.compareWinner ? 'cmp-win' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${m.meta?.compareWinner ? ' · <span class="pill ok">Câu trả lời tốt hơn</span>' : ''}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${(m.meta?.sheetApprovalIds || []).length ? `<div class="small" style="margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--accent-soft)"><b>Đề xuất ghi Google Sheets đã sẵn sàng:</b> ${m.meta.sheetApprovalIds.map((id) => `<a href="#/inbox">Phê duyệt #${id}</a>`).join(' · ')}</div>` : ''}${memoryNoteHtml(m.meta?.memoryIds, false)}${msgUsageHtml(m)}<div class="row bubble-tools">${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}${m.meta?.compareId && !m.meta?.compareWinner ? `<button type="button" class="ghost small" data-act="cmp-vote" data-id="${m.id}" title="Chọn câu trả lời này tốt hơn (tự cộng điểm năng lực cho AI)">Chọn tốt hơn</button>` : ''}<button type="button" class="ghost small" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button>${window.Docx ? `<button type="button" class="ghost small" data-act="export-docx" data-id="${m.id}" title="Tải câu trả lời này thành tệp Word (.docx)">Tải Word</button>` : ''}<button type="button" class="ghost small" data-act="add-cal" data-id="${m.id}" title="Tạo sự kiện Google Calendar từ tin nhắn này">+ Lịch</button><button type="button" class="ghost small" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div></div>`;
+    return `<div class="bubble ${verdict ? 'verdict' : ''} ${m.meta?.compareWinner ? 'cmp-win' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${m.meta?.compareWinner ? ' · <span class="pill ok">Câu trả lời tốt hơn</span>' : ''}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${(m.meta?.sheetApprovalIds || []).length ? `<div class="small" style="margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--accent-soft)"><b>Đề xuất ghi Google Sheets đã sẵn sàng:</b> ${m.meta.sheetApprovalIds.map((id) => `<a href="#/inbox">Phê duyệt #${id}</a>`).join(' · ')}</div>` : ''}${memoryNoteHtml(m.meta?.memoryIds, false)}${msgUsageHtml(m)}<div class="row bubble-tools">${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}${m.meta?.compareId && !m.meta?.compareWinner ? `<button type="button" class="ghost small" data-act="cmp-vote" data-id="${m.id}" title="Chọn câu trả lời này tốt hơn (tự cộng điểm năng lực cho AI)">Chọn tốt hơn</button>` : ''}<button type="button" class="ghost small" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button>${window.Docx ? `<button type="button" class="ghost small" data-act="export-docx" data-id="${m.id}" title="Tải câu trả lời này thành tệp Word (.docx)">Tải Word</button>` : ''}${/\|.+\|\s*\n\s*\|?\s*:?-{2,}/.test(m.content || '') ? `<button type="button" class="ghost small" data-act="export-csv" data-id="${m.id}" title="Xuất bảng trong tin nhắn này ra Excel (.csv)">Tải Excel</button>` : ''}<button type="button" class="ghost small" data-act="add-cal" data-id="${m.id}" title="Tạo sự kiện Google Calendar từ tin nhắn này">+ Lịch</button><button type="button" class="ghost small" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div></div>`;
   }
 }
 
@@ -1261,7 +1261,7 @@ async function chatHtml(channel, topic = '', debateSel = '') {
         <span id="chat-target" class="small muted"></span>
         <div id="chat-workspace" class="row"></div></div>`}
       <div id="chat-attach-bar" class="small" style="padding:4px 12px 0" hidden></div>
-      <form class="chatform" id="chatf"><div id="mention-pop" class="mention-pop" hidden></div>${isCouncil ? '<select id="debate-mode" title="Chế độ tranh luận" style="width:auto"><option value="full">5 vòng</option><option value="quick">Nhanh (3 vòng)</option></select>' : '<button type="button" id="chat-attach-btn" class="ghost" title="Đính kèm tệp Excel (.xlsx), Word (.docx), CSV, TXT… (hoặc kéo thả vào đây)">Đính kèm</button><input type="file" id="chat-file" accept=".xlsx,.docx,.csv,.tsv,.txt,.md,.json,.log,.xml,.html,.js,.ts,.py,.sql" hidden>'}${window.Voice?.state().micSupported ? '<button type="button" id="mic-btn" class="ghost" title="Nói để nhập (tiếng Việt)" aria-pressed="false">Micro</button>' : ''}<textarea id="chatin" placeholder="${isCouncil ? (DEBATES?.active ? (DEBATES.active.id === debateSel ? 'Ý kiến của Giám đốc — đưa vào vòng kế tiếp…' : 'Đang có cuộc họp khác — tin nhắn sẽ là ý kiến cho cuộc họp đang diễn ra…') : 'Chủ đề cho cuộc họp mới…') : 'Nhập tin nhắn… (gõ @ để chọn AI, kéo thả tệp Excel/Word, Enter để gửi)'}"></textarea><button class="primary">Gửi</button></form></div>
+      <form class="chatform" id="chatf"><div id="mention-pop" class="mention-pop" hidden></div>${isCouncil ? '<select id="debate-mode" title="Chế độ tranh luận" style="width:auto"><option value="full">5 vòng</option><option value="quick">Nhanh (3 vòng)</option></select>' : '<button type="button" id="chat-attach-btn" class="ghost" title="Đính kèm tệp Excel (.xlsx), Word (.docx), PDF, ảnh hóa đơn/UNC (.png/.jpg), CSV, TXT… (hoặc kéo thả vào đây)">Đính kèm</button><input type="file" id="chat-file" accept=".xlsx,.docx,.pdf,.png,.jpg,.jpeg,.webp,.csv,.tsv,.txt,.md,.json,.log,.xml,.html,.js,.ts,.py,.sql" hidden>'}${window.Voice?.state().micSupported ? '<button type="button" id="mic-btn" class="ghost" title="Nói để nhập (tiếng Việt)" aria-pressed="false">Micro</button>' : ''}<textarea id="chatin" placeholder="${isCouncil ? (DEBATES?.active ? (DEBATES.active.id === debateSel ? 'Ý kiến của Giám đốc — đưa vào vòng kế tiếp…' : 'Đang có cuộc họp khác — tin nhắn sẽ là ý kiến cho cuộc họp đang diễn ra…') : 'Chủ đề cho cuộc họp mới…') : 'Nhập tin nhắn… (gõ @ để chọn AI, kéo thả tệp Excel/Word, Enter để gửi)'}"></textarea><button class="primary">Gửi</button></form></div>
     <aside class="card speaker-dock" id="speaker-dock">${speakerDockHtml(channel, msgs, isCouncil && debateSel && !['new', 'legacy'].includes(debateSel) ? (DEBATES?.list || []).find((x) => x.id === debateSel) || DEBATES?.active : null)}</aside>
   </div><dialog id="work-order-dialog"></dialog>`;
 }
@@ -2196,7 +2196,12 @@ const LEVEL_TEXT = {
   off: 'Tắt', read: 'Chỉ đọc / nhận', approve: 'Gửi cần phê duyệt', auto_owner: 'Tự gửi cho chủ, người khác cần duyệt',
 };
 async function viewConnectors() {
-  const [s, zp] = await Promise.all([api('GET', '/api/connectors'), api('GET', '/api/connectors/zalo-personal').catch((e) => ({ error: e.message, accounts: [], login: {} }))]);
+  const [s, zp, ex] = await Promise.all([
+    api('GET', '/api/connectors'),
+    api('GET', '/api/connectors/zalo-personal').catch((e) => ({ error: e.message, accounts: [], login: {} })),
+    api('GET', '/api/connectors/extras').catch(() => ({ telegram: {}, webhook: {}, folders: [], ollama: {}, remote: {} })),
+  ]);
+  const tg = ex.telegram || {}, wh = ex.webhook || {}, folders = ex.folders || [], oll = ex.ollama || {}, rem = ex.remote || {};
   const z = s.zalo, c = s.composio, g = s.github || { level: 'approve', repos: [] };
   const zpThreads = zp.loggedIn && route[1] === 'zp' ? await api('GET', '/api/connectors/zalo-personal/threads').catch((e) => ({ error: e.message })) : null;
   const zchat = route[1] || '';
@@ -2280,7 +2285,63 @@ async function viewConnectors() {
       <details style="margin-top:8px"><summary><b>Soạn email</b> (luôn cần phê duyệt trước khi gửi)</summary><form id="gsend"><label>Tới</label><input name="to" type="email" required><label>Tiêu đề</label><input name="subject"><label>Nội dung</label><textarea name="body"></textarea><div class="row" style="margin-top:8px"><button class="primary">Tạo yêu cầu gửi</button></div></form></details>` : ''}
     ${accOf('googledrive')?.status === 'ACTIVE' ? `<h3 style="margin-top:14px">Google Drive</h3>
       <form id="dfind" class="row" style="flex-wrap:nowrap"><input name="q" placeholder="Tên tệp, vd: báo cáo"><button>Tìm tệp</button></form><div id="dout"></div>` : ''}
-  </div></div>
+  </div>
+
+  <div class="card leafy"><div class="row spread"><h2 style="margin:0">Telegram Bot (2 chiều)</h2>${tg.bot ? pill('connected') : tg.lastError ? pill('error', 'Lỗi') : pill('unknown', 'Chưa cấu hình')}</div>
+    <p class="small muted">Tự gửi báo cáo <b>Lịch hẹn (08:00 / 13:30)</b> và cảnh báo <b>Phê duyệt</b> về điện thoại; nhắn trên Telegram là AI Hub tự làm và trả lời ngược lại.</p>
+    ${tg.bot ? `<div class="small">Bot: <b>@${esc(tg.bot.username)}</b> · ${tg.polling ? 'đang nhận tin' : 'tạm dừng'}</div>` : ''}
+    ${tg.lastError ? `<div class="small" style="color:var(--bad)">Lỗi: ${esc(tg.lastError)}</div>` : ''}
+    <form id="tgform">
+      <label>Bot Token (tạo qua @BotFather) ${tg.configured ? '<span class="pill ok">đã lưu</span>' : ''}</label>
+      <input name="secret" type="password" autocomplete="new-password" placeholder="${tg.configured ? 'Đã lưu — nhập để thay' : '123456:ABC-DEF...'}">
+      <label>Chat ID Chủ nhân (nhắn <span class="mono">/start</span> cho bot để lấy)</label>
+      <input name="ownerChatId" value="${esc(tg.ownerChatId || '')}" placeholder="vd: 123456789">
+      <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" name="notifySchedules" style="width:auto" ${tg.notifySchedules !== false ? 'checked' : ''}> Tự gửi báo cáo Lịch hẹn về Telegram</label>
+      <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" name="notifyApprovals" style="width:auto" ${tg.notifyApprovals !== false ? 'checked' : ''}> Báo khi có mục Phê duyệt mới</label>
+      <div class="row" style="margin-top:10px"><button class="primary">Lưu &amp; kết nối</button>${tg.configured && tg.ownerChatId ? '<button type="button" data-act="tg-test">Gửi tin thử</button>' : ''}</div>
+    </form>
+    ${(tg.contacts || []).length ? `<div class="small" style="margin-top:8px"><b>Người vừa nhắn bot:</b> ${tg.contacts.map((ct) => `<button type="button" class="small" data-act="tg-owner" data-id="${esc(ct.chatId)}">Đặt ${esc(ct.name)} (${esc(ct.chatId)}) làm Chủ</button>`).join(' ')}</div>` : ''}
+  </div>
+
+  <div class="card"><div class="row spread"><h2 style="margin:0">Webhook phần mềm nội bộ</h2><span class="pill ok">Sẵn sàng</span></div>
+    <p class="small muted">Cho phép phần mềm nội bộ (Đông Á Hồ sơ, ERP, n8n, Make…) bắn thông báo thẳng vào AI Hub để đội AI tự xử lý và báo về Telegram.</p>
+    <div class="small"><b>URL nhận (POST):</b> <span class="mono">${esc(wh.url || '')}</span></div>
+    <div class="small" style="margin:4px 0"><b>Header <span class="mono">x-webhook-secret</span>:</b> <span class="mono">${esc(wh.secret || '')}</span></div>
+    <pre class="small" style="margin:6px 0">{"source":"dong-a","title":"Hồ sơ mới","message":"Nội dung cần AI xử lý","autoAsk":true}</pre>
+    <div class="row"><button type="button" class="small" data-act="wh-copy" data-v="${esc(wh.secret || '')}">Chép secret</button><button type="button" class="small" data-act="wh-rotate">Đổi mã mới</button></div>
+  </div>
+
+  <div class="card"><div class="row spread"><h2 style="margin:0">Thư mục Excel / Hồ sơ Windows</h2><span class="pill info">${folders.length} thư mục</span></div>
+    <p class="small muted">Tự quét các file <span class="mono">.xlsx / .csv / .docx</span> mới cập nhật trong thư mục trên máy Windows để AI đọc đối chiếu khi bạn hỏi trong Chat.</p>
+    <form id="fldform" class="row" style="gap:6px;margin:8px 0">
+      <input name="label" placeholder="Tên gợi nhớ (vd: Hồ sơ 2026)" style="flex:1;min-width:120px">
+      <input name="folderPath" required placeholder="Đường dẫn (vd: D:\\HO SO 2026)" style="flex:2;min-width:180px">
+      <button class="primary">Thêm</button>
+    </form>
+    ${folders.length ? folders.map((f) => `<div class="small" style="padding:6px 0;border-bottom:1px dashed var(--line)">
+      <div class="row spread"><span><b>${esc(f.label)}</b> · <span class="mono muted">${esc(f.path)}</span></span><button type="button" class="danger small" data-act="fld-del" data-id="${esc(f.id)}">Xóa</button></div>
+      <div class="muted">${f.exists ? (f.files?.length ? `Mới nhất: ${f.files.slice(0, 3).map((x) => esc(x.name)).join(', ')}` : 'Chưa thấy tệp .xlsx/.csv/.docx') : 'Không tìm thấy thư mục'}</div>
+    </div>`).join('') : '<div class="small muted">Chưa thêm thư mục nào.</div>'}
+  </div>
+
+  <div class="card"><div class="row spread"><h2 style="margin:0">AI cục bộ miễn phí (Ollama)</h2>${oll.running ? pill('connected', 'Đang chạy') : oll.installed ? pill('warn', 'Chưa mở') : pill('unknown', 'Chưa cài')}</div>
+    <p class="small muted">Chạy <b>Qwen 2.5 / Llama 3.2</b> ngay trên máy tính hoàn toàn miễn phí — tóm tắt, lọc tin rác không tốn 1 token nào của Claude hay ChatGPT.</p>
+    ${oll.error ? `<div class="small" style="color:var(--warn)">${esc(oll.error)}</div>` : ''}
+    ${oll.models?.length ? `<div class="small">Model đã tải: ${oll.models.map((m) => `<span class="pill ok">${esc(m.name)}${m.sizeGb ? ` (${m.sizeGb}GB)` : ''}</span>`).join(' ')}</div>` : '<div class="small muted">Chưa có model cục bộ nào. Tải Ollama miễn phí tại <a href="https://ollama.com" target="_blank" rel="noopener">ollama.com</a>.</div>'}
+    ${oll.pulling?.running ? `<div class="small" style="color:var(--accent);margin-top:6px">${esc(oll.pulling.log)}</div>` : ''}
+    ${oll.running ? `<div class="row" style="margin-top:8px"><button type="button" class="small" data-act="oll-pull" data-id="qwen2.5:3b">Tải Qwen 2.5 (3B nhẹ)</button><button type="button" class="small" data-act="oll-pull" data-id="llama3.2">Tải Llama 3.2</button></div>` : ''}
+  </div>
+
+  <div class="card"><div class="row spread"><h2 style="margin:0">Truy cập từ xa an toàn (Điện thoại)</h2>${rem.cloudflare?.running ? pill('connected', 'Cloudflare Đang bật') : rem.tailscale?.connected ? pill('connected', 'Tailscale Đang bật') : pill('unknown', 'Chỉ nội bộ')}</div>
+    <p class="small muted">Mở AI Hub trên điện thoại ngay cả khi ra ngoài (vẫn bảo vệ bằng mã truy cập AI Hub).</p>
+    ${rem.cloudflare?.url ? `<div class="small" style="margin:6px 0"><b>Link HTTPS từ xa:</b> <a href="${esc(rem.cloudflare.url)}" target="_blank" rel="noopener" class="chat-link">${esc(rem.cloudflare.url)}</a></div>` : ''}
+    ${rem.cloudflare?.error ? `<div class="small" style="color:var(--warn)">${esc(rem.cloudflare.error)}</div>` : ''}
+    ${rem.tailscale?.connected ? `<div class="small"><b>Tailscale IP riêng tư:</b> <span class="mono">${esc(rem.tailscale.url)}</span></div>` : ''}
+    <div class="row" style="margin-top:8px">
+      ${rem.cloudflare?.running ? '<button type="button" class="danger" data-act="rem-stop">Tắt đường hầm Cloudflare</button>' : '<button type="button" class="primary" data-act="rem-start">Bật link HTTPS (Cloudflare)</button>'}
+    </div>
+  </div>
+  </div>
   <div class="card"><h2>Nhật ký kết nối</h2>${log.length ? log.slice(-30).reverse().map((m) => `<div class="small">${fmtTime(m.created_at)} — ${esc(m.content)}</div>`).join('') : '<div class="muted small">Chưa có hành động nào.</div>'}</div>`;
 }
 function connectorsAfter() {
@@ -2303,6 +2364,12 @@ function connectorsAfter() {
     if (f.get('secret')) body.secret = f.get('secret');
     act(b, () => api('PUT', '/api/connectors/zalo', body), 'Đã lưu cấu hình Zalo');
   });
+  sub('#tgform', (f, b) => {
+    const body = { config: { enabled: true, ownerChatId: String(f.get('ownerChatId') || '').trim(), notifySchedules: !!f.get('notifySchedules'), notifyApprovals: !!f.get('notifyApprovals') } };
+    if (f.get('secret')) body.secret = f.get('secret');
+    act(b, () => api('PUT', '/api/connectors/telegram', body), 'Đã lưu & kết nối lại Telegram Bot');
+  });
+  sub('#fldform', (f, b) => act(b, () => api('POST', '/api/connectors/local-folders', { label: f.get('label'), folderPath: f.get('folderPath') }), 'Đã thêm thư mục Excel Windows'));
   sub('#cform', (f, b) => {
     const body = { config: { level: f.get('level'), userId: f.get('userId').trim() || 'aihub-user', authConfigs: { gmail: f.get('ac_gmail').trim(), googledrive: f.get('ac_googledrive').trim() } } };
     if (f.get('secret')) body.secret = f.get('secret');
@@ -2949,6 +3016,25 @@ function bindCommon() {
         toast('Đã tải báo cáo Word (.docx)');
       }
     }
+    if (a === 'export-csv') {
+      const m = CHAT_MSGS.get(Number(id));
+      if (m) {
+        const lines = String(m.content || '').split('\n').filter((l) => l.includes('|') && !/^\s*\|?\s*:?-{2,}/.test(l));
+        const csv = '\uFEFF' + lines.map((l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => `"${c.trim().replace(/"/g, '""')}"`).join(',')).join('\r\n');
+        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+        Object.assign(document.createElement('a'), { href: url, download: `bang-ai-hub-${id}.csv` }).click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast('Đã tải bảng Excel (.csv chuẩn UTF-8)');
+      }
+    }
+    if (a === 'tg-test') act(el, () => api('POST', '/api/connectors/telegram/test', {}), 'Đã gửi tin thử tới Telegram của bạn!', false);
+    if (a === 'tg-owner') act(el, () => api('PUT', '/api/connectors/telegram', { config: { ownerChatId: id } }), 'Đã đặt Chủ nhân Telegram');
+    if (a === 'wh-copy') navigator.clipboard?.writeText(el.dataset.v || '').then(() => toast('Đã sao chép mã webhook secret'));
+    if (a === 'wh-rotate') act(el, () => api('POST', '/api/connectors/webhook/rotate', {}), 'Đã đổi mã webhook secret mới');
+    if (a === 'fld-del') act(el, () => api('DELETE', `/api/connectors/local-folders/${encodeURIComponent(id)}`), 'Đã bỏ theo dõi thư mục');
+    if (a === 'oll-pull') act(el, () => api('POST', '/api/connectors/ollama/pull', { model: id }), `Đang tải model ${id} trong nền…`);
+    if (a === 'rem-start') act(el, () => api('POST', '/api/connectors/remote/start', {}), 'Đang mở đường hầm HTTPS Cloudflare…');
+    if (a === 'rem-stop') act(el, () => api('POST', '/api/connectors/remote/stop', {}), 'Đã tắt đường hầm Cloudflare');
     if (a === 'del-agent') { if (!confirm('Xóa tài khoản AI này khỏi danh sách?')) return; act(el, () => api('DELETE', `/api/agents/${id}`), 'Đã xóa AI'); }
     if (a === 'replan') act(el, () => api('POST', `/api/projects/${pid}/replan`), 'Đang lập lại kế hoạch');
     if (a === 'task') { const d = await api('GET', `/api/projects/${pid}`); const dlg = $('#taskdlg'); dlg.innerHTML = taskDialog(d.tasks.find((t) => t.id === id), d); dlg.showModal(); dlg.onclick = main.onclick; }

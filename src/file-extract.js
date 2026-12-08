@@ -109,20 +109,63 @@ function extractDocx(buf) {
 }
 
 const TEXT_EXTS = new Set(['.txt', '.md', '.csv', '.tsv', '.json', '.log', '.xml', '.html', '.htm', '.js', '.ts', '.py', '.sql', '.css', '.yml', '.yaml']);
+const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 
-export function extractTextFromBuffer(filename, buf, maxChars = 12000) {
+function extractPdfBasic(buf) {
+  // Trích xuất nhanh chuỗi văn bản trong stream PDF thuần (không cần thư viện ngoài).
+  const latin = buf.toString('latin1');
+  const chunks = [];
+  for (const m of latin.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+    let raw = Buffer.from(m[1], 'latin1');
+    try { raw = zlib.inflateSync(raw); } catch {}
+    const s = raw.toString('utf8');
+    for (const tm of s.matchAll(/\(([^()\\]{2,300})\)\s*Tj/g)) chunks.push(tm[1]);
+  }
+  const joined = chunks.join(' ').replace(/\s+/g, ' ').trim();
+  return joined || '';
+}
+
+export function extractTextFromBuffer(filename, buf, maxChars = 12000, savedPath = '') {
   const ext = path.extname(String(filename || '')).toLowerCase();
+  const base = path.basename(String(filename || 'tep'));
+  if (IMAGE_EXTS.has(ext)) {
+    return {
+      filename: base,
+      size: buf.length,
+      kind: 'image',
+      savedPath,
+      text: savedPath
+        ? `[Ảnh đính kèm đã lưu tại đường dẫn: ${savedPath} — hãy dùng công cụ Read để xem trực tiếp ảnh này, đọc OCR toàn bộ chữ/số (hóa đơn, UNC ngân hàng, biên bản giao hàng…) và tổng hợp thành bảng rõ ràng nếu người dùng yêu cầu.]`
+        : `[Ảnh đính kèm: ${base}]`,
+      truncated: false,
+    };
+  }
+  if (ext === '.pdf') {
+    const basic = extractPdfBasic(buf);
+    const hint = savedPath ? `\n[Tệp PDF gốc đã lưu tại: ${savedPath} — nếu văn bản trích xuất bên dưới còn thiếu hoặc là PDF scan ảnh, hãy dùng công cụ Read để đọc trực tiếp tệp PDF này.]` : '';
+    const body = basic ? basic.slice(0, maxChars) : '(PDF dạng scan/ảnh hoặc mã hóa phông — AI có thể đọc trực tiếp từ tệp đã lưu)';
+    return {
+      filename: base,
+      size: buf.length,
+      kind: 'pdf',
+      savedPath,
+      text: `${body}${hint}`,
+      truncated: basic.length > maxChars,
+    };
+  }
   let full = '';
   if (ext === '.xlsx') full = extractXlsx(buf);
   else if (ext === '.docx') full = extractDocx(buf);
   else if (TEXT_EXTS.has(ext) || !ext) full = buf.toString('utf8');
-  else throw new Error(`Định dạng ${ext} chưa hỗ trợ đọc trực tiếp — hãy dùng .xlsx, .docx, .csv, .txt, .md hoặc .json`);
+  else throw new Error(`Định dạng ${ext} chưa hỗ trợ đọc trực tiếp — hãy dùng .xlsx, .docx, .pdf, .png, .jpg, .csv, .txt, .md hoặc .json`);
 
   const clean = full.replace(/\u0000/g, '').trim();
   const truncated = clean.length > maxChars;
   return {
-    filename: path.basename(String(filename || 'tep')),
+    filename: base,
     size: buf.length,
+    kind: 'text',
+    savedPath,
     text: truncated ? `${clean.slice(0, maxChars)}\n… [đã rút gọn phần sau vì vượt ${maxChars} ký tự]` : clean,
     truncated,
   };

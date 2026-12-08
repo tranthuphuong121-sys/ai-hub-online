@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { ROOT, PORT, HOST, SKILLS, accessToken, maskedSecrets, writeSecret } from './config.js';
+import { ROOT, DATA_DIR, PORT, HOST, SKILLS, accessToken, maskedSecrets, writeSecret } from './config.js';
 import { all, get, run, J, events, audit, getSettings, saveSettings, uid, update } from './db.js';
 import { PROVIDERS, supportsProfiles, startLogin, loginStatus, cancelLogin, sendLoginCode } from './providers.js';
 import * as R from './registry.js';
@@ -23,6 +23,12 @@ import * as SCHED from './schedules.js';
 import * as STARTUP from './startup.js';
 import * as QUOTA from './quota.js';
 import * as BACKUP from './backup.js';
+import * as TG from './telegram.js';
+import * as WH from './webhook.js';
+import * as FW from './folder-watch.js';
+import * as OLLAMA from './ollama-tools.js';
+import * as REMOTE from './remote.js';
+import * as WEBSEARCH from './web-search.js';
 import { extractTextFromBuffer } from './file-extract.js';
 import * as DEBATE from './debate.js';
 import * as LIVE from './live.js';
@@ -293,7 +299,16 @@ const routes = [
     if (!name || !b64) throw new Error('Thiếu tên tệp hoặc nội dung tải lên');
     const buf = Buffer.from(b64, 'base64');
     if (buf.length > 5_000_000) throw new Error('Tệp vượt quá giới hạn 5MB');
-    return { ok: true, ...extractTextFromBuffer(name, buf) };
+    const ext = path.extname(name).toLowerCase();
+    let savedPath = '';
+    if (['.pdf', '.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
+      const upDir = path.join(DATA_DIR, 'chat', 'uploads');
+      fs.mkdirSync(upDir, { recursive: true });
+      const safe = `${Date.now()}-${path.basename(name).replace(/[^\w.\-\u00C0-\u024F\u1E00-\u1EFF]/g, '_')}`;
+      savedPath = path.join(upDir, safe);
+      fs.writeFileSync(savedPath, buf);
+    }
+    return { ok: true, ...extractTextFromBuffer(name, buf, 12000, savedPath) };
   }],
   ['GET', /^\/api\/chat\/([\w:-]+)$/, (req, m) => CHAT.history(m[1])],
   ['POST', /^\/api\/chat$/, (req, m, body) => {
@@ -393,6 +408,26 @@ const routes = [
   ['POST', /^\/api\/connectors\/gmail\/send$/, (req, m, body) => INT.gmailSend(body)],
   ['GET', /^\/api\/connectors\/github\/repo$/, (req, m, body, url) => INT.githubRepoOverview(url.searchParams.get('repo') || '')],
   ['POST', /^\/api\/connectors\/github\/issue$/, (req, m, body) => INT.githubCreateIssue(body)],
+  ['GET', /^\/api\/connectors\/extras$/, async () => ({
+    telegram: TG.status(),
+    webhook: { secret: WH.getOrCreateSecret(), url: `http://127.0.0.1:${PORT}/api/webhooks/inbound` },
+    folders: FW.scanAllFolders(),
+    ollama: await OLLAMA.ollamaStatus(),
+    remote: await REMOTE.remoteStatus(),
+  })],
+  ['PUT', /^\/api\/connectors\/telegram$/, (req, m, body) => TG.saveConfig(body || {})],
+  ['POST', /^\/api\/connectors\/telegram\/test$/, async () => {
+    const ok = await TG.notifyOwner('✅ Kiểm tra kết nối Telegram từ AI Hub Online thành công!');
+    if (!ok) throw new Error('Chưa cấu hình Bot Token hoặc chưa đặt Chủ nhân (Chat ID)');
+    return { ok: true };
+  }],
+  ['POST', /^\/api\/connectors\/webhook\/rotate$/, (req) => { CW.localOnly(req); return { secret: WH.rotateSecret() }; }],
+  ['POST', /^\/api\/connectors\/local-folders$/, (req, m, body) => { CW.localOnly(req); return FW.addFolder(body || {}); }],
+  ['DELETE', /^\/api\/connectors\/local-folders\/([\w-]+)$/, (req, m) => { CW.localOnly(req); return FW.removeFolder(m[1]); }],
+  ['POST', /^\/api\/connectors\/ollama\/pull$/, (req, m, body) => { CW.localOnly(req); return OLLAMA.pullModel(body?.model); }],
+  ['POST', /^\/api\/connectors\/remote\/start$/, (req) => { CW.localOnly(req); return REMOTE.startCloudflareTunnel(); }],
+  ['POST', /^\/api\/connectors\/remote\/stop$/, (req) => { CW.localOnly(req); return REMOTE.stopCloudflareTunnel(); }],
+  ['GET', /^\/api\/tools\/web-search$/, (req, m, body, url) => WEBSEARCH.searchWeb(url.searchParams.get('q') || '')],
   ['GET', /^\/api\/skills$/, () => SK.listSkills()],
   ['GET', /^\/api\/skills\/store$/, () => SK.storeData()],
   ['POST', /^\/api\/skills$/, (req, m, body) => SK.saveSkill(body || {})],
@@ -430,6 +465,12 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname.startsWith('/api/')) {
+      if (url.pathname === '/api/webhooks/inbound' && req.method === 'POST') {
+        const sec = req.headers['x-webhook-secret'] || url.searchParams.get('secret') || '';
+        if (!WH.verifySecret(sec)) return send(res, 401, { error: 'Sai hoặc thiếu x-webhook-secret' });
+        const body = await readBody(req);
+        return send(res, 200, WH.handleInbound(body));
+      }
       if (!authorized(req, url)) return send(res, 401, { error: 'Sai hoặc thiếu mã truy cập' });
       if (url.pathname === '/api/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
@@ -529,5 +570,6 @@ server.listen(PORT, HOST, () => {
   }
   BACKUP.ensureDailyBackup();
   INT.start();
+  TG.start();
   SCHED.start();
 });
