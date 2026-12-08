@@ -277,10 +277,24 @@ Sau đó trả lời ngắn bằng tiếng Việt mô tả ảnh đã tạo; kh�
       }
     }
     if (res?.ok) {
-      // AI có thể đề xuất điều cần ghi nhớ (khối ```ghi-nho```) → tách khỏi câu trả lời, chờ Giám đốc chọn Nhớ / Bỏ qua.
-      const { text, items } = MEM.extract(res.text);
-      const memoryIds = items.length ? MEM.propose(items, { agentId: cur.id, sourceChannel: channel, sourceMessageId: turn.sourceId }) : [];
-      post(channel, cur.id, text || res.text.trim(), { ...turn, agentId: cur.id, ...(res.model ? { actualModel: res.model } : {}), ...(memoryIds.length ? { memoryIds } : {}), ...usageMeta(cur, res) });
+      // AI có thể đề xuất điều cần ghi nhớ (khối ```ghi-nho```) và đề xuất ghi Google Sheets (khối ```sheets-ghi```).
+      const memRes = MEM.extract(res.text);
+      const sheetRes = INT.extractSheetWrites(memRes.text);
+      const memoryIds = memRes.items.length ? MEM.propose(memRes.items, { agentId: cur.id, sourceChannel: channel, sourceMessageId: turn.sourceId }) : [];
+      const sheetApprovalIds = [];
+      for (const p of sheetRes.proposals.slice(0, 5)) {
+        try {
+          const r = await INT.sheetsProposeWrite(p);
+          if (r?.approvalId) sheetApprovalIds.push(r.approvalId);
+        } catch {}
+      }
+      post(channel, cur.id, sheetRes.text || res.text.trim(), {
+        ...turn, agentId: cur.id,
+        ...(res.model ? { actualModel: res.model } : {}),
+        ...(memoryIds.length ? { memoryIds } : {}),
+        ...(sheetApprovalIds.length ? { sheetApprovalIds } : {}),
+        ...usageMeta(cur, res),
+      });
     } else if (res) post(channel, 'system', `${cur.name} không trả lời được: ${res.error}`, { ...turn, agentId: cur.id });
     return;
   }

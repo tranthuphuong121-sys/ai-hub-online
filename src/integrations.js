@@ -325,6 +325,41 @@ export function calendarCreateEvent({ summary, start, end, description = '', loc
   );
 }
 
+export function sheetsProposeWrite({ action = 'append', spreadsheetId, range, values, summary = '' }) {
+  const sid = String(spreadsheetId || '').trim();
+  const rng = String(range || '').trim();
+  if (!/^[a-zA-Z0-9_-]{10,}$/.test(sid)) throw new Error('Mã spreadsheetId không hợp lệ');
+  if (!rng) throw new Error('Thiếu vùng ghi (range) trên Google Sheets');
+  if (!Array.isArray(values) || !values.length || !Array.isArray(values[0])) throw new Error('Dữ liệu values phải là mảng 2 chiều');
+  const slug = action === 'update' ? 'GOOGLESHEETS_SPREADSHEETS_VALUES_UPDATE' : 'GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND';
+  const label = summary || `${action === 'update' ? 'Cập nhật ô' : 'Thêm dòng'} Google Sheets (${rng})`;
+  return composioExecute(slug, { spreadsheetId: sid, range: rng, valueInputOption: 'USER_ENTERED', values }, label);
+}
+
+export function extractSheetWrites(raw) {
+  const text = String(raw || '');
+  const proposals = [];
+  const cleaned = text.replace(/```sheets-ghi\s*([\s\S]*?)```/gi, (_, jsonStr) => {
+    try {
+      const parsed = JSON.parse(jsonStr.trim());
+      const arr = Array.isArray(parsed) ? parsed : [parsed];
+      for (const p of arr) {
+        if (p && p.spreadsheetId && p.range && Array.isArray(p.values) && p.values.length) {
+          proposals.push({
+            action: p.action === 'update' ? 'update' : 'append',
+            spreadsheetId: String(p.spreadsheetId),
+            range: String(p.range),
+            values: p.values.map((r) => (Array.isArray(r) ? r : [r])),
+            summary: String(p.summary || '').slice(0, 140),
+          });
+        }
+      }
+    } catch {}
+    return '';
+  }).trim();
+  return { text: cleaned, proposals };
+}
+
 function stripHtml(s) {
   return String(s || '')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
@@ -493,10 +528,13 @@ export async function composioChatContext(text, threadText = '') {
           try { return await readSheetTabDeep(sid, s.title, s.rows); }
           catch (e) { return `### Tab "${s.title}": lỗi đọc (${e.message})`; }
         }));
-        sections.push(`## Google Sheets: ${title} (tất cả tab: ${allTabs.join(', ')})\n${tabBlocks.join('\n\n')}`.slice(0, 15000));
+        sections.push(`## Google Sheets: ${title} (ID: ${sid} · tất cả tab: ${allTabs.join(', ')})\n${tabBlocks.join('\n\n')}`.slice(0, 15000));
       } catch (e) {
         sections.push(`## Google Sheets (${sid})\nKhông đọc được bảng tính qua Composio: ${e.message}`);
       }
+    }
+    if (config('composio').level === 'approve') {
+      sections.push(`## Quyền ghi Google Sheets (qua Phê duyệt của Giám đốc)\nBạn CÓ THỂ đề xuất thêm dòng hoặc cập nhật ô trực tiếp vào Google Sheets trên (chỉ khi có dữ liệu rõ ràng cần ghi) bằng cách thêm ở CUỐI câu trả lời một khối:\n\`\`\`sheets-ghi\n[{"action":"append","spreadsheetId":"${sheetIds[0]}","range":"'Tên Tab'!A:Z","summary":"Mô tả ngắn","values":[["Giá trị cột A","Giá trị cột B"]]}]\n\`\`\`\n(Dùng "action":"update" và range cụ thể như "'2026'!S10:U10" nếu sửa ô có sẵn). AI Hub sẽ tự động tách khối này thành phiếu trong mục Phê duyệt để Giám đốc bấm duyệt 1 chạm và ghi thẳng lên Google Sheets — tuyệt đối không ghi nếu chưa đủ dữ liệu chắc chắn.`);
     }
   }
 

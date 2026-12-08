@@ -259,7 +259,7 @@ export async function chatContext(query = '') {
     addRows(gRows, 20, false);
   }
 
-  // 2. Nếu câu hỏi liên quan tiền / thanh toán / công nợ: luôn kéo các tin biến động số dư ngân hàng 48h qua.
+  // 2. Nếu câu hỏi liên quan tiền / thanh toán / công nợ / chuyển phát hồ sơ: luôn kéo các tin liên quan 48h qua.
   if (/tien|thanh toan|cong no|chuyen khoan|hoa don|bao tien|thu chi|ngan hang/i.test(qNorm)) {
     const bankRows = all(
       `SELECT * FROM zalo_personal_msgs WHERE ts >= ? AND (
@@ -272,6 +272,18 @@ export async function chatContext(query = '') {
       since48h,
     );
     addRows(bankRows, 20, false);
+  }
+  if (/chuyen phat|ho so|ban cung|gui ho so|nhan ho so|buu dien|viettel post|ghtk/i.test(qNorm)) {
+    const shipRows = all(
+      `SELECT * FROM zalo_personal_msgs WHERE ts >= ? AND (
+        LOWER(content) LIKE '%chuyển phát%' OR LOWER(content) LIKE '%bản cứng%'
+        OR LOWER(content) LIKE '%gửi hồ sơ%' OR LOWER(content) LIKE '%nhận hồ sơ%'
+        OR LOWER(content) LIKE '%hồ sơ đi%' OR LOWER(content) LIKE '%hồ sơ đến%'
+        OR LOWER(content) LIKE '%co-cq%' OR LOWER(content) LIKE '%vận đơn%'
+      ) ORDER BY ts DESC LIMIT 30`,
+      since48h,
+    );
+    addRows(shipRows, 20, false);
   }
 
   // 3. Tin nhắn chữ gần nhất (đã lọc bỏ link ảnh trần và tin rác Shopee để không trôi tin công việc).

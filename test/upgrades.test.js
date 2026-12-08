@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { extractTextFromBuffer } from '../src/file-extract.js';
-import { diffSheetRows } from '../src/integrations.js';
+import { diffSheetRows, extractSheetWrites } from '../src/integrations.js';
 
 function makeZip(files) {
   const locals = [];
@@ -79,4 +79,13 @@ test('extractTextFromBuffer đọc chuẩn .xlsx, .docx và .csv tiếng Việt'
   assert.ok(xlsx.text.includes('Công ty Đông Á | 250000'));
 
   assert.throws(() => extractTextFromBuffer('file.exe', Buffer.from('MZ')), /chưa hỗ trợ/);
+});
+
+test('extractSheetWrites tách khối sheets-ghi khỏi nội dung trả lời AI', () => {
+  const raw = 'Đã tổng hợp hồ sơ gửi đi.\n```sheets-ghi\n[{"action":"append","spreadsheetId":"1V-Q1zViMPYaP4wZhiBDeSaxhMz85XmBP0P7XXpbrC0Q","range":"\'HỒ SƠ ĐI\'!A:H","summary":"Thêm hồ sơ AMC","values":[["AMC","Hồ sơ thanh toán","08/12/2026"]]}]\n```';
+  const r = extractSheetWrites(raw);
+  assert.equal(r.text, 'Đã tổng hợp hồ sơ gửi đi.');
+  assert.equal(r.proposals.length, 1);
+  assert.equal(r.proposals[0].action, 'append');
+  assert.equal(r.proposals[0].values[0][0], 'AMC');
 });
