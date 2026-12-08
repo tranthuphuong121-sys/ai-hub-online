@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { ROOT, PORT, HOST, SKILLS, accessToken, maskedSecrets, writeSecret } from './config.js';
-import { all, get, J, events, audit, getSettings, saveSettings, uid, update } from './db.js';
+import { all, get, run, J, events, audit, getSettings, saveSettings, uid, update } from './db.js';
 import { PROVIDERS, supportsProfiles, startLogin, loginStatus, cancelLogin, sendLoginCode } from './providers.js';
 import * as R from './registry.js';
 import * as O from './orchestrator.js';
@@ -22,6 +22,7 @@ import * as SK from './skills.js';
 import * as SCHED from './schedules.js';
 import * as STARTUP from './startup.js';
 import * as QUOTA from './quota.js';
+import * as BACKUP from './backup.js';
 import { extractTextFromBuffer } from './file-extract.js';
 import * as DEBATE from './debate.js';
 import * as LIVE from './live.js';
@@ -269,6 +270,23 @@ const routes = [
   ['PATCH', /^\/api\/chat-threads\/([\w-]+)$/, (req, m, body) => CHAT.renameThread(m[1], body?.title)],
   ['DELETE', /^\/api\/chat-threads\/([\w-]+)$/, (req, m) => CHAT.deleteThread(m[1])],
   ['DELETE', /^\/api\/chat-messages\/(\d+)$/, (req, m) => CHAT.deleteMessage(Number(m[1]))],
+  ['POST', /^\/api\/chat-compare-vote$/, (req, m, body) => CHAT.voteCompareWinner(Number(body?.messageId))],
+  ['GET', /^\/api\/templates$/, () => all('SELECT * FROM prompt_templates ORDER BY slug')],
+  ['POST', /^\/api\/templates$/, (req, m, body) => {
+    const slug = String(body?.slug || '').trim().toLowerCase().replace(/^\/+/, '').replace(/[^a-z0-9_-]/g, '');
+    const title = String(body?.title || slug).trim();
+    const content = String(body?.content || '').trim();
+    if (!slug || !content) throw new Error('Cần mã lệnh (vd: baotien) và nội dung mẫu');
+    const ex = get('SELECT id FROM prompt_templates WHERE slug = ?', slug);
+    if (ex) run('UPDATE prompt_templates SET title = ?, content = ? WHERE id = ?', title, content, ex.id);
+    else run('INSERT INTO prompt_templates (id, slug, title, content, created_at) VALUES (?,?,?,?,?)', uid('tpl_'), slug, title, content, Date.now());
+    return all('SELECT * FROM prompt_templates ORDER BY slug');
+  }],
+  ['DELETE', /^\/api\/templates\/([\w-]+)$/, (req, m) => { run('DELETE FROM prompt_templates WHERE id = ?', m[1]); return { ok: true }; }],
+  ['POST', /^\/api\/connectors\/calendar\/create$/, (req, m, body) => INT.calendarCreateEvent(body || {})],
+  ['GET', /^\/api\/system\/backup$/, (req, m, body, url) => (url.searchParams.get('download') === '1' ? BACKUP.exportBackup() : { backups: BACKUP.listLocalBackups() })],
+  ['POST', /^\/api\/system\/backup$/, (req) => { CW.localOnly(req); return BACKUP.saveLocalBackup(undefined, 'manual'); }],
+  ['POST', /^\/api\/system\/backup\/restore$/, (req, m, body) => { CW.localOnly(req); return BACKUP.importBackup(body); }],
   ['POST', /^\/api\/chat-upload$/, (req, m, body) => {
     const name = String(body?.filename || '').trim();
     const b64 = String(body?.base64 || '');
@@ -496,6 +514,20 @@ server.listen(PORT, HOST, () => {
   if (lan.length) console.log(`Truy cập từ điện thoại (cùng mạng): ${lan.join('  ')}`);
   console.log(`Mã truy cập: ${TOKEN}\n`);
   for (const a of R.listAgents()) R.detectAgent(a.id).catch(() => {});
+  // Khởi tạo 5 mẫu lệnh nhanh (/lệnh) mặc định nếu chưa có.
+  if (!get('SELECT 1 FROM prompt_templates LIMIT 1')) {
+    const defaults = [
+      ['baotien', 'Kiểm tra tiền về (Zalo & Gmail)', 'Kiểm tra Zalo nhóm Báo tiền và Gmail hôm nay xem có khoản tiền nào mới về không, lập bảng: Khách hàng | Số tiền | Thời gian | Ghi chú.'],
+      ['congno', 'Rà soát công nợ & Google Sheets', 'Kiểm tra biến động công nợ mới nhất trên Google Sheets (tab Thanh toán 2026 và Công nợ tổng), nêu rõ dòng mới phát sinh và các khoản chênh lệch cần lưu ý.'],
+      ['soanmail', 'Soạn email chuyên nghiệp', 'Hãy soạn giúp tôi một email ngắn gọn, lịch sự, rõ ràng bằng tiếng Việt với nội dung: '],
+      ['tomtat', 'Tóm tắt nhanh & rút ra 3 việc ưu tiên', 'Hãy tóm tắt ngắn gọn nội dung sau thành gạch đầu dòng và chốt 3 việc cần làm ngay: '],
+      ['kiemtra', 'Kiểm tra tiến độ giữa ngày', 'Rà soát nhanh Zalo, Gmail, Google Calendar và Google Sheets từ sáng đến giờ: việc nào xong, việc nào phát sinh mới, việc nào gấp chiều nay?'],
+    ];
+    for (const [slug, title, content] of defaults) {
+      try { run('INSERT OR IGNORE INTO prompt_templates (id, slug, title, content, created_at) VALUES (?,?,?,?,?)', uid('tpl_'), slug, title, content, Date.now()); } catch {}
+    }
+  }
+  BACKUP.ensureDailyBackup();
   INT.start();
   SCHED.start();
 });

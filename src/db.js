@@ -76,6 +76,13 @@ CREATE TABLE IF NOT EXISTS sheet_snapshots (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_sheet_snap ON sheet_snapshots(spreadsheet_id, tab_name, created_at);
+CREATE TABLE IF NOT EXISTS prompt_templates (
+  id TEXT PRIMARY KEY,
+  slug TEXT UNIQUE NOT NULL,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 `);
 
 export const now = () => Date.now();

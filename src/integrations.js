@@ -312,6 +312,19 @@ export function gmailSend({ to, subject, body }) {
     `Gửi email tới ${to}: "${(subject || '').slice(0, 80)}"`);
 }
 
+export function calendarCreateEvent({ summary, start, end, description = '', location = '' }) {
+  const title = String(summary || '').trim();
+  if (!title) throw new Error('Thiếu tiêu đề sự kiện');
+  const startIso = String(start || '').trim();
+  if (!startIso) throw new Error('Thiếu thời gian bắt đầu');
+  const endIso = String(end || '').trim() || new Date(Date.parse(startIso) + 3600000).toISOString();
+  return composioExecute(
+    'GOOGLECALENDAR_CREATE_EVENT',
+    { calendar_id: 'primary', summary: title, start_datetime: startIso, end_datetime: endIso, description, location, timezone: 'Asia/Ho_Chi_Minh' },
+    `Thêm lịch Google Calendar: "${title.slice(0, 80)}" (${startIso})`,
+  );
+}
+
 function stripHtml(s) {
   return String(s || '')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')

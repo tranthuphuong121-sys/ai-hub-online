@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { DATA_DIR } from './config.js';
 import { all, run, now, J, emit, audit, db, get } from './db.js';
 import { PROVIDERS, profileDir } from './providers.js';
-import { getAgent, listAgents, isUsable, rankAgents, markFailure } from './registry.js';
+import { getAgent, listAgents, isUsable, rankAgents, markFailure, learn } from './registry.js';
 import { extractJson } from './prompts.js';
 import * as LIVE from './live.js';
 import { createProject, onHandoffResolved, requestApproval } from './orchestrator.js';
@@ -295,7 +295,20 @@ async function generalChat(text, turn, context, edit, channel = 'general') {
   for (const m of mentioned.filter((a) => !isUsable(a))) post(channel, 'system', `${m.name} chưa kết nối — không thể trả lời.`, turn);
   for (const m of mentioned.filter((a) => a.kind === 'api' && isUsable(a)))
     post(channel, 'system', `${m.name} cần ngân sách API để trả lời.`, turn);
-  if (!mentioned.length && isImageRequest(text)) {
+  if (!mentioned.length && turn.compare) {
+    const ranked = rankAgents({ business_analysis: 2, logic: 2, documentation: 1 }, { allowApi: false, allowManual: false }).map((r) => r.agent);
+    const picked = [];
+    const seenProv = new Set();
+    for (const a of ranked) {
+      if (!seenProv.has(a.provider)) { picked.push(a); seenProv.add(a.provider); if (picked.length === 2) break; }
+    }
+    if (picked.length < 2) {
+      for (const a of ranked) { if (!picked.includes(a)) { picked.push(a); if (picked.length === 2) break; } }
+    }
+    if (!picked.length) { post(channel, 'system', 'Chưa có AI nào kết nối để so sánh.', turn); return; }
+    targets = picked;
+    post(channel, 'system', `Chế độ So sánh 2 AI: đang hỏi song song ${picked.map((a) => a.name).join(' và ')}…`, turn);
+  } else if (!mentioned.length && isImageRequest(text)) {
     const painter = rankAgents({ documentation: 1 }, { allowApi: false, allowManual: false })
       .map((r) => r.agent).find((a) => a.provider === 'codex-cli');
     if (!painter) { post(channel, 'system', 'Yêu cầu tạo ảnh cần ChatGPT (Codex CLI) đã kết nối — hiện chưa có tài khoản ChatGPT nào sẵn sàng. Claude và Gemini CLI không tạo được ảnh.', turn); return; }
@@ -359,6 +372,20 @@ export function deleteMessage(id) {
   return { ok: true, id };
 }
 
+export function voteCompareWinner(messageId) {
+  const row = get('SELECT id, channel, author, meta FROM chats WHERE id = ?', messageId);
+  if (!row || row.author === 'user' || row.author === 'system') throw new Error('Không tìm thấy câu trả lời AI');
+  const meta = J(row.meta, {});
+  if (!meta.compareWinner) {
+    meta.compareWinner = true;
+    run('UPDATE chats SET meta = ? WHERE id = ?', JSON.stringify(meta), messageId);
+    learn(row.author, { business_analysis: 1, logic: 1, documentation: 1 }, 84, 'Giám đốc chọn câu trả lời tốt hơn khi so sánh 2 AI');
+    audit(null, null, 'user', 'chat.compare.vote', { messageId, winner: row.author, compareId: meta.compareId || null });
+    emit('chat', { channel: row.channel });
+  }
+  return { ok: true, id: messageId, winner: row.author };
+}
+
 export function send(channel, text, meta = {}, options = {}) {
   const t = String(text || '').trim();
   if (!t) throw new Error('Tin nhắn trống');
@@ -397,6 +424,7 @@ export function send(channel, text, meta = {}, options = {}) {
   const context = snapshot ? snapshotContext(snapshot) : '';
   const edit = workspaceMode === 'propose' ? snapshot : null;
   const turn = { ...meta, agentId, model: model || agent?.model || null, workspaceId: w?.id || null,
+    ...(options.compare ? { compare: true, compareId: `cmp_${Date.now().toString(36)}` } : {}),
     ...(w ? { workspaceName: w.name, workspaceMode: edit ? 'propose' : 'read' } : {}) };
   Object.defineProperty(turn, 'text', { value: t, enumerable: false }); // chỉ dùng nội bộ, không lưu vào meta
   // Chat chung tự xếp theo lĩnh vực: câu trả lời mang cùng "topics" (qua meta của lượt) nên nằm chung mục.

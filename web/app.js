@@ -49,6 +49,84 @@ function buildNav() {
   NOTIF.syncChrome();
 }
 
+// ---------- Thanh lệnh nhanh Ctrl + K ----------
+let TEMPLATES = [];
+const CMDK = {
+  open: false,
+  idx: 0,
+  items: [],
+  ensure() {
+    if ($('#cmdk-back')) return;
+    const back = document.createElement('div');
+    back.id = 'cmdk-back';
+    back.hidden = true;
+    back.innerHTML = `<div id="cmdk-box"><input id="cmdk-in" placeholder="Tìm nhanh trang, hội thoại, lịch hẹn, AI hoặc lệnh… (Esc để đóng)"><div id="cmdk-list"></div></div>`;
+    document.body.appendChild(back);
+    back.onclick = (e) => { if (e.target === back) this.close(); };
+    const inp = $('#cmdk-in');
+    inp.oninput = () => { this.idx = 0; this.render(); };
+    inp.onkeydown = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); this.close(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); this.idx = (this.idx + 1) % Math.max(1, this.items.length); this.render(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); this.idx = (this.idx - 1 + Math.max(1, this.items.length)) % Math.max(1, this.items.length); this.render(); }
+      else if (e.key === 'Enter' && this.items[this.idx]) { e.preventDefault(); const fn = this.items[this.idx].run; this.close(); fn(); }
+    };
+    $('#cmdk-list').onclick = (e) => {
+      const el = e.target.closest('[data-ci]');
+      if (!el) return;
+      const it = this.items[Number(el.dataset.ci)];
+      if (it) { this.close(); it.run(); }
+    };
+  },
+  async show() {
+    if (!TOKEN) return;
+    this.ensure();
+    this.open = true;
+    this.idx = 0;
+    const [threads, scheds] = await Promise.all([
+      api('GET', '/api/chat-threads').catch(() => []),
+      api('GET', '/api/schedules').catch(() => []),
+    ]);
+    this.allItems = [
+      ...[...NAV_MAIN, ...NAV_EXTRA].map(([k, t]) => ({ group: 'Trang', label: t, hint: `#/${k}`, run: () => { location.hash = `#/${k === 'chat' ? 'chat/general' : k}`; } })),
+      { group: 'Thao tác nhanh', label: '+ Tạo hội thoại Chat mới', hint: 'Chat', run: async () => { const t = await api('POST', '/api/chat-threads', {}); location.hash = `#/chat/thread:${t.id}`; } },
+      { group: 'Thao tác nhanh', label: 'Tải bản sao lưu dữ liệu AI Hub (.json)', hint: 'Backup', run: () => downloadHubBackup() },
+      { group: 'Thao tác nhanh', label: 'Bật / tắt âm báo thông báo', hint: 'Âm thanh', run: () => { NOTIF.sound = !NOTIF.sound; store.set('aihub_notif_sound', NOTIF.sound); toast(NOTIF.sound ? 'Đã bật âm báo' : 'Đã tắt âm báo'); } },
+      ...(threads || []).slice(0, 15).map((th) => ({ group: 'Hội thoại', label: th.title || 'Hội thoại', hint: 'Chat', run: () => { location.hash = `#/chat/thread:${th.id}`; } })),
+      ...(scheds || []).map((s) => ({ group: 'Lịch hẹn', label: s.title, hint: s.time_hm || '', run: () => { location.hash = '#/schedules'; } })),
+      ...AGENTS.filter((a) => a.enabled && a.kind !== 'api').map((a) => ({ group: 'Chat riêng AI', label: a.name, hint: `@${a.id}`, run: () => { location.hash = `#/chat/agent:${a.id}`; } })),
+    ];
+    $('#cmdk-back').hidden = false;
+    $('#cmdk-in').value = '';
+    this.render();
+    setTimeout(() => $('#cmdk-in')?.focus(), 10);
+  },
+  close() { this.open = false; const b = $('#cmdk-back'); if (b) b.hidden = true; },
+  render() {
+    const q = ($('#cmdk-in')?.value || '').trim().toLowerCase();
+    this.items = (this.allItems || []).filter((x) => !q || x.label.toLowerCase().includes(q) || x.group.toLowerCase().includes(q) || (x.hint || '').toLowerCase().includes(q)).slice(0, 16);
+    const list = $('#cmdk-list');
+    if (!list) return;
+    list.innerHTML = this.items.length
+      ? this.items.map((x, i) => `<div class="cmdk-item ${i === this.idx ? 'on' : ''}" data-ci="${i}"><span><span class="small muted">${esc(x.group)} · </span><b>${esc(x.label)}</b></span><span class="mono small muted">${esc(x.hint || '')}</span></div>`).join('')
+      : '<div class="empty" style="padding:18px">Không tìm thấy kết quả phù hợp.</div>';
+    list.querySelector('.cmdk-item.on')?.scrollIntoView({ block: 'nearest' });
+  },
+};
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); CMDK.open ? CMDK.close() : CMDK.show(); }
+});
+async function downloadHubBackup() {
+  try {
+    const data = await api('GET', '/api/system/backup?download=1');
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' }));
+    const d = new Date().toISOString().slice(0, 10);
+    Object.assign(document.createElement('a'), { href: url, download: `aihub-backup-${d}.json` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('Đã tải bản sao lưu AI Hub (.json)');
+  } catch (e) { toast(`Lỗi sao lưu: ${e.message}`); }
+}
+
 const STATUS = {
   planning: ['Đang lập kế hoạch', 'info'], awaiting_plan_approval: ['Chờ duyệt kế hoạch', 'warn'], running: ['Đang chạy', 'info'],
   paused: ['Tạm dừng', 'warn'], final_review: ['Nghiệm thu cuối', 'acc'], awaiting_final_approval: ['Chờ duyệt nghiệm thu', 'warn'],
@@ -564,6 +642,17 @@ function drawSide() {
   $('#feed').onclick = (e) => { const r = e.target.closest('[data-msg]'); if (r) { OFF.sel = { type: 'msg', m: s.messages[r.dataset.msg] }; drawSide(); } };
   $('#odetail').hidden = !OFF.sel;
   $('#odetail').innerHTML = OFF.sel ? `<button class="ghost office-detail-close" data-act="unsel" aria-label="Đóng chi tiết">Đóng</button>${detailHtml()}` : '';
+  $('#office-quick-chat')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const aid = e.currentTarget.dataset.aid;
+    const inp = e.currentTarget.querySelector('input[name="text"]');
+    const text = (inp?.value || '').trim();
+    if (!text) return;
+    await act(e.submitter, async () => {
+      await api('POST', '/api/chat', { channel: `agent:${aid}`, text, agentId: aid });
+      inp.value = '';
+    }, `Đã gửi tin tới ${agentName(aid)} — mở Chat riêng để xem phản hồi`, false);
+  });
 }
 
 function detailHtml() {
@@ -584,12 +673,13 @@ function detailHtml() {
     if (!a) return '';
     const m = full?.metrics;
     const tasks = s.activeTasks.filter((t) => t.executor_id === a.id || t.reviewer_id === a.id);
-    return `<h2>${av(a.id, 40)} ${esc(a.name)}</h2><div class="row">${pill(a.state)}${pill(a.status)}</div>${full ? accountLine(full) : ''}
+    return `<h2>${av(a.id, 40)} ${esc(a.name)}</h2><div class="row">${pill(a.state)}${pill(a.status)}</div>${full ? accountLine(full) : ''}${full ? quotaBox(full) : ''}
       <p class="small" style="margin:8px 0">${esc(a.label)}${a.since ? ` · từ ${fmtShort(a.since)}` : ''}</p>
       ${a.task ? `<div class="small">Nhiệm vụ: <b>${esc(a.task.key)}</b> ${esc(a.task.title)}</div>` : ''}${a.project ? `<div class="small">Dự án: <a href="#/project/${a.project.id}">${esc(a.project.title)}</a></div>` : ''}
       ${m ? `<div class="kpis" style="grid-template-columns:repeat(3,1fr);margin-top:10px"><div class="kpi"><span>Hoàn thành</span><b>${pct(m.completionRate)}</b></div><div class="kpi"><span>Đạt lần đầu</span><b>${pct(m.firstPassRate)}</b></div><div class="kpi"><span>Lượt gọi</span><b>${m.runs}</b></div></div>` : ''}
       ${tasks.length ? `<h3 style="margin-top:10px">Việc được giao</h3>${tasks.map((t) => `<div class="small"><a href="#/project/${esc(t.projectId)}/tasks">${esc(t.key)} ${esc(t.title)}</a> ${pill(t.status)} <span class="muted">(${t.executor_id === a.id ? 'thực hiện' : 'kiểm tra'})</span></div>`).join('')}` : ''}
-      <div class="row" style="margin-top:12px">${a.usable ? `<a class="btn" href="#/chat/agent:${esc(a.id)}">Chat riêng</a>` : ''}<a class="btn" href="#/agents">Hồ sơ năng lực</a><button class="ghost" data-act="unsel">Đóng</button></div>`;
+      ${a.usable && full?.kind !== 'api' ? `<form id="office-quick-chat" data-aid="${esc(a.id)}" class="row" style="margin-top:10px;flex-wrap:nowrap"><input name="text" placeholder="Nhắn nhanh cho ${esc(a.name)}…" required><button class="primary">Gửi</button></form>` : ''}
+      <div class="row" style="margin-top:12px">${a.usable ? `<a class="btn" href="#/chat/agent:${esc(a.id)}">Chat riêng</a>` : ''}${full?.kind !== 'manual' ? `<button type="button" data-act="test" data-id="${esc(a.id)}">Kiểm tra kết nối</button>` : ''}<a class="btn" href="#/agents">Hồ sơ năng lực</a><button class="ghost" data-act="unsel">Đóng</button></div>`;
   }
   // phòng
   const room = sel.id, name = s.rooms[room] || room;
@@ -723,7 +813,7 @@ function bubbleHtml(m, channel) {
     if (m.author === 'system') return m.meta?.phase === 'round' ? `<div class="daysep debate-round"><span>${esc(m.content)}</span></div>` : `<div class="bubble sys">${esc(m.content)} <button type="button" class="linkbtn" data-act="del-msg" data-id="${m.id}" title="Xóa dòng này" style="margin-left:6px">×</button></div>`;
     const verdict = m.meta?.phase === 'verdict';
     const conf = m.meta?.confidence ? ` · tin cậy: ${{ high: 'cao', medium: 'trung bình', low: 'thấp' }[m.meta.confidence] || m.meta.confidence}` : '';
-    return `<div class="bubble ${verdict ? 'verdict' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${memoryNoteHtml(m.meta?.memoryIds, false)}${msgUsageHtml(m)}<div class="row bubble-tools">${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}<button type="button" class="ghost small" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button>${window.Docx ? `<button type="button" class="ghost small" data-act="export-docx" data-id="${m.id}" title="Tải câu trả lời này thành tệp Word (.docx)">Tải Word</button>` : ''}<button type="button" class="ghost small" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div></div>`;
+    return `<div class="bubble ${verdict ? 'verdict' : ''} ${m.meta?.compareWinner ? 'cmp-win' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${m.meta?.compareWinner ? ' · <span class="pill ok">Câu trả lời tốt hơn</span>' : ''}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${memoryNoteHtml(m.meta?.memoryIds, false)}${msgUsageHtml(m)}<div class="row bubble-tools">${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}${m.meta?.compareId && !m.meta?.compareWinner ? `<button type="button" class="ghost small" data-act="cmp-vote" data-id="${m.id}" title="Chọn câu trả lời này tốt hơn (tự cộng điểm năng lực cho AI)">Chọn tốt hơn</button>` : ''}<button type="button" class="ghost small" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button>${window.Docx ? `<button type="button" class="ghost small" data-act="export-docx" data-id="${m.id}" title="Tải câu trả lời này thành tệp Word (.docx)">Tải Word</button>` : ''}<button type="button" class="ghost small" data-act="add-cal" data-id="${m.id}" title="Tạo sự kiện Google Calendar từ tin nhắn này">+ Lịch</button><button type="button" class="ghost small" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div></div>`;
   }
 }
 
@@ -1008,11 +1098,13 @@ async function chatHtml(channel, topic = '', debateSel = '') {
     DEBATES = await api('GET', '/api/debates').catch(() => null);
     if (!debateSel) debateSel = DEBATES?.active?.id || 'new';
   }
-  const [all, threads] = await Promise.all([
+  const [all, threads, tpls] = await Promise.all([
     api('GET', `/api/chat/${encodeURIComponent(channel)}`),
     isCouncil ? Promise.resolve([]) : api('GET', '/api/chat-threads').catch(() => []),
+    isCouncil ? Promise.resolve([]) : api('GET', '/api/templates').catch(() => []),
   ]);
   CHAT_THREADS = threads || [];
+  TEMPLATES = tpls || [];
   const msgs = isCouncil ? all.filter((m) => inDebate(m, debateSel)) : all.filter((m) => inTopic(m, topic));
   // Mục lĩnh vực của Chat chung: số câu hỏi + lần gần nhất, mục có tin mới nhất lên trên.
   const sections = channel === 'general' ? CHAT_TOPICS.map(([key, label]) => {
@@ -1064,6 +1156,8 @@ async function chatHtml(channel, topic = '', debateSel = '') {
         ${agentId ? `<span>AI: ${esc(a?.name || agentId)}</span>` : `<label>Chọn AI <input id="chat-agent" list="chat-agents" placeholder="Tự động" autocomplete="off"></label>
         <datalist id="chat-agents">${AGENTS.filter((x) => x.kind !== 'api').map((x) => `<option value="${esc(x.id)}">${esc(x.name)} · ${x.usable ? 'Khả dụng' : 'Chưa kết nối'}</option>`).join('')}</datalist>`}
         <label>Model <input id="chat-model" list="chat-models" placeholder="Mặc định của AI" autocomplete="off"></label><datalist id="chat-models"></datalist>
+        ${agentId ? '' : '<label class="small" style="display:flex;align-items:center;gap:5px;cursor:pointer;margin:0" title="Gửi song song cho 2 AI khác nhau để so sánh"><input type="checkbox" id="chat-compare" style="width:auto"> So sánh 2 AI</label>'}
+        <button type="button" class="ghost small" id="tpl-manage-btn" title="Quản lý mẫu lệnh nhanh (gõ / trong ô Chat)">Mẫu lệnh /</button>
         <span id="chat-target" class="small muted"></span>
         <div id="chat-workspace" class="row"></div></div>`}
       <div id="chat-attach-bar" class="small" style="padding:4px 12px 0" hidden></div>
@@ -1156,7 +1250,8 @@ function chatAfter() {
       return;
     }
     const topic = log.dataset.topic || undefined;
-    const result = await act(sendBtn, () => api('POST', '/api/chat', { channel, text, ...options, topic, ...(channel === 'council' ? { mode: $('#debate-mode')?.value || 'full' } : {}) }), null, false);
+    const compare = !!(channel !== 'council' && !channel.startsWith('agent:') && $('#chat-compare')?.checked);
+    const result = await act(sendBtn, () => api('POST', '/api/chat', { channel, text, ...options, compare, topic, ...(channel === 'council' ? { mode: $('#debate-mode')?.value || 'full' } : {}) }), null, false);
     if (!result) return;
     if (channel === 'council' && result.message) { toast(result.message); return; }
     if (input.value === draft) { input.value = ''; input.oninput(); }
@@ -1171,6 +1266,7 @@ function chatAfter() {
     }
     chatLive({ type: 'chat', channel });
   };
+  $('#tpl-manage-btn')?.addEventListener('click', () => openTemplateManager());
   $('#chatf').onsubmit = (e) => { e.preventDefault(); send(); };
   input.onkeydown = (e) => {
     if (mentionKey.onKey(e)) return;
@@ -1178,27 +1274,72 @@ function chatAfter() {
   };
 }
 
+function openTemplateManager() {
+  const dlg = $('#work-order-dialog');
+  if (!dlg) return;
+  const draw = () => {
+    dlg.innerHTML = `<div class="row spread"><h2 style="margin:0">Mẫu lệnh nhanh (gõ <span class="mono">/</span> trong ô Chat)</h2><button type="button" id="tpl-x">Đóng</button></div>
+      <form id="tpl-form" style="margin-top:10px">
+        <div class="grid" style="grid-template-columns:160px 1fr;gap:8px">
+          <div><label>Mã lệnh (không dấu)</label><input name="slug" required placeholder="vd: baotien"></div>
+          <div><label>Tên gợi nhớ</label><input name="title" required placeholder="vd: Kiểm tra tiền về hôm nay"></div>
+        </div>
+        <label>Nội dung mẫu tự động chèn</label><textarea name="content" required placeholder="Nội dung yêu cầu đầy đủ…"></textarea>
+        <div class="row" style="margin-top:8px"><button class="primary">Lưu mẫu lệnh</button></div>
+      </form>
+      <div style="margin-top:12px;max-height:240px;overflow:auto">${TEMPLATES.map((t) => `<div class="row spread small" style="padding:6px 0;border-bottom:1px dashed var(--line)">
+        <div style="min-width:0"><b class="mono">/${esc(t.slug)}</b> · <b>${esc(t.title)}</b><div class="muted">${esc(String(t.content).slice(0, 120))}${t.content.length > 120 ? '…' : ''}</div></div>
+        <button type="button" class="danger small" data-tpl-del="${esc(t.id)}">Xóa</button></div>`).join('') || '<div class="small muted">Chưa có mẫu lệnh nào.</div>'}</div>`;
+    dlg.querySelector('#tpl-x').onclick = () => dlg.close();
+    dlg.querySelector('#tpl-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      try {
+        TEMPLATES = await api('POST', '/api/templates', { slug: f.get('slug'), title: f.get('title'), content: f.get('content') });
+        toast('Đã lưu mẫu lệnh');
+        draw();
+      } catch (err) { toast(`Lỗi: ${err.message}`); }
+    };
+    dlg.querySelectorAll('[data-tpl-del]').forEach((b) => {
+      b.onclick = async () => {
+        await api('DELETE', `/api/templates/${encodeURIComponent(b.dataset.tplDel)}`);
+        TEMPLATES = TEMPLATES.filter((x) => x.id !== b.dataset.tplDel);
+        toast('Đã xóa mẫu lệnh');
+        draw();
+      };
+    });
+  };
+  draw();
+  dlg.showModal();
+}
+
 function setupMentionPicker(input, pop) {
-  let items = [], idx = 0, matchStart = -1, matchEnd = -1;
-  const hide = () => { if (pop) pop.hidden = true; items = []; idx = 0; matchStart = -1; };
+  let mode = '', items = [], idx = 0, matchStart = -1, matchEnd = -1;
+  const hide = () => { if (pop) pop.hidden = true; mode = ''; items = []; idx = 0; matchStart = -1; };
   const renderPop = () => {
     if (!pop || !items.length) { hide(); return; }
-    pop.innerHTML = items.map((a, i) => {
-      const q = quotaShort(a.quota);
-      return `<div class="mention-item ${i === idx ? 'on' : ''}" data-mi="${i}">
-        ${av(a.id, 26)}<div style="min-width:0"><div style="font-weight:700;font-size:13px">${esc(a.name)}</div>
-        <div class="mono small muted">@${esc(a.id)}</div></div>
-        <div class="mr">${q || (a.usable ? '<span style="color:var(--ok)">Sẵn sàng</span>' : 'Chưa sẵn sàng')}</div></div>`;
-    }).join('');
+    if (mode === '/') {
+      pop.innerHTML = items.map((t, i) => `<div class="mention-item ${i === idx ? 'on' : ''}" data-mi="${i}">
+        <div style="min-width:0"><div style="font-weight:700;font-size:13px"><span class="mono">/${esc(t.slug)}</span> · ${esc(t.title)}</div>
+        <div class="small muted">${esc(String(t.content).slice(0, 90))}${t.content.length > 90 ? '…' : ''}</div></div></div>`).join('');
+    } else {
+      pop.innerHTML = items.map((a, i) => {
+        const q = quotaShort(a.quota);
+        return `<div class="mention-item ${i === idx ? 'on' : ''}" data-mi="${i}">
+          ${av(a.id, 26)}<div style="min-width:0"><div style="font-weight:700;font-size:13px">${esc(a.name)}</div>
+          <div class="mono small muted">@${esc(a.id)}</div></div>
+          <div class="mr">${q || (a.usable ? '<span style="color:var(--ok)">Sẵn sàng</span>' : 'Chưa sẵn sàng')}</div></div>`;
+      }).join('');
+    }
     pop.hidden = false;
     pop.querySelector('.mention-item.on')?.scrollIntoView({ block: 'nearest' });
   };
   const pick = (i) => {
-    const a = items[i];
-    if (!a || matchStart < 0) return;
+    const it = items[i];
+    if (!it || matchStart < 0) return;
     const before = input.value.slice(0, matchStart);
     const after = input.value.slice(matchEnd);
-    const insert = `@${a.id} `;
+    const insert = mode === '/' ? it.content : `@${it.id} `;
     input.value = before + insert + after;
     const pos = before.length + insert.length;
     input.setSelectionRange(pos, pos);
@@ -1210,8 +1351,20 @@ function setupMentionPicker(input, pop) {
     if (!pop) return;
     const pos = input.selectionStart ?? input.value.length;
     const before = input.value.slice(0, pos);
+    const ms = /(?:^|\s)\/([\w-]*)$/.exec(before);
+    if (ms && TEMPLATES.length) {
+      mode = '/';
+      const q = ms[1].toLowerCase();
+      matchStart = pos - ms[1].length - 1;
+      matchEnd = pos;
+      items = TEMPLATES.filter((t) => !q || t.slug.toLowerCase().includes(q) || t.title.toLowerCase().includes(q));
+      idx = Math.min(idx, Math.max(0, items.length - 1));
+      renderPop();
+      return;
+    }
     const m = /(?:^|\s)@([\w-]*)$/.exec(before);
     if (!m) { hide(); return; }
+    mode = '@';
     const q = m[1].toLowerCase();
     matchStart = pos - m[1].length - 1;
     matchEnd = pos;
@@ -2402,18 +2555,34 @@ function renderStartupCard(st) {
   </div>`;
 }
 
+function renderBackupCard(bk) {
+  const list = bk?.backups || [];
+  return `<div class="card" id="sys-backup"><div class="row spread"><h2 style="margin:0">Sao lưu &amp; Khôi phục dữ liệu</h2><span class="pill ok">Tự sao lưu mỗi ngày</span></div>
+    <p class="small muted">Sao lưu toàn bộ hội thoại, lịch hẹn, ghi nhớ, mẫu lệnh và dự án (tự loại bỏ API key/token bí mật). Bản tự động lưu tại <span class="mono">data/backups/</span> (giữ 14 ngày gần nhất).</p>
+    <div class="row" style="margin:10px 0">
+      <button type="button" class="primary" data-act="sys-backup-dl">Tải bản sao lưu (.json)</button>
+      <button type="button" data-act="sys-backup-now">Sao lưu vào máy ngay</button>
+      <button type="button" data-act="sys-backup-restore">Khôi phục từ tệp (.json)</button>
+      <input type="file" id="backup-restore-file" accept=".json" hidden>
+    </div>
+    ${list.length ? `<div class="small muted">Bản sao lưu trên máy gần nhất: ${list.slice(0, 4).map((b) => `<span class="mono">${esc(b.name)}</span> (${Math.max(1, Math.round(b.size / 1024))} KB)`).join(' · ')}</div>` : ''}
+  </div>`;
+}
+
 async function viewSettings() {
-  const [{ settings: s, secrets }, grants, updates, startup] = await Promise.all([
+  const [{ settings: s, secrets }, grants, updates, startup, backup] = await Promise.all([
     api('GET', '/api/settings'),
     api('GET', '/api/workspace-grants').catch(() => null),
     api('GET', '/api/system/updates').catch(() => null),
     api('GET', '/api/system/startup').catch(() => null),
+    api('GET', '/api/system/backup').catch(() => null),
   ]);
   const f = (k, label, v) => `<div><label>${label}</label><input name="${k}" type="number" value="${esc(v)}"></div>`;
   const theme = store.get('aihub_theme', 'auto');
-  return `<h1>Cài đặt</h1><p class="sub">Cập nhật phiên bản, khởi động cùng Windows, giới hạn tự động hóa, ngân sách mặc định, giao diện và API key (tùy chọn).</p>
+  return `<h1>Cài đặt</h1><p class="sub">Cập nhật phiên bản, khởi động cùng Windows, sao lưu dữ liệu, giới hạn tự động hóa, giao diện và API key (tùy chọn).</p>
   ${renderUpdateCard(updates)}
   ${renderStartupCard(startup)}
+  ${renderBackupCard(backup)}
   <div class="card"><h2>Quyền hệ thống</h2><p class="small muted">Quyền đọc theo tệp được yêu cầu từ Chat và xem xét tại <a href="#/inbox">Phê duyệt</a>.</p>
     ${grants ? grants.map((g) => `<div class="row spread"><span>${esc(agentName(g.agent_id))} · ${esc(g.name)} / ${esc(g.file)} · ${esc(g.channel)} · ${g.remaining ? 'Một lượt' : 'Đến ' + fmtTime(g.expires_at)}</span>
     <button data-act="revoke-grant" data-id="${g.id}">Thu hồi</button></div>`).join('') || '<p class="small">Chưa có quyền đang hoạt động.</p>' : '<p class="small">Mở trên máy chạy Hub để quản lý quyền.</p>'}</div>
@@ -2578,6 +2747,62 @@ function bindCommon() {
       $('#sys-startup')?.replaceWith(Object.assign(document.createElement('div'), { innerHTML: renderStartupCard(r) }).firstElementChild);
       toast(r.enabled ? 'Đã bật tự khởi động AI Hub cùng Windows' : 'Đã tắt khởi động cùng Windows');
     }, null, false);
+    if (a === 'sys-backup-dl') downloadHubBackup();
+    if (a === 'sys-backup-now') act(el, () => api('POST', '/api/system/backup', {}), (r) => `Đã lưu bản sao lưu ${r.file}`);
+    if (a === 'sys-backup-restore') {
+      const inp = $('#backup-restore-file');
+      if (inp) {
+        inp.onchange = async () => {
+          const f = inp.files?.[0];
+          inp.value = '';
+          if (!f || !confirm(`Khôi phục dữ liệu (bổ sung mục chưa có) từ tệp "${f.name}"?`)) return;
+          try {
+            const payload = JSON.parse(await f.text());
+            const r = await api('POST', '/api/system/backup/restore', payload);
+            toast(`Đã khôi phục: ${r.restored.schedules} lịch hẹn, ${r.restored.memories} ghi nhớ, ${r.restored.templates} mẫu lệnh, ${r.restored.threads} hội thoại`);
+          } catch (e) { toast(`Lỗi khôi phục: ${e.message}`); }
+        };
+        inp.click();
+      }
+    }
+    if (a === 'cmp-vote') act(el, () => api('POST', '/api/chat-compare-vote', { messageId: Number(id) }), 'Đã ghi nhận câu trả lời tốt hơn và cộng điểm năng lực cho AI!');
+    if (a === 'add-cal') {
+      const m = CHAT_MSGS.get(Number(id));
+      const dlg = $('#work-order-dialog');
+      if (m && dlg) {
+        const defDate = new Date(Date.now() + 3600000);
+        const pad = (n) => String(n).padStart(2, '0');
+        const defLocal = `${defDate.getFullYear()}-${pad(defDate.getMonth() + 1)}-${pad(defDate.getDate())}T${pad(defDate.getHours())}:00`;
+        const firstLine = String(m.content || '').split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '').slice(0, 90) || 'Sự kiện từ AI Hub';
+        dlg.innerHTML = `<div class="row spread"><h2 style="margin:0">Thêm sự kiện Google Calendar</h2><button type="button" id="cal-x">Đóng</button></div>
+          <p class="small muted">Sự kiện sẽ được gửi sang mục <b>Phê duyệt</b> để bạn xác nhận trước khi ghi lên Google Calendar.</p>
+          <form id="cal-form">
+            <label>Tiêu đề sự kiện</label><input name="summary" required value="${esc(firstLine)}">
+            <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px">
+              <div><label>Bắt đầu</label><input name="start" type="datetime-local" required value="${defLocal}"></div>
+              <div><label>Thời lượng (phút)</label><input name="mins" type="number" min="15" max="480" value="60"></div>
+            </div>
+            <label>Địa điểm (tùy chọn)</label><input name="location" placeholder="vd: Văn phòng / Google Meet">
+            <label>Ghi chú</label><textarea name="description">${esc(String(m.content || '').slice(0, 800))}</textarea>
+            <div class="row" style="margin-top:10px"><button class="primary">Tạo yêu cầu thêm lịch</button></div>
+          </form>`;
+        dlg.querySelector('#cal-x').onclick = () => dlg.close();
+        dlg.querySelector('#cal-form').onsubmit = async (e) => {
+          e.preventDefault();
+          const f = new FormData(e.target);
+          const startDate = new Date(String(f.get('start')));
+          const endDate = new Date(startDate.getTime() + Number(f.get('mins') || 60) * 60000);
+          await act(e.submitter, async () => {
+            await api('POST', '/api/connectors/calendar/create', {
+              summary: f.get('summary'), start: startDate.toISOString(), end: endDate.toISOString(),
+              location: f.get('location'), description: f.get('description'),
+            });
+            dlg.close();
+          }, 'Đã tạo phiếu thêm Google Calendar — vào Phê duyệt để xác nhận!', false);
+        };
+        dlg.showModal();
+      }
+    }
     if (a === 'proj') { if (el.dataset.a === 'cancel' && !confirm('Hủy toàn bộ dự án? Các nhiệm vụ đang chạy sẽ dừng ở lượt kế tiếp.')) return; act(el, () => api('POST', `/api/projects/${pid}/${el.dataset.a}`)); }
     if (a === 'del-proj') { if (!confirm('Xóa hẳn dự án này và toàn bộ lịch sử nhiệm vụ của nó?')) return; act(el, async () => { await api('DELETE', `/api/projects/${id}`); if (route[0] === 'project' && route[1] === id) location.hash = '#/projects'; else await render(); }, 'Đã xóa dự án', false); }
     if (a === 'del-msg') { if (!confirm('Xóa tin nhắn này?')) return; act(el, async () => { await api('DELETE', `/api/chat-messages/${id}`); el.closest('.bubble')?.remove(); }, 'Đã xóa tin nhắn', false); }
