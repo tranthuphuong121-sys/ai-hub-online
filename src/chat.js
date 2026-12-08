@@ -18,6 +18,7 @@ import * as INT from './integrations.js';
 import * as QUOTA from './quota.js';
 import * as WEB from './web-search.js';
 import * as FW from './folder-watch.js';
+import * as AUGGES from './augges.js';
 import * as SK from './skills.js';
 import * as DEBATE from './debate.js';
 import * as MEM from './memory.js';
@@ -344,6 +345,7 @@ async function generalChat(text, turn, context, edit, channel = 'general') {
   const cxCtx = INT.needsComposioContext(text) ? await INT.composioChatContext(text, threadText).catch(() => '') : '';
   const webCtx = WEB.needsWebSearch(text) ? await WEB.webSearchContext(text).catch(() => '') : '';
   const folderCtx = FW.localFoldersContext(text || '');
+  const auggesCtx = AUGGES.auggesChatContext(text || '');
   const skillCtx = SK.contextFor(text || '');
   await Promise.all(targets.map(async (agent) => {
     const prompt = `Bạn là ${agent.name} trong kênh chat chung của đội AI (AI Hub). ${teamContext()}
@@ -351,7 +353,7 @@ Trả lời tin nhắn mới nhất, ngắn gọn, tiếng Việt, trung thực.
 
 Lịch sử kênh:
 ${transcript(channel, turn)}
-${context}${zaloCtx}${cxCtx}${webCtx}${folderCtx}${skillCtx}`;
+${context}${zaloCtx}${cxCtx}${webCtx}${folderCtx}${auggesCtx}${skillCtx}`;
     await answer(agent, prompt, channel, turn, edit, { allowFailover: !edit });
   }));
 }

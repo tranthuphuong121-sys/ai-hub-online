@@ -2277,10 +2277,71 @@ async function viewCode() {
 }
 
 // ---------- Báo cáo ----------
+let LAST_AUGGES = null;
+const fmtVnd = (n) => (Number(n) ? `${Math.round(Number(n)).toLocaleString('vi-VN')} đ` : '—');
 async function viewReports() {
-  const ps = await api('GET', '/api/projects');
+  const [ps, aug] = await Promise.all([
+    api('GET', '/api/projects'),
+    api('GET', '/api/augges').catch(() => ({ config: {}, snapshot: null })),
+  ]);
+  LAST_AUGGES = aug;
+  const cfg = aug.config || {};
+  const snap = aug.snapshot;
+  const k = snap?.kpis || {};
+  const reps = snap?.reports || [];
   const tot = ps.reduce((s, p) => ({ runs: s.runs + p.usage.runs, cost: s.cost + p.usage.costUsd, tests: s.tests + p.tests.n, passed: s.passed + p.tests.passed, bugs: s.bugs + p.openBugs }), { runs: 0, cost: 0, tests: 0, passed: 0, bugs: 0 });
-  return `<h1>Báo cáo tiến độ</h1><p class="sub">Số liệu thật từ nhật ký chạy: tiến độ, kiểm thử, lỗi, chi phí và hiệu suất từng AI.</p>
+  return `<h1>Báo cáo Kế toán &amp; Tiến độ</h1><p class="sub">Dữ liệu đồng bộ từ phần mềm kế toán <b>Augges 2026</b> (SQL Server chỉ đọc hoặc tệp Excel) và số liệu hoạt động đội AI.</p>
+  <div class="card leafy" style="margin-bottom:16px">
+    <div class="row spread" style="gap:8px;flex-wrap:wrap">
+      <div>
+        <h2 style="margin:0">Phần mềm kế toán Augges 2026</h2>
+        <div class="small muted">${snap
+          ? `Đồng bộ gần nhất: <b>${fmtTime(snap.syncedAt)}</b> · Nguồn: ${snap.source === 'sql' ? 'SQL Server Augges' : snap.folder ? `Thư mục Excel (${esc(snap.folder)})` : 'Tải lên Excel'}`
+          : `Chưa có dữ liệu Augges. Bấm <b>Tải lên Excel từ Augges</b> hoặc cấu hình SQL Server / Thư mục xuất Excel bên dưới.`}</div>
+      </div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        <button type="button" class="primary small" id="aug-upload-btn">Tải lên Excel từ Augges</button>
+        <input type="file" id="aug-upload-input" accept=".xlsx,.csv,.tsv" hidden>
+        <button type="button" class="ghost small" id="aug-scan-btn">Quét thư mục Excel</button>
+        <button type="button" class="ghost small" id="aug-sync-sql-btn">Đồng bộ SQL Augges</button>
+      </div>
+    </div>
+    ${snap ? `<div class="kpis" style="margin-top:12px">
+      <div class="kpi"><span>Doanh thu (TK 511)</span><b>${fmtVnd(k.revenue)}</b></div>
+      <div class="kpi"><span>Chi phí (632/641/642)</span><b>${fmtVnd(k.expense)}</b></div>
+      <div class="kpi"><span>Phải thu (TK 131)</span><b>${fmtVnd(k.receivable)}</b></div>
+      <div class="kpi"><span>Phải trả (TK 331)</span><b>${fmtVnd(k.payable)}</b></div>
+      <div class="kpi"><span>Tiền mặt &amp; NH (111/112)</span><b>${fmtVnd(k.cashBank)}</b></div>
+      <div class="kpi"><span>Bảng / Dòng dữ liệu</span><b>${reps.length} / ${k.totalRows || 0}</b></div>
+    </div>` : ''}
+    ${reps.length ? `<div style="margin-top:12px">${reps.map((r, idx) => `<details ${idx === 0 ? 'open' : ''} style="margin-bottom:8px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel)">
+      <summary class="row spread" style="cursor:pointer;gap:8px;flex-wrap:wrap">
+        <span><b>${esc(r.filename)}</b> <span class="small muted">(${esc(r.sheetName || 'Sheet1')} · ${r.rowCount || 0} dòng${r.fileTotal ? ` · Tổng: ${fmtVnd(r.fileTotal)}` : ''})</span></span>
+        <button type="button" class="ghost small" data-aug-sheets="${idx}" title="Đẩy bảng kế toán này lên Google Sheets (qua Phê duyệt)">+ Google Sheets</button>
+      </summary>
+      <div class="tablewrap" style="margin-top:8px;max-height:300px;overflow:auto"><table class="md-table">
+        ${r.headers?.length ? `<thead><tr>${r.headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>` : ''}
+        <tbody>${(r.preview || []).map((row) => `<tr>${row.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('') || '<tr><td class="muted">Không có dòng dữ liệu.</td></tr>'}</tbody>
+      </table></div>
+    </details>`).join('')}</div>` : ''}
+    ${snap?.sqlTables?.length ? `<details style="margin-top:8px"><summary class="small muted">Danh sách bảng trong SQL Server Augges (${snap.sqlTables.length} bảng có dữ liệu)</summary>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${snap.sqlTables.map((t) => `<span class="pill">${esc(t.name)}: ${t.rows} dòng</span>`).join('')}</div></details>` : ''}
+    <details style="margin-top:10px" ${!snap ? 'open' : ''}><summary class="small" style="cursor:pointer"><b>Cấu hình kết nối Augges 2026 (SQL Server chỉ đọc &amp; Thư mục Excel)</b></summary>
+      <form id="aug-cfg-form" style="margin-top:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px">
+        <label>Thư mục cài đặt Augges<input name="appDir" value="${esc(cfg.appDir || 'F:\\SETUP\\Augges 2026\\Augges2026\\Augges2026')}"></label>
+        <label>Thư mục xuất báo cáo Excel của Augges<input name="exportDir" value="${esc(cfg.exportDir || '')}" placeholder="Ví dụ: D:\\BaoCaoAugges"></label>
+        <label>Máy chủ SQL Server (IP hoặc IP\\SQLEXPRESS)<input name="sqlServer" value="${esc(cfg.sqlServer || '')}" placeholder="Ví dụ: 192.168.1.10\\SQLEXPRESS"></label>
+        <label>Tên Database Augges<input name="database" value="${esc(cfg.database || 'Augges2026')}" placeholder="Augges2026"></label>
+        <label>Tài khoản SQL (bỏ trống nếu dùng Windows Auth)<input name="username" value="${esc(cfg.username || '')}" placeholder="sa hoặc user chỉ đọc"></label>
+        <label>Mật khẩu SQL ${cfg.hasPassword ? '<span class="muted">(đã lưu — để trống nếu giữ nguyên)</span>' : ''}<input type="password" name="password" placeholder="${cfg.hasPassword ? '••••••••' : 'Nhập mật khẩu'}"></label>
+        <div class="row" style="grid-column:1 / -1;gap:8px;margin-top:4px;flex-wrap:wrap">
+          <button type="submit" class="primary small">Lưu cấu hình Augges</button>
+          <button type="button" class="ghost small" id="aug-test-sql-btn">Kiểm tra kết nối SQL</button>
+        </div>
+      </form>
+    </details>
+  </div>
+  <h2 style="margin-top:18px">Báo cáo tiến độ đội AI</h2>
   <div class="kpis"><div class="kpi"><span>Dự án</span><b>${ps.length}</b></div><div class="kpi"><span>Hoàn thành</span><b>${ps.filter((p) => p.status === 'completed').length}</b></div>
     <div class="kpi"><span>Lượt gọi AI (dự án)</span><b>${tot.runs}</b></div><div class="kpi"><span>Chi phí API</span><b>$${tot.cost.toFixed(2)}</b></div>
     <div class="kpi"><span>Kiểm thử đạt</span><b>${tot.passed}/${tot.tests}</b></div><div class="kpi"><span>Lỗi đang mở</span><b>${tot.bugs}</b></div></div>
@@ -2290,6 +2351,45 @@ async function viewReports() {
       <td>${p.tests.passed}/${p.tests.n}</td><td>${p.openBugs}</td><td>${p.usage.runs}</td><td>$${p.usage.costUsd.toFixed(2)}</td><td class="small">${fmtTime(p.updated_at)}</td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">Chưa có dự án.</td></tr>'}</table></div>
   <div class="card tablewrap"><h2>Hiệu suất đội AI</h2><table><tr><th>AI</th><th>Nhiệm vụ</th><th>Hoàn thành</th><th>Đạt lần đầu</th><th>Kiểm thử đạt</th><th>Lỗi gây ra</th><th>Lỗi phát hiện</th><th>Lượt gọi (lỗi)</th><th>Chi phí</th></tr>
     ${AGENTS.map((a) => { const m = a.metrics; return `<tr><td><span class="who">${who(a.id)}</span></td><td>${m.tasks}</td><td>${pct(m.completionRate)}</td><td>${pct(m.firstPassRate)}</td><td>${pct(m.testPassRate)}</td><td>${m.bugsCaused}</td><td>${m.bugsFound}</td><td>${m.runs} (${m.failedRuns})</td><td>$${m.costUsd.toFixed(2)}</td></tr>`; }).join('')}</table></div>`;
+}
+function reportsAfter() {
+  $('#aug-cfg-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    act(e.currentTarget.querySelector('button[type="submit"]'), () => api('PUT', '/api/augges/config', Object.fromEntries(fd)), 'Đã lưu cấu hình Augges 2026');
+  });
+  $('#aug-test-sql-btn')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
+    const r = await api('POST', '/api/augges/test-sql', {});
+    toast(`Kết nối SQL thành công! Database: ${r.db} (${r.tables} bảng)`);
+  }, null, false));
+  $('#aug-sync-sql-btn')?.addEventListener('click', (e) => act(e.currentTarget, () => api('POST', '/api/augges/sync-sql', {}), 'Đã đồng bộ dữ liệu từ SQL Server Augges 2026'));
+  $('#aug-scan-btn')?.addEventListener('click', (e) => act(e.currentTarget, () => api('POST', '/api/augges/scan-folder', {}), 'Đã quét thư mục Excel của Augges'));
+  $('#aug-upload-btn')?.addEventListener('click', () => $('#aug-upload-input')?.click());
+  $('#aug-upload-input')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      toast(`Đang nạp tệp kế toán ${file.name}…`);
+      const buf = await file.arrayBuffer();
+      let bin = '';
+      const bytes = new Uint8Array(buf);
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      await api('POST', '/api/augges/upload', { filename: file.name, base64: btoa(bin) });
+      toast(`Đã đẩy ${file.name} lên Báo cáo kế toán!`);
+      render();
+    } catch (err) { toast(`Lỗi nạp tệp: ${err.message}`); }
+  });
+  main.querySelectorAll('[data-aug-sheets]').forEach((btn) => {
+    btn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const rep = LAST_AUGGES?.snapshot?.reports?.[Number(btn.dataset.augSheets)];
+      if (!rep) return;
+      const rows = [...(rep.headers?.length ? [rep.headers] : []), ...(rep.preview || [])];
+      proposeUploadToSheets(rows, rep.filename);
+    };
+  });
 }
 
 // ---------- Đội AI ----------
@@ -3149,7 +3249,7 @@ const VIEWS = {
   kanban: { html: viewKanban },
   agents: { html: viewAgents },
   code: { html: viewCode },
-  reports: { html: viewReports },
+  reports: { html: viewReports, after: reportsAfter },
   audit: { html: viewAudit },
   memory: { html: viewMemory, after: memoryAfter, live: memoryLive },
   schedules: { html: viewSchedules, after: schedulesAfter },

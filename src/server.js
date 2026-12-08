@@ -28,6 +28,7 @@ import * as WH from './webhook.js';
 import * as FW from './folder-watch.js';
 import * as OLLAMA from './ollama-tools.js';
 import * as REMOTE from './remote.js';
+import * as AUGGES from './augges.js';
 import * as WEBSEARCH from './web-search.js';
 import { extractTextFromBuffer } from './file-extract.js';
 import * as DEBATE from './debate.js';
@@ -447,6 +448,13 @@ const routes = [
   ['POST', /^\/api\/connectors\/ollama\/pull$/, (req, m, body) => { CW.localOnly(req); return OLLAMA.pullModel(body?.model); }],
   ['POST', /^\/api\/connectors\/remote\/start$/, (req) => { CW.localOnly(req); return REMOTE.startCloudflareTunnel(); }],
   ['POST', /^\/api\/connectors\/remote\/stop$/, (req) => { CW.localOnly(req); return REMOTE.stopCloudflareTunnel(); }],
+  // Phần mềm kế toán Augges 2026 (SQL Server chỉ đọc + quét/tải tệp Excel)
+  ['GET', /^\/api\/augges$/, () => ({ config: AUGGES.getConfig(true), snapshot: AUGGES.getSnapshot() })],
+  ['PUT', /^\/api\/augges\/config$/, (req, m, body) => { CW.localOnly(req); return AUGGES.saveConfig(body || {}); }],
+  ['POST', /^\/api\/augges\/test-sql$/, (req) => { CW.localOnly(req); return AUGGES.testSqlConnection(); }],
+  ['POST', /^\/api\/augges\/sync-sql$/, (req) => { CW.localOnly(req); return AUGGES.syncFromSql(); }],
+  ['POST', /^\/api\/augges\/scan-folder$/, (req, m, body) => { CW.localOnly(req); return AUGGES.scanExcelFolder(body?.dir || ''); }],
+  ['POST', /^\/api\/augges\/upload$/, (req, m, body) => { CW.localOnly(req); return AUGGES.uploadExcelReport(body?.filename, body?.base64); }],
   ['GET', /^\/api\/tools\/web-search$/, (req, m, body, url) => WEBSEARCH.searchWeb(url.searchParams.get('q') || '')],
   ['GET', /^\/api\/skills$/, () => SK.listSkills()],
   ['GET', /^\/api\/skills\/store$/, () => SK.storeData()],
