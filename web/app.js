@@ -867,7 +867,51 @@ async function refreshCouncilSide() {
   DEBATES = await api('GET', '/api/debates').catch(() => DEBATES);
   const el = $('#debate-list'); if (el) el.innerHTML = renderDebateList(DEBATES, COUNCIL_SEL(), $('#debate-search')?.value || '');
 }
-async function debatePanelHtml(sel = COUNCIL_SEL()) {
+const MIC_SVG = '<svg class="debate-mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>';
+function debateStageHtml(d, msgs = []) {
+  if (!d?.members?.length) return '';
+  const live = ['running', 'paused'].includes(d.status);
+  const voiceCur = window.Voice?.state()?.current;
+  const speakingAuthor = voiceCur && !window.Voice.state().paused ? voiceCur.author : null;
+  const lastByMember = new Map();
+  let lastSpeakerId = null;
+  for (const m of msgs) {
+    if (m.author && m.author !== 'user' && m.author !== 'system') {
+      lastByMember.set(m.author, m);
+      lastSpeakerId = m.author;
+    }
+  }
+  const seats = d.members.map((mem) => {
+    const isChair = d.chair === mem.id;
+    const isSpeaking = speakingAuthor === mem.id;
+    const lastMsg = lastByMember.get(mem.id);
+    const isLatest = !speakingAuthor && lastSpeakerId === mem.id;
+    const stateCls = isSpeaking ? 'speaking' : isLatest ? 'active' : '';
+    let bubbleTxt = '';
+    if (isSpeaking && voiceCur?.text) {
+      bubbleTxt = `"${esc(String(voiceCur.text).slice(0, 95))}${voiceCur.text.length > 95 ? '…' : ''}"`;
+    } else if (lastMsg) {
+      const clean = String(lastMsg.content || '').replace(/```[\s\S]*?```/g, '').replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim();
+      bubbleTxt = `"${esc(clean.slice(0, 88))}${clean.length > 88 ? '…' : ''}"`;
+    } else if (live) {
+      bubbleTxt = '<span class="muted">Đang lắng nghe &amp; chuẩn bị phát biểu…</span>';
+    } else {
+      bubbleTxt = '<span class="muted">Sẵn sàng phát biểu</span>';
+    }
+    const statusTag = isSpeaking
+      ? '<span class="eq-bars" aria-label="Đang nói"><i></i><i></i><i></i></span>'
+      : isLatest && live ? '<span class="pill acc" style="font-size:10px;padding:1px 6px">Vừa nói</span>' : '';
+    return `<div class="debate-seat ${stateCls}" data-stage-agent="${esc(mem.id)}" title="Bấm để nghe lại phát biểu gần nhất của ${esc(mem.name)}">
+      <div class="debate-speech" data-stage-bubble="${esc(mem.id)}">${bubbleTxt}</div>
+      <div class="debate-av-wrap">${av(mem.id, 52)}</div>
+      <div class="debate-podium">${MIC_SVG}<span>${esc(mem.name)}</span>${statusTag}</div>
+      <div class="small muted">${isChair ? '<span class="pill warn" style="font-size:10px;padding:1px 6px">Chủ tọa</span> ' : ''}${esc(mem.family || '')}</div>
+    </div>`;
+  }).join('');
+  return `<div class="debate-stage" id="debate-stage"><div class="debate-stage-grid">${seats}</div><div class="debate-table-bar"></div></div>`;
+}
+
+async function debatePanelHtml(sel = COUNCIL_SEL(), msgs = null) {
   const st = DEBATES || await api('GET', '/api/debates').catch(() => null);
   if (!st) return '';
   const d = sel && !['new', 'legacy'].includes(sel) ? await api('GET', `/api/debates/${encodeURIComponent(sel)}`).catch(() => null) : null;
@@ -880,10 +924,12 @@ async function debatePanelHtml(sel = COUNCIL_SEL()) {
   const idx = d.rounds.findIndex((r) => r.n === d.round) + 1;
   const live = ['running', 'paused'].includes(d.status);
   const btn = (a, t, primary) => `<button type="button" class="${primary ? 'primary ' : ''}small" data-debate-act="${a}" data-debate-id="${esc(d.id)}">${t}</button>`;
+  const stageMsgs = msgs || [...CHAT_MSGS.values()].filter((m) => m.meta?.debateId === d.id);
   return `<div class="card debate-panel" data-debate="${esc(d.id)}">
     <div class="row" style="gap:8px;align-items:center"><span class="pill ${cls}">${label}</span><b style="flex:1">${esc(d.topic.length > 120 ? d.topic.slice(0, 120) + '…' : d.topic)}</b>
       <span class="small muted">${d.round ? `Vòng ${Math.max(idx, 1)}/${total}${DEBATE_ROUND_NAMES[d.round] ? ` – ${DEBATE_ROUND_NAMES[d.round]}` : ''}` : 'Chuẩn bị'}</span></div>
     <div class="debate-steps">${d.rounds.map((r) => `<span class="${r.n < d.round || d.status === 'completed' ? 'done' : r.n === d.round && live ? 'on' : ''}">${r.n}. ${esc(r.name)}</span>`).join('')}</div>
+    ${debateStageHtml(d, stageMsgs)}
     <div class="small">Thành viên: ${d.members.map((m) => `${esc(m.name)} <span class="muted">[${esc(m.family)}${m.model ? ` · ${esc(m.model)}` : ''}]</span>`).join(', ')}${d.chair ? ` · Chủ tọa: <b>${esc(agentName(d.chair))}</b>` : ''}</div>
     ${d.error && d.status !== 'completed' ? `<div class="small" style="color:var(--warn)">${esc(d.error)}</div>` : ''}
     ${d.approval_id ? `<div class="small">Kết luận có việc cần làm → <a href="#/inbox">Phê duyệt #${d.approval_id}</a>${d.project_id ? ` · <a href="#/project/${esc(d.project_id)}">Mở dự án</a>` : ''}</div>` : ''}
@@ -903,6 +949,14 @@ function setupDebatePanel() {
     act(b, async () => { await api('DELETE', `/api/debates/${encodeURIComponent(id)}`); if (COUNCIL_SEL() === id) location.hash = '#/council/new'; else refreshCouncilSide(); }, 'Đã xóa cuộc họp', false);
   });
   $('#debate-panel')?.addEventListener('click', (e) => {
+    const seat = e.target.closest('[data-stage-agent]');
+    if (seat) {
+      const aid = seat.dataset.stageAgent;
+      const last = [...CHAT_MSGS.values()].filter((m) => m.author === aid).pop();
+      if (last && window.Voice?.state().supported) Voice.replay(speakItem(last));
+      else if (last) toast(`${agentName(aid)}: ${String(last.content).slice(0, 90)}…`);
+      return;
+    }
     const b = e.target.closest('[data-debate-act]'); if (!b) return;
     const id = b.dataset.debateId; const a = b.dataset.debateAct;
     if (a.startsWith('export-')) {
@@ -953,8 +1007,27 @@ function voiceSettingsHtml() {
       <div class="small muted">Đọc bằng giọng có sẵn của trình duyệt, không gửi âm thanh ra ngoài. Điện thoại cần chạm một lần để mở âm thanh.</div>
     </div></details>`;
 }
+let voiceStageUnsub = null;
 function setupVoice(log, input) {
   if (!window.Voice) return;
+  voiceStageUnsub?.();
+  voiceStageUnsub = Voice.onChange((s) => {
+    const stage = $('#debate-stage');
+    if (!stage) return;
+    const cur = s.current && !s.paused ? s.current : null;
+    stage.querySelectorAll('.debate-seat').forEach((el) => {
+      const isSpk = cur && el.dataset.stageAgent === cur.author;
+      el.classList.toggle('speaking', !!isSpk);
+      const pod = el.querySelector('.debate-podium');
+      const oldEq = pod?.querySelector('.eq-bars');
+      if (isSpk && pod && !oldEq) pod.insertAdjacentHTML('beforeend', '<span class="eq-bars" aria-label="Đang nói"><i></i><i></i><i></i></span>');
+      if (!isSpk && oldEq) oldEq.remove();
+      if (isSpk && cur.text) {
+        const b = el.querySelector('[data-stage-bubble]');
+        if (b) b.textContent = `"${cur.text.slice(0, 95)}${cur.text.length > 95 ? '…' : ''}"`;
+      }
+    });
+  });
   Voice.setAuthors(AGENTS.map((a) => a.id));
   Voice.mountBar();
   SPOKEN.channel = ''; autoSpeak([...CHAT_MSGS.values()], log.dataset.channel);
@@ -1150,7 +1223,7 @@ async function chatHtml(channel, topic = '', debateSel = '') {
       <details id="chat-topics"><summary>Lĩnh vực đã hỏi</summary>
         <label>Khoảng thời gian <select id="topic-days"><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="0">Tất cả</option></select></label>
         <div id="topic-results"></div></details></header>
-      ${isCouncil ? `<div id="debate-panel">${await debatePanelHtml(debateSel)}</div>` : ''}
+      ${isCouncil ? `<div id="debate-panel">${await debatePanelHtml(debateSel, msgs)}</div>` : ''}
       <div class="chatlog" id="chatlog" data-channel="${esc(channel)}" data-topic="${esc(topic)}" data-debate="${esc(isCouncil ? debateSel : '')}">${chatLogHtml(msgs, channel)}</div>
       ${isCouncil ? '' : `<div id="chat-controls" class="chat-controls">
         ${agentId ? `<span>AI: ${esc(a?.name || agentId)}</span>` : `<label>Chọn AI <input id="chat-agent" list="chat-agents" placeholder="Tự động" autocomplete="off"></label>
