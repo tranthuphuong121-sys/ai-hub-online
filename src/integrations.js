@@ -322,26 +322,98 @@ function stripHtml(s) {
     .trim();
 }
 
-function formatSheetTab(title, values, maxRows = 45) {
-  const nonEmpty = [];
+function rowsToEntries(values, startRow = 1) {
+  const out = [];
   for (let i = 0; i < (values || []).length; i++) {
     const row = values[i];
     if (Array.isArray(row) && row.some((c) => String(c ?? '').trim() !== '')) {
-      nonEmpty.push({ rowNum: i + 1, cells: row.map((c) => String(c ?? '').trim()) });
+      const cells = row.map((c) => String(c ?? '').trim());
+      out.push({ rowNum: startRow + i, text: cells.slice(0, 26).join(' | ').replace(/(\s*\|\s*)+$/, '') });
     }
   }
-  if (!nonEmpty.length) return `### Tab "${title}": (trống)`;
-  const header = nonEmpty[0];
-  const rest = nonEmpty.slice(1);
-  const isSummary = /tổng|cong no|công nợ/i.test(title);
-  const picked = rest.length > maxRows
-    ? (isSummary ? rest.slice(0, maxRows) : rest.slice(-maxRows))
-    : rest;
-  const fmtRow = (r) => `R${r.rowNum}: ${r.cells.slice(0, 26).join(' | ').replace(/(\s*\|\s*)+$/, '')}`;
-  const note = rest.length > maxRows
-    ? ` (hiển thị tiêu đề + ${picked.length}/${rest.length} dòng ${isSummary ? 'đầu' : 'cuối gần nhất'})`
-    : ` (${nonEmpty.length} dòng có dữ liệu)`;
-  return `### Tab "${title}"${note}\n${fmtRow(header)}\n${picked.map(fmtRow).join('\n')}`;
+  return out;
+}
+
+export function diffSheetRows(prevRows, curRows) {
+  const prevMap = new Map((prevRows || []).map((r) => [r.rowNum, r.text]));
+  const added = [];
+  const changed = [];
+  for (const r of (curRows || [])) {
+    if (!prevMap.has(r.rowNum)) added.push(r);
+    else if (prevMap.get(r.rowNum) !== r.text) changed.push({ rowNum: r.rowNum, before: prevMap.get(r.rowNum), after: r.text });
+  }
+  return { added, changed };
+}
+
+function saveAndDiffSheetSnapshot(spreadsheetId, tabName, curRows) {
+  const prev = get('SELECT rows_json, created_at FROM sheet_snapshots WHERE spreadsheet_id = ? AND tab_name = ? ORDER BY created_at DESC LIMIT 1', spreadsheetId, tabName);
+  const ts = now();
+  let diffText = '';
+  if (prev) {
+    const prevRows = J(prev.rows_json, []);
+    const { added, changed } = diffSheetRows(prevRows, curRows);
+    const when = new Date(prev.created_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+    if (!added.length && !changed.length) {
+      diffText = `\n  [Đối chiếu mốc ${when}: chưa phát hiện thay đổi ở các dòng đã đọc]`;
+    } else {
+      const lines = [];
+      if (added.length) lines.push(...added.slice(-8).map((r) => `  + Dòng mới R${r.rowNum}: ${r.text}`));
+      if (changed.length) lines.push(...changed.slice(-8).map((c) => `  ~ Dòng đổi R${c.rowNum}: ${c.after}`));
+      diffText = `\n  [Đối chiếu mốc ${when}: +${added.length} dòng mới, ${changed.length} dòng thay đổi]\n${lines.join('\n')}`;
+    }
+  }
+  // Lưu mốc mới nếu chưa có mốc nào hoặc đã qua ít nhất 10 phút kể từ mốc gần nhất (để giữ mốc sáng 08:00 cho đối chiếu chiều).
+  if (!prev || ts - prev.created_at >= 10 * 60000) {
+    run('INSERT INTO sheet_snapshots (spreadsheet_id, tab_name, rows_json, created_at) VALUES (?,?,?,?)',
+      spreadsheetId, tabName, JSON.stringify(curRows.slice(0, 60)), ts);
+    run('DELETE FROM sheet_snapshots WHERE spreadsheet_id = ? AND tab_name = ? AND id NOT IN (SELECT id FROM sheet_snapshots WHERE spreadsheet_id = ? AND tab_name = ? ORDER BY created_at DESC LIMIT 10)',
+      spreadsheetId, tabName, spreadsheetId, tabName);
+  }
+  return diffText;
+}
+
+async function readSheetTabDeep(sid, tab, gridRowCount = 0) {
+  const escTab = tab.replace(/'/g, "''");
+  const headRes = await composioExecute('GOOGLESHEETS_BATCH_GET', { spreadsheet_id: sid, ranges: [`'${escTab}'!A1:Z25`] });
+  const headVals = headRes.data?.valueRanges?.[0]?.values || [];
+  const headEntries = rowsToEntries(headVals, 1);
+  if (!headEntries.length) return `### Tab "${tab}": (trống)`;
+
+  let tailEntries = [];
+  const isSummary = /tổng|cong no|công nợ/i.test(tab);
+  // Nếu bảng có nhiều hơn 25 dòng (nhật ký 2025, 2026, Thanh toán 2026…), dò nhanh mốc cuối bằng 1 lệnh batch nhỏ rồi đọc 20 dòng cuối.
+  if (!isSummary && headVals.length >= 25 && gridRowCount > 30) {
+    try {
+      const probes = [50, 100, 200, 350, 500, 750, 1000, 1400, 1800, 2200].filter((n) => n <= gridRowCount);
+      if (probes.length) {
+        const probeRes = await composioExecute('GOOGLESHEETS_BATCH_GET', {
+          spreadsheet_id: sid,
+          ranges: probes.map((n) => `'${escTab}'!A${n}:F${n}`),
+        });
+        const vrs = probeRes.data?.valueRanges || [];
+        let lastHit = 25;
+        for (let i = 0; i < probes.length; i++) {
+          const vals = vrs[i]?.values;
+          if (Array.isArray(vals) && vals.length && vals[0]?.some((c) => String(c ?? '').trim() !== '')) lastHit = probes[i];
+        }
+        const tailStart = Math.max(26, lastHit - 5);
+        const tailEnd = Math.min(gridRowCount, tailStart + 34);
+        const tailRes = await composioExecute('GOOGLESHEETS_BATCH_GET', {
+          spreadsheet_id: sid,
+          ranges: [`'${escTab}'!A${tailStart}:Z${tailEnd}`],
+        });
+        tailEntries = rowsToEntries(tailRes.data?.valueRanges?.[0]?.values || [], tailStart).slice(-20);
+      }
+    } catch {}
+  }
+
+  const allEntries = tailEntries.length ? [...headEntries.slice(0, 12), ...tailEntries] : headEntries;
+  const diffText = saveAndDiffSheetSnapshot(sid, tab, allEntries);
+  const fmt = (r) => `R${r.rowNum}: ${r.text}`;
+  if (tailEntries.length) {
+    return `### Tab "${tab}" (tiêu đề + ${tailEntries.length} dòng cuối gần nhất đến R${tailEntries.at(-1).rowNum})\n${headEntries.slice(0, 8).map(fmt).join('\n')}\n…\n${tailEntries.map(fmt).join('\n')}${diffText}`;
+  }
+  return `### Tab "${tab}" (${headEntries.length} dòng có dữ liệu)\n${headEntries.map(fmt).join('\n')}${diffText}`;
 }
 
 export function needsComposioContext(text) {
@@ -396,25 +468,19 @@ export async function composioChatContext(text, threadText = '') {
       try {
         const info = await composioExecute('GOOGLESHEETS_GET_SPREADSHEET_INFO', { spreadsheet_id: sid });
         const title = info.data?.properties?.title || sid;
-        const allTabs = (info.data?.sheets || []).map((s) => s.properties?.title).filter(Boolean);
+        const sheetsMeta = (info.data?.sheets || []).map((s) => ({ title: s.properties?.title, rows: s.properties?.gridProperties?.rowCount || 0 })).filter((s) => s.title);
+        const allTabs = sheetsMeta.map((s) => s.title);
         const low = `${t}\n${threadText}`.toLowerCase();
-        const matched = allTabs.filter((tab) => {
-          const tl = tab.toLowerCase();
+        const matched = sheetsMeta.filter((s) => {
+          const tl = s.title.toLowerCase();
           return low.includes(tl) || (/công nợ tổng/i.test(tl) && /công nợ tổng/i.test(low));
         });
-        const pickedTabs = (matched.length ? matched : allTabs).slice(0, 4);
-        // Đọc từng tab riêng với dải gọn A1:Z25 để Composio MCP trả nguyên mảng dữ liệu đầy đủ (không rút gọn preview).
-        const tabBlocks = await Promise.all(pickedTabs.map(async (tab) => {
-          try {
-            const range = `'${tab.replace(/'/g, "''")}'!A1:Z25`;
-            const b = await composioExecute('GOOGLESHEETS_BATCH_GET', { spreadsheet_id: sid, ranges: [range] });
-            const vals = b.data?.valueRanges?.[0]?.values || [];
-            return formatSheetTab(tab, vals, 25);
-          } catch (e) {
-            return `### Tab "${tab}": lỗi đọc (${e.message})`;
-          }
+        const pickedTabs = (matched.length ? matched : sheetsMeta).slice(0, 4);
+        const tabBlocks = await Promise.all(pickedTabs.map(async (s) => {
+          try { return await readSheetTabDeep(sid, s.title, s.rows); }
+          catch (e) { return `### Tab "${s.title}": lỗi đọc (${e.message})`; }
         }));
-        sections.push(`## Google Sheets: ${title} (tất cả tab: ${allTabs.join(', ')})\n${tabBlocks.join('\n\n')}`.slice(0, 14000));
+        sections.push(`## Google Sheets: ${title} (tất cả tab: ${allTabs.join(', ')})\n${tabBlocks.join('\n\n')}`.slice(0, 15000));
       } catch (e) {
         sections.push(`## Google Sheets (${sid})\nKhông đọc được bảng tính qua Composio: ${e.message}`);
       }

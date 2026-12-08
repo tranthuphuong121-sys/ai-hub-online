@@ -68,6 +68,14 @@ CREATE INDEX IF NOT EXISTS ix_chats_channel ON chats(channel);
 CREATE INDEX IF NOT EXISTS ix_tasks_project ON tasks(project_id);
 CREATE INDEX IF NOT EXISTS ix_msg_project ON messages(project_id);
 CREATE INDEX IF NOT EXISTS ix_audit_project ON audit(project_id);
+CREATE TABLE IF NOT EXISTS sheet_snapshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  spreadsheet_id TEXT NOT NULL,
+  tab_name TEXT NOT NULL,
+  rows_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_sheet_snap ON sheet_snapshots(spreadsheet_id, tab_name, created_at);
 `);
 
 export const now = () => Date.now();

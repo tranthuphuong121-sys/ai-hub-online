@@ -22,6 +22,7 @@ import * as SK from './skills.js';
 import * as SCHED from './schedules.js';
 import * as STARTUP from './startup.js';
 import * as QUOTA from './quota.js';
+import { extractTextFromBuffer } from './file-extract.js';
 import * as DEBATE from './debate.js';
 import * as LIVE from './live.js';
 import * as MEM from './memory.js';
@@ -86,6 +87,39 @@ async function currentAppVersion() {
   try { baseVer = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || baseVer; } catch {}
   const [maj = '0', min = '2'] = baseVer.split('.');
   return count ? `${maj}.${min}.${count}` : baseVer;
+}
+let dashCalCache = { at: 0, data: null };
+async function dashboardCalendar() {
+  if (dashCalCache.data && Date.now() - dashCalCache.at < 180000) return dashCalCache.data;
+  let data = { connected: false, events: [], error: null };
+  try {
+    const accs = await INT.composioAccounts();
+    if (accs.some((a) => a.toolkit === 'googlecalendar' && a.status === 'ACTIVE')) {
+      data.connected = true;
+      const start = new Date(); start.setHours(0, 0, 0, 0);
+      const timeMin = start.toISOString();
+      const timeMax = new Date(start.getTime() + 48 * 3600000).toISOString();
+      const r = await INT.composioExecute('GOOGLECALENDAR_EVENTS_LIST', { calendarId: 'primary', timeMin, timeMax, singleEvents: true, orderBy: 'startTime', maxResults: 15 });
+      data.events = (r.data?.items || []).map((ev) => ({
+        summary: ev.summary || '(Không tiêu đề)',
+        start: ev.start?.dateTime || ev.start?.date || '',
+        end: ev.end?.dateTime || ev.end?.date || '',
+        location: ev.location || '',
+        url: ev.htmlLink || ev.display_url || '',
+      }));
+    }
+  } catch (e) { data.error = e.message; }
+  dashCalCache = { at: Date.now(), data };
+  return data;
+}
+function lanAddresses() {
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const ni of (list || [])) {
+      if (ni.family === 'IPv4' && !ni.internal) out.push(`http://${ni.address}:${PORT}`);
+    }
+  }
+  return out;
 }
 async function systemUpdatePull() {
   const before = (await runCmd('git', ['rev-parse', '--short', 'HEAD'])).trim();
@@ -196,6 +230,15 @@ const routes = [
   ['GET', /^\/api\/tasks$/, () => all(`SELECT t.id FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.status != 'cancelled' ORDER BY t.created_at`)
     .map((r) => { const t = O.loadTask(r.id); t.project_title = get('SELECT title FROM projects WHERE id = ?', t.project_id).title; return t; })],
   ['GET', /^\/api\/office$/, () => officeSnapshot()],
+  ['GET', /^\/api\/dashboard$/, async () => {
+    const calendar = await dashboardCalendar();
+    const schedules = SCHED.listSchedules();
+    const approvals = all("SELECT a.*, p.title project_title FROM approvals a LEFT JOIN projects p ON p.id=a.project_id WHERE a.status='pending' ORDER BY a.created_at DESC LIMIT 8");
+    const handoffs = all("SELECT h.*, p.title project_title FROM handoffs h LEFT JOIN projects p ON p.id=h.project_id WHERE h.status='pending' ORDER BY h.created_at DESC LIMIT 8");
+    const projects = all("SELECT id, title, status, level, updated_at FROM projects WHERE status NOT IN ('completed','cancelled') ORDER BY updated_at DESC LIMIT 6");
+    const recentReports = all("SELECT c.id, c.channel, c.author, substr(c.content, 1, 320) preview, c.created_at, t.title thread_title FROM chats c LEFT JOIN chat_threads t ON 'thread:' || t.id = c.channel WHERE c.channel LIKE 'thread:sched_%' AND c.author NOT IN ('user','system') ORDER BY c.id DESC LIMIT 4");
+    return { calendar, schedules, approvals, handoffs, projects, recentReports, lanUrls: lanAddresses(), generatedAt: Date.now() };
+  }],
   ['GET', /^\/api\/activity$/, () => activity()],
   ['GET', /^\/api\/memories$/, (req, m, body, url) => ({ mode: MEM.mode(), counts: MEM.counts(), items: MEM.list({ status: url.searchParams.get('status') || '', q: url.searchParams.get('q') || '' }) })],
   ['POST', /^\/api\/memories$/, (req, m, body) => MEM.add(body.content, { origin: 'user', status: 'active', sourceChannel: body.sourceChannel || null, sourceMessageId: Number(body.sourceMessageId) || null })],
@@ -226,6 +269,14 @@ const routes = [
   ['PATCH', /^\/api\/chat-threads\/([\w-]+)$/, (req, m, body) => CHAT.renameThread(m[1], body?.title)],
   ['DELETE', /^\/api\/chat-threads\/([\w-]+)$/, (req, m) => CHAT.deleteThread(m[1])],
   ['DELETE', /^\/api\/chat-messages\/(\d+)$/, (req, m) => CHAT.deleteMessage(Number(m[1]))],
+  ['POST', /^\/api\/chat-upload$/, (req, m, body) => {
+    const name = String(body?.filename || '').trim();
+    const b64 = String(body?.base64 || '');
+    if (!name || !b64) throw new Error('Thiếu tên tệp hoặc nội dung tải lên');
+    const buf = Buffer.from(b64, 'base64');
+    if (buf.length > 5_000_000) throw new Error('Tệp vượt quá giới hạn 5MB');
+    return { ok: true, ...extractTextFromBuffer(name, buf) };
+  }],
   ['GET', /^\/api\/chat\/([\w:-]+)$/, (req, m) => CHAT.history(m[1])],
   ['POST', /^\/api\/chat$/, (req, m, body) => {
     if (body.workspaceId || body.file) CW.localOnly(req);

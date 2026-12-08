@@ -130,11 +130,23 @@ export function channels() {
 
 const nameOf = (id) => (id === 'user' ? 'Người dùng' : getAgent(id)?.name || id);
 const sameTopic = (m, turn) => !turn.topics?.length || (m.meta.topics || []).some((t) => turn.topics.includes(t));
+function compactMsg(text, maxLen = 450) {
+  const s = String(text || '').trim();
+  if (s.length <= maxLen) return s;
+  const head = s.slice(0, Math.floor(maxLen * 0.7)).trimEnd();
+  const tail = s.slice(-Math.floor(maxLen * 0.22)).trimStart();
+  return `${head}\n… [đã rút gọn ${s.length - head.length - tail.length} ký tự cũ để tiết kiệm token] …\n${tail}`;
+}
 function transcript(channel, turn) {
-  return history(channel, 400).filter((m) => m.id <= turn.sourceId && sameTopic(m, turn) &&
+  const msgs = history(channel, 400).filter((m) => m.id <= turn.sourceId && m.author !== 'system' && sameTopic(m, turn) &&
     (m.meta.workspaceId || null) === (turn.workspaceId || null) &&
     (m.meta.zaloChatId || null) === (turn.zaloChatId || null))
-    .slice(-14).map((m) => `${nameOf(m.author)}: ${m.content}`).join('\n\n');
+    .slice(-12);
+  const keepFullFrom = Math.max(0, msgs.length - 4);
+  return msgs.map((m, idx) => {
+    const body = idx < keepFullFrom ? compactMsg(m.content, 450) : m.content;
+    return `${nameOf(m.author)}: ${body}`;
+  }).join('\n\n');
 }
 function teamContext() {
   const projects = all("SELECT title, status FROM projects WHERE status NOT IN ('cancelled') ORDER BY updated_at DESC LIMIT 6");

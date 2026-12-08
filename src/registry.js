@@ -4,6 +4,7 @@
 import { SKILLS } from './config.js';
 import { all, get, run, update, now, J, audit, emit, getSettings } from './db.js';
 import { PROVIDERS } from './providers.js';
+import { getAgentQuota } from './quota.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -138,7 +139,20 @@ export function fitScore(agent, weights) {
   const manualPenalty = agent.kind === 'manual' ? 25 : 0; // cần người dùng thao tác -> ưu tiên thấp
   const apiPenalty = agent.kind === 'api' ? 5 : 0; // phát sinh chi phí
   const loadPenalty = busy(agent.id) * 12 + queued(agent.id) * 6 + Math.min(recentRuns(agent.id), 12) * 2.5;
-  return base + explore - manualPenalty - apiPenalty - loadPenalty;
+  let quotaPenalty = 0;
+  try {
+    const q = getAgentQuota(agent);
+    if (q?.windows?.length) {
+      const minPct = Math.min(...q.windows.map((w) => (w.resetPassed ? 100 : Number(w.remainingPercent ?? 100))));
+      if (minPct < 15) quotaPenalty += 35;
+      else if (minPct < 35) quotaPenalty += 15;
+      else quotaPenalty += (100 - minPct) * 0.12;
+    } else if (agent.provider === 'claude-cli' && (q?.usage?.last5h?.runs || 0) >= 8) {
+      // Bảo vệ hạn mức 5 giờ của Claude Pro: tự nhường bớt lượt cho ChatGPT khi Claude đã chạy nhiều lượt gần đây.
+      quotaPenalty += Math.min(30, (q.usage.last5h.runs - 7) * 3);
+    }
+  } catch {}
+  return base + explore - manualPenalty - apiPenalty - loadPenalty - quotaPenalty;
 }
 
 export function rankAgents(weights, { exclude = [], allowManual = true, allowApi = true } = {}) {

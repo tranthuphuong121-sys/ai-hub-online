@@ -200,7 +200,15 @@ dialog::backdrop { background: rgba(50, 35, 20, .45); }
 .notif-item { padding: 8px 9px; border-radius: var(--r-sm); border-bottom: 1px dashed var(--line); cursor: pointer; }
 .notif-item:hover { background: var(--panel2); }
 .notif-item.unread { background: var(--accent-soft); }
-@media (max-width: 900px) { #notif-panel { left: 12px; top: 12px; } }
+@media (max-width: 900px) {
+  #notif-panel { left: 12px; top: 12px; }
+  .split, .chatwrap { grid-template-columns: 1fr !important; height: auto !important; }
+  .chanlist { max-height: 210px; }
+  .chatbox { min-height: 62vh; }
+  .kpis { grid-template-columns: repeat(2, 1fr) !important; }
+  .chatform { flex-wrap: wrap; gap: 6px; }
+  .chatform textarea { min-width: 100%; order: -1; }
+}
 .qbox { margin: 8px 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--panel2); border: 1px solid var(--line); }
 .qrow { margin-bottom: 6px; }
 .qrow:last-child { margin-bottom: 0; }
