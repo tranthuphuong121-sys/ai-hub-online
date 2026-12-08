@@ -231,6 +231,11 @@ a.chat-link { color: var(--accent); text-decoration: underline; word-break: brea
 .cmdk-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; border-radius: 8px; cursor: pointer; font-size: 13.5px; }
 .cmdk-item:hover, .cmdk-item.on { background: var(--accent-soft); }
 .bubble.cmp-win { border-color: var(--ok); box-shadow: 0 0 0 2px rgba(95, 143, 79, .22); }
+.reply-quote { font-size: 12px; padding: 5px 8px; margin-bottom: 6px; border-left: 3px solid var(--accent); background: rgba(0, 0, 0, .05); border-radius: 6px; cursor: pointer; opacity: .9; }
+.reply-quote:hover { opacity: 1; }
+#chat-reply-bar { padding: 6px 12px; background: var(--accent-soft); border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+#chat-reply-bar[hidden] { display: none; }
+.bubble.flash-hi { box-shadow: 0 0 0 3px var(--accent); transition: box-shadow .3s; }
 
 /* ---------- Sân khấu Phòng tranh luận (người nói chuyện / phát biểu) ---------- */
 .debate-stage { margin: 10px 0 8px; padding: 14px 12px 10px; border-radius: var(--r-sm); background: linear-gradient(180deg, var(--panel2) 0%, var(--panel) 100%); border: 1.5px solid var(--line2); position: relative; overflow: hidden; }

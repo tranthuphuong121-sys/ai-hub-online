@@ -808,12 +808,16 @@ function msgUsageHtml(m) {
 
 function bubbleHtml(m, channel) {
   {
-    if (m.author === 'user') return `<div class="bubble me" data-mid="${m.id}">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : m.meta?.phase === 'director' ? '<div class="by">Giám đốc can thiệp · đưa vào vòng kế tiếp</div>' : m.meta?.phase === 'topic' ? '<div class="by">Chủ đề tranh luận</div>' : ''}<span data-order-text>${linkifyText(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}${memoryNoteHtml(m.meta?.userMemoryIds, true)}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)} · <button type="button" class="linkbtn" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button> · <button type="button" class="linkbtn" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div>
+    if (m.author === 'user') {
+      const rq = m.meta?.replyTo;
+      const quoteHtml = rq ? `<div class="reply-quote" data-jump-msg="${esc(rq.id)}" title="Bấm để xem tin nhắn gốc"><b>↩ ${esc(rq.name || agentName(rq.author))}</b>: ${esc(rq.snippet || '')}</div>` : '';
+      return `<div class="bubble me" data-mid="${m.id}">${m.meta?.via === 'zalo' ? '<div class="by">Bạn (qua Zalo)</div>' : m.meta?.phase === 'director' ? '<div class="by">Giám đốc can thiệp · đưa vào vòng kế tiếp</div>' : m.meta?.phase === 'topic' ? '<div class="by">Chủ đề tranh luận</div>' : ''}${quoteHtml}<span data-order-text>${linkifyText(m.content)}</span>${m.meta?.workspaceName ? `<div class="small">${m.meta.workspaceMode === 'propose' ? 'Đề xuất sửa' : 'Chỉ đọc'} · ${esc(m.meta.workspaceName)}</div>` : ''}${memoryNoteHtml(m.meta?.userMemoryIds, true)}<div class="small muted" style="text-align:right">${m.meta?.model ? `${esc(m.meta.model)} · ` : ''}${fmtShort(m.created_at)} · <button type="button" class="linkbtn" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button> · <button type="button" class="linkbtn" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div>
       ${channel === 'council' ? '' : m.projectId ? `<a href="#/project/${esc(m.projectId)}/tasks">Xem việc đã giao</a>` : `<button type="button" class="ghost small" data-work-order="${m.id}" data-order-agent="${esc(m.meta?.agentId || '')}">Giao việc</button>`}</div>`;
+    }
     if (m.author === 'system') return m.meta?.phase === 'round' ? `<div class="daysep debate-round"><span>${esc(m.content)}</span></div>` : `<div class="bubble sys">${esc(m.content)} <button type="button" class="linkbtn" data-act="del-msg" data-id="${m.id}" title="Xóa dòng này" style="margin-left:6px">×</button></div>`;
     const verdict = m.meta?.phase === 'verdict';
     const conf = m.meta?.confidence ? ` · tin cậy: ${{ high: 'cao', medium: 'trung bình', low: 'thấp' }[m.meta.confidence] || m.meta.confidence}` : '';
-    return `<div class="bubble ${verdict ? 'verdict' : ''} ${m.meta?.compareWinner ? 'cmp-win' : ''}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${m.meta?.compareWinner ? ' · <span class="pill ok">Câu trả lời tốt hơn</span>' : ''}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${(m.meta?.sheetApprovalIds || []).length ? `<div class="small" style="margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--accent-soft)"><b>Đề xuất ghi Google Sheets đã sẵn sàng:</b> ${m.meta.sheetApprovalIds.map((id) => `<a href="#/inbox">Phê duyệt #${id}</a>`).join(' · ')}</div>` : ''}${memoryNoteHtml(m.meta?.memoryIds, false)}${msgUsageHtml(m)}<div class="row bubble-tools">${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}${m.meta?.compareId && !m.meta?.compareWinner ? `<button type="button" class="ghost small" data-act="cmp-vote" data-id="${m.id}" title="Chọn câu trả lời này tốt hơn (tự cộng điểm năng lực cho AI)">Chọn tốt hơn</button>` : ''}<button type="button" class="ghost small" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button>${window.Docx ? `<button type="button" class="ghost small" data-act="export-docx" data-id="${m.id}" title="Tải câu trả lời này thành tệp Word (.docx)">Tải Word</button>` : ''}${/\|.+\|\s*\n\s*\|?\s*:?-{2,}/.test(m.content || '') ? `<button type="button" class="ghost small" data-act="export-csv" data-id="${m.id}" title="Xuất bảng trong tin nhắn này ra Excel (.csv)">Tải Excel</button>` : ''}<button type="button" class="ghost small" data-act="add-cal" data-id="${m.id}" title="Tạo sự kiện Google Calendar từ tin nhắn này">+ Lịch</button><button type="button" class="ghost small" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div></div>`;
+    return `<div class="bubble ${verdict ? 'verdict' : ''} ${m.meta?.compareWinner ? 'cmp-win' : ''}" data-mid="${m.id}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${m.meta?.compareWinner ? ' · <span class="pill ok">Câu trả lời tốt hơn</span>' : ''}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${(m.meta?.sheetApprovalIds || []).length ? `<div class="small" style="margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--accent-soft)"><b>Đề xuất ghi Google Sheets đã sẵn sàng:</b> ${m.meta.sheetApprovalIds.map((id) => `<a href="#/inbox">Phê duyệt #${id}</a>`).join(' · ')}</div>` : ''}${memoryNoteHtml(m.meta?.memoryIds, false)}${msgUsageHtml(m)}<div class="row bubble-tools">${channel !== 'council' ? `<button type="button" class="ghost small" data-reply-msg="${m.id}" title="Trả lời trực tiếp tin nhắn này của ${esc(agentName(m.author))}">Trả lời</button>` : ''}${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}${m.meta?.compareId && !m.meta?.compareWinner ? `<button type="button" class="ghost small" data-act="cmp-vote" data-id="${m.id}" title="Chọn câu trả lời này tốt hơn (tự cộng điểm năng lực cho AI)">Chọn tốt hơn</button>` : ''}<button type="button" class="ghost small" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button>${window.Docx ? `<button type="button" class="ghost small" data-act="export-docx" data-id="${m.id}" title="Tải câu trả lời này thành tệp Word (.docx)">Tải Word</button>` : ''}${/\|.+\|\s*\n\s*\|?\s*:?-{2,}/.test(m.content || '') ? `<button type="button" class="ghost small" data-act="export-csv" data-id="${m.id}" title="Xuất bảng trong tin nhắn này ra Excel (.csv)">Tải Excel</button>` : ''}<button type="button" class="ghost small" data-act="add-cal" data-id="${m.id}" title="Tạo sự kiện Google Calendar từ tin nhắn này">+ Lịch</button><button type="button" class="ghost small" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div></div>`;
   }
 }
 
@@ -1260,6 +1264,7 @@ async function chatHtml(channel, topic = '', debateSel = '') {
         <button type="button" class="ghost small" id="tpl-manage-btn" title="Quản lý mẫu lệnh nhanh (gõ / trong ô Chat)">Mẫu lệnh /</button>
         <span id="chat-target" class="small muted"></span>
         <div id="chat-workspace" class="row"></div></div>`}
+      <div id="chat-reply-bar" hidden></div>
       <div id="chat-attach-bar" class="small" style="padding:4px 12px 0" hidden></div>
       <form class="chatform" id="chatf"><div id="mention-pop" class="mention-pop" hidden></div>${isCouncil ? '<select id="debate-mode" title="Chế độ tranh luận" style="width:auto"><option value="full">5 vòng</option><option value="quick">Nhanh (3 vòng)</option></select>' : '<button type="button" id="chat-attach-btn" class="ghost" title="Đính kèm tệp Excel (.xlsx), Word (.docx), PDF, ảnh hóa đơn/UNC (.png/.jpg), CSV, TXT… (hoặc kéo thả vào đây)">Đính kèm</button><input type="file" id="chat-file" accept=".xlsx,.docx,.pdf,.png,.jpg,.jpeg,.webp,.csv,.tsv,.txt,.md,.json,.log,.xml,.html,.js,.ts,.py,.sql" hidden>'}${window.Voice?.state().micSupported ? '<button type="button" id="mic-btn" class="ghost" title="Nói để nhập (tiếng Việt)" aria-pressed="false">Micro</button>' : ''}<textarea id="chatin" placeholder="${isCouncil ? (DEBATES?.active ? (DEBATES.active.id === debateSel ? 'Ý kiến của Giám đốc — đưa vào vòng kế tiếp…' : 'Đang có cuộc họp khác — tin nhắn sẽ là ý kiến cho cuộc họp đang diễn ra…') : 'Chủ đề cho cuộc họp mới…') : 'Nhập tin nhắn… (gõ @ để chọn AI, kéo thả tệp Excel/Word, Enter để gửi)'}"></textarea><button class="primary">Gửi</button></form></div>
     <aside class="card speaker-dock" id="speaker-dock">${speakerDockHtml(channel, msgs, isCouncil && debateSel && !['new', 'legacy'].includes(debateSel) ? (DEBATES?.list || []).find((x) => x.id === debateSel) || DEBATES?.active : null)}</aside>
@@ -1317,6 +1322,37 @@ function chatAfter() {
   const mentionKey = setupMentionPicker(input, $('#mention-pop'));
   input.oninput = () => { store.set(`chat-draft:${channel}`, input.value); mentionKey.refresh(); };
   let attached = null;
+  let replyTo = null;
+  const replyBar = $('#chat-reply-bar');
+  const renderReplyBar = () => {
+    if (!replyBar) return;
+    replyBar.hidden = !replyTo;
+    replyBar.innerHTML = replyTo
+      ? `<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>↩ Trả lời ${esc(replyTo.name)}</b>: ${esc(replyTo.snippet)}</span><button type="button" class="linkbtn" id="chat-reply-rm" title="Hủy trả lời">×</button>`
+      : '';
+    $('#chat-reply-rm')?.addEventListener('click', () => { replyTo = null; renderReplyBar(); });
+  };
+  log.addEventListener('click', (e) => {
+    const rb = e.target.closest('[data-reply-msg]');
+    if (rb) {
+      const m = CHAT_MSGS.get(Number(rb.dataset.replyMsg));
+      if (!m) return;
+      const clean = String(m.content || '').replace(/```[\s\S]*?```/g, '').replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim();
+      replyTo = { id: m.id, author: m.author, name: agentName(m.author), snippet: clean.slice(0, 140) + (clean.length > 140 ? '…' : '') };
+      renderReplyBar();
+      input.focus();
+      return;
+    }
+    const jb = e.target.closest('[data-jump-msg]');
+    if (jb) {
+      const target = log.querySelector(`[data-mid="${jb.dataset.jumpMsg}"]`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.classList.add('flash-hi');
+        setTimeout(() => target.classList.remove('flash-hi'), 1200);
+      }
+    }
+  });
   const attachBar = $('#chat-attach-bar');
   const renderAttach = () => {
     if (!attachBar) return;
@@ -1362,11 +1398,13 @@ function chatAfter() {
     }
     const topic = log.dataset.topic || undefined;
     const compare = !!(channel !== 'council' && !channel.startsWith('agent:') && $('#chat-compare')?.checked);
-    const result = await act(sendBtn, () => api('POST', '/api/chat', { channel, text, ...options, compare, topic, ...(channel === 'council' ? { mode: $('#debate-mode')?.value || 'full' } : {}) }), null, false);
+    const replyAgent = replyTo && !options.agentId && !compare && !/(?:^|\s)@[\w-]+/.test(text) && AGENTS.some((x) => x.id === replyTo.author && x.usable && x.kind !== 'api') ? replyTo.author : undefined;
+    const result = await act(sendBtn, () => api('POST', '/api/chat', { channel, text, ...options, ...(replyAgent ? { agentId: replyAgent } : {}), ...(replyTo ? { replyTo } : {}), compare, topic, ...(channel === 'council' ? { mode: $('#debate-mode')?.value || 'full' } : {}) }), null, false);
     if (!result) return;
     if (channel === 'council' && result.message) { toast(result.message); return; }
     if (input.value === draft) { input.value = ''; input.oninput(); }
     if (attached) { attached = null; renderAttach(); }
+    if (replyTo) { replyTo = null; renderReplyBar(); }
     if (channel === 'council' && result.debateId && result.debateId !== log.dataset.debate) { location.hash = `#/council/${result.debateId}`; return; }
     if (channel.startsWith('thread:')) {
       CHAT_THREADS = await api('GET', '/api/chat-threads').catch(() => CHAT_THREADS);

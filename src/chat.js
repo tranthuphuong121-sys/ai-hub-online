@@ -147,7 +147,8 @@ function transcript(channel, turn) {
   const keepFullFrom = Math.max(0, msgs.length - 4);
   return msgs.map((m, idx) => {
     const body = idx < keepFullFrom ? compactMsg(m.content, 450) : m.content;
-    return `${nameOf(m.author)}: ${body}`;
+    const rq = m.meta?.replyTo?.snippet ? ` (trả lời ${m.meta.replyTo.name || nameOf(m.meta.replyTo.author)}: "${m.meta.replyTo.snippet}")` : '';
+    return `${nameOf(m.author)}${rq}: ${body}`;
   }).join('\n\n');
 }
 function teamContext() {
@@ -443,7 +444,14 @@ export function send(channel, text, meta = {}, options = {}) {
   const snapshot = file ? readSnapshot(w, channel, agent.id, file) : null;
   const context = snapshot ? snapshotContext(snapshot) : '';
   const edit = workspaceMode === 'propose' ? snapshot : null;
+  const replyTo = options.replyTo && options.replyTo.id ? {
+    id: Number(options.replyTo.id),
+    author: String(options.replyTo.author || '').slice(0, 60),
+    name: String(options.replyTo.name || '').slice(0, 80),
+    snippet: String(options.replyTo.snippet || '').slice(0, 180),
+  } : null;
   const turn = { ...meta, agentId, model: model || agent?.model || null, workspaceId: w?.id || null,
+    ...(replyTo ? { replyTo } : {}),
     ...(options.compare ? { compare: true, compareId: `cmp_${Date.now().toString(36)}` } : {}),
     ...(w ? { workspaceName: w.name, workspaceMode: edit ? 'propose' : 'read' } : {}) };
   Object.defineProperty(turn, 'text', { value: t, enumerable: false }); // chỉ dùng nội bộ, không lưu vào meta
