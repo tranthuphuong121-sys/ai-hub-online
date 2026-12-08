@@ -1968,6 +1968,8 @@ function setupChatControls(channel) {
 function renderTopicRadarHtml(data, selectedKey = '') {
   if (Array.isArray(data?.topics) && data.topics.length) syncTopicsMeta(data.topics);
   const cx = 180, cy = 140, maxR = 95, lblR = 118;
+  const maxPct = Math.max(...data.topics.map((r) => r.percent || 0), 0);
+  const radPct = (row) => (maxPct > 0 ? ((row.percent || 0) / maxPct) * 100 : 0);
   const point = (index, percent) => {
     const angle = index * Math.PI * 2 / data.topics.length - Math.PI / 2;
     const r = (percent / 100) * maxR;
@@ -1982,7 +1984,7 @@ function renderTopicRadarHtml(data, selectedKey = '') {
     return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="currentColor" opacity=".25"/>`;
   }).join('');
   const dots = data.topics.map((row, index) => {
-    const [x, y] = point(index, row.percent);
+    const [x, y] = point(index, radPct(row));
     const [lx, ly] = labelPt(index);
     return `<circle cx="${x}" cy="${y}" r="4.5" fill="var(--accent, currentColor)"><title>${esc(row.label)} · ${row.count} lượt · ${Math.round(row.percent)}%</title></circle>
       <text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle" fill="currentColor" font-size="11">${esc(row.label)}</text>`;
@@ -1991,14 +1993,14 @@ function renderTopicRadarHtml(data, selectedKey = '') {
     ? `${data.total} lượt hỏi · ${data.classified} đã phân loại (100% — tổng cột Lượt bằng tổng lượt hỏi · ${data.topics.length} nhóm lĩnh vực)`
     : `${data.total} lượt hỏi · ${data.classified} đã phân loại${data.total - data.classified > 0 ? ` · ${data.total - data.classified} chưa phân loại` : ''}`;
   const noteLine = data.primaryOnly
-    ? 'Mỗi lượt hỏi xếp vào 1 lĩnh vực chính (tự mở rộng nhóm mới khi gặp chủ đề ngoài danh sách). Bấm tên lĩnh vực để xem câu hỏi gần đây.'
+    ? 'Lĩnh vực nhiều nhất chạm vòng ngoài cùng; các nhóm khác tỷ lệ theo nhóm cao nhất. Bấm tên lĩnh vực để xem câu hỏi gần đây.'
     : 'Một câu hỏi có thể thuộc nhiều lĩnh vực. Bấm tên lĩnh vực để xem câu hỏi gần đây.';
   return `<p class="small muted" style="margin:4px 0 8px">${summaryLine}</p>`
     + (data.classified ? `<div class="radar-wrap">
       <div>
         <svg class="topic-radar" viewBox="0 0 360 280" role="img" aria-label="Sơ đồ mạng nhện theo lĩnh vực">
           ${[25, 50, 75, 100].map((r) => `<polygon points="${data.topics.map((_, i) => point(i, r).join(',')).join(' ')}" fill="none" stroke="currentColor" opacity=".2"/>`).join('')}
-          ${axes}<polygon points="${data.topics.map((row, i) => point(i, row.percent).join(',')).join(' ')}" fill="var(--accent, currentColor)" fill-opacity=".22" stroke="var(--accent, currentColor)" stroke-width="2"/>${dots}</svg>
+          ${axes}<polygon points="${data.topics.map((row, i) => point(i, radPct(row)).join(',')).join(' ')}" fill="var(--accent, currentColor)" fill-opacity=".22" stroke="var(--accent, currentColor)" stroke-width="2"/>${dots}</svg>
         <p class="small muted">${noteLine}</p>
       </div>
       <div class="radar-table-col">
