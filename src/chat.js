@@ -307,6 +307,34 @@ Sau đó trả lời ngắn bằng tiếng Việt mô tả ảnh đã tạo; kh�
 }
 
 // Chat chung (và các hội thoại theo từng nội dung): @id để gọi đích danh, nếu không thì bộ điều phối chọn AI phù hợp nhất.
+// Tự động nối ngữ cảnh báo cáo lịch hẹn gần nhất từ các khung giờ khác (08:00 ↔ 13:30 ↔ 16:45)
+// để AI kế thừa việc tồn & đối chiếu liên tục giữa các ca báo cáo.
+export function recentScheduleReportsContext(channel, text = '', turn = {}) {
+  const isSched = String(channel || '').startsWith('thread:sched_') || turn?.via === 'schedule';
+  const asksReport = /báo cáo\s*(0?8|13|16|17|sáng|trưa|giữa ngày|cuối ngày|hôm qua|trước|gần nhất)|việc tồn|kế thừa/iu.test(String(text || ''));
+  if (!isSched && !asksReport) return '';
+  const cutoff = now() - 72 * 3600000;
+  const rows = all(`SELECT c.id, c.channel, c.author, c.content, c.created_at, t.title AS thread_title
+    FROM chats c LEFT JOIN chat_threads t ON 'thread:' || t.id = c.channel
+    WHERE c.channel LIKE 'thread:sched_%' AND c.channel != ?
+      AND c.author NOT IN ('user', 'system') AND c.created_at >= ?
+    ORDER BY c.id DESC LIMIT 40`, String(channel || ''), cutoff);
+  const byChan = new Map();
+  for (const r of rows) {
+    if (!byChan.has(r.channel) && String(r.content || '').trim().length > 40) byChan.set(r.channel, r);
+    if (byChan.size >= 4) break;
+  }
+  if (!byChan.size) return '';
+  const blocks = [];
+  for (const r of byChan.values()) {
+    const dt = new Date(r.created_at).toLocaleString('vi-VN');
+    const title = r.thread_title || r.channel;
+    const body = String(r.content || '').trim().slice(0, 3500);
+    blocks.push(`### ${title} (lúc ${dt})\n${body}`);
+  }
+  return `\n\n[BÁO CÁO LỊCH HẸN GẦN NHẤT TỪ CÁC KHUNG GIỜ KHÁC — dùng để kế thừa việc tồn và đối chiếu tiến độ]\n${blocks.join('\n\n')}\n`;
+}
+
 async function generalChat(text, turn, context, edit, channel = 'general') {
   const ids = new Set(Array.from(text.matchAll(/(?:^|\s)@([\w-]+)/g), (m) => m[1].toLowerCase()));
   const mentioned = turn.agentId ? [getAgent(turn.agentId)] : listAgents().filter((a) => ids.has(a.id.toLowerCase()));
@@ -346,6 +374,7 @@ async function generalChat(text, turn, context, edit, channel = 'general') {
   const webCtx = WEB.needsWebSearch(text) ? await WEB.webSearchContext(text).catch(() => '') : '';
   const folderCtx = FW.localFoldersContext(text || '');
   const auggesCtx = AUGGES.auggesChatContext(text || '');
+  const schedCtx = recentScheduleReportsContext(channel, text, turn);
   const skillCtx = SK.contextFor(text || '');
   await Promise.all(targets.map(async (agent) => {
     const prompt = `Bạn là ${agent.name} trong kênh chat chung của đội AI (AI Hub). ${teamContext()}
@@ -353,7 +382,7 @@ Trả lời tin nhắn mới nhất, ngắn gọn, tiếng Việt, trung thực.
 
 Lịch sử kênh:
 ${transcript(channel, turn)}
-${context}${zaloCtx}${cxCtx}${webCtx}${folderCtx}${auggesCtx}${skillCtx}`;
+${context}${zaloCtx}${cxCtx}${webCtx}${folderCtx}${auggesCtx}${schedCtx}${skillCtx}`;
     await answer(agent, prompt, channel, turn, edit, { allowFailover: !edit });
   }));
 }

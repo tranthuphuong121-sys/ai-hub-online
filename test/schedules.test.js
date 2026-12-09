@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeNextRun, createSchedule, listSchedules, updateSchedule, deleteSchedule } from '../src/schedules.js';
+import { recentScheduleReportsContext } from '../src/chat.js';
+import { run, now } from '../src/db.js';
 
 test('computeNextRun tính đúng lịch hàng ngày, hàng tuần, mỗi giờ và một lần', () => {
   const base = new Date(2026, 11, 7, 10, 0, 0, 0).getTime(); // Thứ Hai 07/12/2026 10:00
@@ -77,5 +79,24 @@ test('Các lịch hẹn cùng tên/nội dung dùng chung 1 hội thoại chat d
   } finally {
     if (second?.id) deleteSchedule(second.id);
     if (first?.id) deleteSchedule(first.id);
+  }
+});
+
+test('recentScheduleReportsContext tự nối báo cáo 16:45 từ lịch hẹn khác sang ca 08:00', () => {
+  const ts = now();
+  const chan1645 = 'thread:sched_test_1645';
+  const chan0800 = 'thread:sched_test_0800';
+  try {
+    run('INSERT OR REPLACE INTO chat_threads (id, title, created_at, updated_at) VALUES (?,?,?,?)',
+      'sched_test_1645', '[Lịch hẹn] Tổng kết cuối ngày', ts, ts);
+    run('INSERT INTO chats (channel, author, content, meta, created_at) VALUES (?,?,?,?,?)',
+      chan1645, 'claude', 'Báo cáo tổng kết 16:45 hôm qua: còn tồn 2 hồ sơ thanh toán KAS Phúc Điền và Đông Á cần xử lý sáng mai.', '{}', ts);
+
+    const ctx = recentScheduleReportsContext(chan0800, 'Lập kế hoạch sáng 08:00', { via: 'schedule' });
+    assert.ok(ctx.includes('Tổng kết cuối ngày'));
+    assert.ok(ctx.includes('KAS Phúc Điền'));
+  } finally {
+    run('DELETE FROM chats WHERE channel = ?', chan1645);
+    run('DELETE FROM chat_threads WHERE id = ?', 'sched_test_1645');
   }
 });
