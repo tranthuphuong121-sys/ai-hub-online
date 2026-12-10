@@ -363,7 +363,8 @@ async function generalChat(text, turn, context, edit, channel = 'general') {
     targets = [painter];
     post(channel, 'system', `Bộ điều phối chọn ${painter.name} vì đây là yêu cầu tạo ảnh (dùng gói ChatGPT đã đăng nhập). Gõ @id để gọi AI khác.`, turn);
   } else if (!mentioned.length) {
-    const best = rankAgents({ business_analysis: 2, logic: 2, documentation: 1 }, { allowApi: false, allowManual: false })[0]?.agent;
+    const best = rankAgents({ business_analysis: 2, logic: 2, documentation: 1 }, { allowApi: false, allowManual: false })[0]?.agent
+      || rankAgents({ business_analysis: 2, logic: 2, documentation: 1 }, { allowApi: true, allowManual: false })[0]?.agent;
     if (!best) { post(channel, 'system', 'Chưa có AI nào kết nối để trả lời.', turn); return; }
     targets = [best];
     post(channel, 'system', `Bộ điều phối chọn ${best.name} trả lời (năng lực phù hợp nhất hiện tại). Gõ @id để gọi AI khác.`, turn);
@@ -408,6 +409,12 @@ export function listThreads() {
     return { ...t, topics };
   });
 }
+function autoTitle(text) {
+  const clean = String(text || '').replace(/\s+/g, ' ').replace(/^@[\w-]+\s+/i, '').trim();
+  if (!clean) return 'Hội thoại mới';
+  return clean.length > 60 ? `${clean.slice(0, 57)}…` : clean;
+}
+
 export function createThread(title = '') {
   const id = `c_${randomUUID().replace(/-/g, '').slice(0, 10)}`;
   const t = String(title || '').trim().slice(0, 80) || 'Hội thoại mới';
@@ -474,7 +481,6 @@ export function send(channel, text, meta = {}, options = {}) {
   if (options.agentId && privateId && options.agentId !== privateId) throw new Error('AI phải khớp kênh riêng');
   if (model && (typeof model !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,159}$/.test(model) || !agent || agent.kind === 'manual'))
     throw new Error('Model không hợp lệ cho AI đã chọn');
-  if (agent?.kind === 'api') throw new Error('Lượt Chat chưa có ngân sách API');
   if (workspaceMode && !['read', 'propose'].includes(workspaceMode)) throw new Error('Chế độ thư mục không hợp lệ');
   const w = workspaceId ? workspace(workspaceId) : null;
   if (file && (!w || !agent || agent.kind !== 'cli')) throw new Error('Chọn thư mục và AI CLI để đọc tệp');

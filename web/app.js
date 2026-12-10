@@ -94,7 +94,7 @@ const CMDK = {
       { group: 'Thao tác nhanh', label: 'Bật / tắt âm báo thông báo', hint: 'Âm thanh', run: () => { NOTIF.sound = !NOTIF.sound; store.set('aihub_notif_sound', NOTIF.sound); toast(NOTIF.sound ? 'Đã bật âm báo' : 'Đã tắt âm báo'); } },
       ...(threads || []).slice(0, 15).map((th) => ({ group: 'Hội thoại', label: th.title || 'Hội thoại', hint: 'Chat', run: () => { location.hash = `#/chat/thread:${th.id}`; } })),
       ...(scheds || []).map((s) => ({ group: 'Lịch hẹn', label: s.title, hint: s.time_hm || '', run: () => { location.hash = '#/schedules'; } })),
-      ...AGENTS.filter((a) => a.enabled && a.kind !== 'api').map((a) => ({ group: 'Chat riêng AI', label: a.name, hint: `@${a.id}`, run: () => { location.hash = `#/chat/agent:${a.id}`; } })),
+      ...AGENTS.filter((a) => a.enabled && a.kind !== 'manual' && (a.kind !== 'api' || a.usable)).map((a) => ({ group: 'Chat riêng AI', label: a.name, hint: `@${a.id}`, run: () => { location.hash = `#/chat/agent:${a.id}`; } })),
     ];
     $('#cmdk-back').hidden = false;
     $('#cmdk-in').value = '';
@@ -678,7 +678,7 @@ function detailHtml() {
       ${a.task ? `<div class="small">Nhiệm vụ: <b>${esc(a.task.key)}</b> ${esc(a.task.title)}</div>` : ''}${a.project ? `<div class="small">Dự án: <a href="#/project/${a.project.id}">${esc(a.project.title)}</a></div>` : ''}
       ${m ? `<div class="kpis" style="grid-template-columns:repeat(3,1fr);margin-top:10px"><div class="kpi"><span>Hoàn thành</span><b>${pct(m.completionRate)}</b></div><div class="kpi"><span>Đạt lần đầu</span><b>${pct(m.firstPassRate)}</b></div><div class="kpi"><span>Lượt gọi</span><b>${m.runs}</b></div></div>` : ''}
       ${tasks.length ? `<h3 style="margin-top:10px">Việc được giao</h3>${tasks.map((t) => `<div class="small"><a href="#/project/${esc(t.projectId)}/tasks">${esc(t.key)} ${esc(t.title)}</a> ${pill(t.status)} <span class="muted">(${t.executor_id === a.id ? 'thực hiện' : 'kiểm tra'})</span></div>`).join('')}` : ''}
-      ${a.usable && full?.kind !== 'api' ? `<form id="office-quick-chat" data-aid="${esc(a.id)}" class="row" style="margin-top:10px;flex-wrap:nowrap"><input name="text" placeholder="Nhắn nhanh cho ${esc(a.name)}…" required><button class="primary">Gửi</button></form>` : ''}
+      ${a.usable && full?.kind !== 'manual' ? `<form id="office-quick-chat" data-aid="${esc(a.id)}" class="row" style="margin-top:10px;flex-wrap:nowrap"><input name="text" placeholder="Nhắn nhanh cho ${esc(a.name)}…" required><button class="primary">Gửi</button></form>` : ''}
       <div class="row" style="margin-top:12px">${a.usable ? `<a class="btn" href="#/chat/agent:${esc(a.id)}">Chat riêng</a>` : ''}${full?.kind !== 'manual' ? `<button type="button" data-act="test" data-id="${esc(a.id)}">Kiểm tra kết nối</button>` : ''}<a class="btn" href="#/agents">Hồ sơ năng lực</a><button class="ghost" data-act="unsel">Đóng</button></div>`;
   }
   // phòng
@@ -988,7 +988,7 @@ function speakerDockHtml(channel, msgs = [], debate = null) {
     if (a) members = [{ id: a.id, name: a.name, family: a.providerLabel || '' }];
   } else {
     // Chat chung / Hội thoại / Hội đồng mới: hiện các AI đang hoạt động (ưu tiên AI vừa trả lời lên đầu).
-    const pool = AGENTS.filter((a) => a.enabled && a.kind !== 'api' && a.kind !== 'manual');
+    const pool = AGENTS.filter((a) => a.enabled && a.kind !== 'manual' && (a.kind !== 'api' || a.usable));
     const seen = new Set();
     const ordered = [];
     if (lastSpeakerId) {
@@ -1313,7 +1313,8 @@ async function chatHtml(channel, topic = '', debateSel = '') {
   const threadId = channel.startsWith('thread:') ? channel.slice(7) : null;
   const curThread = threadId && CHAT_THREADS.find((x) => x.id === threadId);
   const a = agentId && AGENTS.find((x) => x.id === agentId);
-  const chans = [['general', 'Chat chung', true], ...AGENTS.filter((x) => x.enabled && x.kind !== 'api').map((x) => [`agent:${x.id}`, x.name, x.usable])];
+  const canChatAgent = (a) => !!(a && a.enabled && a.kind !== 'manual' && (a.kind !== 'api' || a.usable));
+const chans = [['general', 'Chat chung', true], ...AGENTS.filter(canChatAgent).map((x) => [`agent:${x.id}`, x.name, x.usable])];
   const curDebate = isCouncil && DEBATES?.list.find((d) => d.id === debateSel);
   const title = isCouncil ? (curDebate ? curDebate.topic.slice(0, 140) : debateSel === 'legacy' ? 'Hội đồng cũ' : 'Cuộc họp mới') : curThread ? curThread.title : threadId ? 'Hội thoại mới' : agentId ? `Chat riêng với ${a?.name || agentId}` : topic ? `Chat chung · ${topicLabel(topic)}` : 'Chat chung của đội';
   const hint = isCouncil ? 'Phòng tranh luận 5 vòng: độc lập → phản biện → kiểm chứng → hoàn thiện → chủ tọa tổng kết theo bằng chứng, không theo số đông.'
@@ -1352,7 +1353,7 @@ async function chatHtml(channel, topic = '', debateSel = '') {
       <div class="chatlog" id="chatlog" data-channel="${esc(channel)}" data-topic="${esc(topic)}" data-debate="${esc(isCouncil ? debateSel : '')}">${chatLogHtml(msgs, channel)}</div>
       ${isCouncil ? '' : `<div id="chat-controls" class="chat-controls">
         ${agentId ? `<span>AI: ${esc(a?.name || agentId)}</span>` : `<label>Chọn AI <input id="chat-agent" list="chat-agents" placeholder="Tự động" autocomplete="off"></label>
-        <datalist id="chat-agents">${AGENTS.filter((x) => x.kind !== 'api').map((x) => `<option value="${esc(x.id)}">${esc(x.name)} · ${x.usable ? 'Khả dụng' : 'Chưa kết nối'}</option>`).join('')}</datalist>`}
+        <datalist id="chat-agents">${AGENTS.filter((x) => x.kind !== 'manual' && (x.kind !== 'api' || (x.enabled && x.usable))).map((x) => `<option value="${esc(x.id)}">${esc(x.name)} · ${x.usable ? 'Khả dụng' : 'Chưa kết nối'}</option>`).join('')}</datalist>`}
         <label>Model <input id="chat-model" list="chat-models" placeholder="Mặc định của AI" autocomplete="off"></label><datalist id="chat-models"></datalist>
         ${agentId ? '' : '<label class="small" style="display:flex;align-items:center;gap:5px;cursor:pointer;margin:0" title="Gửi song song cho 2 AI khác nhau để so sánh"><input type="checkbox" id="chat-compare" style="width:auto"> So sánh 2 AI</label>'}
         <button type="button" class="ghost small" id="tpl-manage-btn" title="Quản lý mẫu lệnh nhanh (gõ / trong ô Chat)">Mẫu lệnh /</button>
@@ -1545,7 +1546,7 @@ function chatAfter() {
     }
     const topic = log.dataset.topic || undefined;
     const compare = !!(channel !== 'council' && !channel.startsWith('agent:') && $('#chat-compare')?.checked);
-    const replyAgent = replyTo && !options.agentId && !compare && !/(?:^|\s)@[\w-]+/.test(text) && AGENTS.some((x) => x.id === replyTo.author && x.usable && x.kind !== 'api') ? replyTo.author : undefined;
+    const replyAgent = replyTo && !options.agentId && !compare && !/(?:^|\s)@[\w-]+/.test(text) && AGENTS.some((x) => x.id === replyTo.author && x.usable && x.kind !== 'manual') ? replyTo.author : undefined;
     const result = await act(sendBtn, () => api('POST', '/api/chat', { channel, text, ...options, ...(replyAgent ? { agentId: replyAgent } : {}), ...(replyTo ? { replyTo } : {}), compare, topic, ...(channel === 'council' ? { mode: $('#debate-mode')?.value || 'full' } : {}) }), null, false);
     if (!result) return;
     if (channel === 'council' && result.message) { toast(result.message); return; }
@@ -1665,7 +1666,7 @@ function setupMentionPicker(input, pop) {
     matchStart = pos - m[1].length - 1;
     matchEnd = pos;
     items = AGENTS
-      .filter((a) => a.enabled && a.kind !== 'api')
+      .filter((a) => a.enabled && a.kind !== 'manual' && (a.kind !== 'api' || a.usable))
       .filter((a) => !q || a.id.toLowerCase().includes(q) || a.name.toLowerCase().includes(q))
       .sort((a, b) => Number(b.usable) - Number(a.usable));
     idx = Math.min(idx, Math.max(0, items.length - 1));
@@ -2489,7 +2490,7 @@ function viewAgents() {
     <div class="small muted" style="margin-top:6px">${m.tasks} nhiệm vụ · ${m.runs} lượt gọi (${m.failedRuns} lỗi)${m.avgMinutes ? ` · TB ${m.avgMinutes.toFixed(1)} phút` : ''}</div>
     <div class="row" style="margin-top:10px"><label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" style="width:auto" data-act="enable" data-id="${a.id}" ${a.enabled ? 'checked' : ''}> Tham gia</label>
       ${a.kind !== 'manual' ? `<button data-act="test" data-id="${a.id}">Kiểm tra kết nối</button>` : ''}<button data-act="model" data-id="${a.id}">Model</button>
-      ${a.usable && a.kind !== 'api' ? `<a class="btn" href="#/chat/agent:${esc(a.id)}">Chat</a>` : ''}
+      ${a.usable && a.kind !== 'manual' ? `<a class="btn" href="#/chat/agent:${esc(a.id)}">Chat</a>` : ''}
       ${a.cooldown_until > Date.now() ? `<button data-act="uncool" data-id="${a.id}">Bỏ tạm nghỉ</button>` : ''}${accountTools(a)}${!['claude', 'chatgpt', 'gemini'].includes(a.id) ? `<button type="button" class="danger" data-act="del-agent" data-id="${a.id}">Xóa</button>` : ''}</div></div>`; }).join('')}</div>
   <div class="card tablewrap" style="margin-top:14px"><h2>Điểm năng lực theo lĩnh vực</h2><p class="small muted">Bấm vào ô để chỉnh tay (được ghi nhật ký). Số nhỏ = số mẫu thực tế.</p>
     <table class="heat"><tr><th>Năng lực</th>${AGENTS.map((a) => `<th>${esc(a.name)}</th>`).join('')}</tr>
