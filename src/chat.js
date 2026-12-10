@@ -19,6 +19,7 @@ import * as QUOTA from './quota.js';
 import * as WEB from './web-search.js';
 import * as FW from './folder-watch.js';
 import * as AUGGES from './augges.js';
+import * as TOOLS from './tools-suite.js';
 import { reassignScheduleFromChat } from './schedules.js';
 import * as SK from './skills.js';
 import * as DEBATE from './debate.js';
@@ -373,9 +374,10 @@ async function generalChat(text, turn, context, edit, channel = 'general') {
   const zaloCtx = /\bzalo\b/i.test(text || '') ? await ZP.chatContext(text).catch(() => '') : '';
   const threadText = INT.needsComposioContext(text) ? history(channel, 60).map((m) => m.content).join('\n') : '';
   const cxCtx = INT.needsComposioContext(text) ? await INT.composioChatContext(text, threadText).catch(() => '') : '';
-  const webCtx = WEB.needsWebSearch(text) ? await WEB.webSearchContext(text).catch(() => '') : '';
-  const folderCtx = FW.localFoldersContext(text || '');
-  const auggesCtx = AUGGES.auggesChatContext(text || '');
+  const webCtx = TOOLS.isToolEnabled('web_search') && WEB.needsWebSearch(text) ? await WEB.webSearchContext(text).catch(() => '') : '';
+  const ytCtx = TOOLS.isToolEnabled('youtube') && TOOLS.extractYoutubeId(text) ? await TOOLS.youtubeContext(text || '').catch(() => '') : '';
+  const folderCtx = TOOLS.isToolEnabled('local_folders') ? FW.localFoldersContext(text || '') : '';
+  const auggesCtx = TOOLS.isToolEnabled('augges') ? AUGGES.auggesChatContext(text || '') : '';
   const schedCtx = recentScheduleReportsContext(channel, text, turn);
   const skillCtx = SK.contextFor(text || '');
   await Promise.all(targets.map(async (agent) => {
@@ -384,7 +386,7 @@ Trả lời tin nhắn mới nhất, ngắn gọn, tiếng Việt, trung thực.
 
 Lịch sử kênh:
 ${transcript(channel, turn)}
-${context}${zaloCtx}${cxCtx}${webCtx}${folderCtx}${auggesCtx}${schedCtx}${skillCtx}`;
+${context}${zaloCtx}${cxCtx}${webCtx}${ytCtx}${folderCtx}${auggesCtx}${schedCtx}${skillCtx}`;
     await answer(agent, prompt, channel, turn, edit, { allowFailover: !edit });
   }));
 }
@@ -477,12 +479,31 @@ export function send(channel, text, meta = {}, options = {}) {
     const r = DEBATE.start(t, { mode: options.mode || 'full' });
     return { ok: r.ok, debateId: r.id || null, reason: r.reason, message: r.message };
   }
-  // Lệnh nhanh đổi AI phụ trách lịch hẹn ngay trong Chat (không tốn token AI)
+  // Lệnh nhanh 0-token ngay trong Chat: đổi AI lịch hẹn, tạo lịch hẹn/nhắc việc, xem/xóa trí nhớ, mở app Windows
   const schedReassign = reassignScheduleFromChat(t, listAgents());
   if (schedReassign) {
     const uidMsg = post(channel, 'user', t, { ...meta, topics: ['documentation'] });
     post(channel, 'system', schedReassign.message, { sourceId: uidMsg });
     return { ok: true, id: uidMsg, scheduleReassigned: schedReassign.ok };
+  }
+  const quickSched = TOOLS.tryCreateScheduleFromChat(t);
+  if (quickSched) {
+    const uidMsg = post(channel, 'user', t, { ...meta, topics: ['documentation'] });
+    post(channel, 'system', quickSched.message, { sourceId: uidMsg });
+    return { ok: true, id: uidMsg, scheduleCreated: true };
+  }
+  const quickMem = TOOLS.tryMemoryCommandFromChat(t);
+  if (quickMem) {
+    const uidMsg = post(channel, 'user', t, { ...meta, topics: ['documentation'] });
+    post(channel, 'system', quickMem.message, { sourceId: uidMsg });
+    return { ok: true, id: uidMsg, memoryCommand: true };
+  }
+  if (/^(?:đang mở (?:những )?(?:app|ứng dụng|phần mềm) nào|liệt kê (?:app|ứng dụng) đang mở\??|mở\s+(?:phần mềm\s+|ứng dụng\s+|app\s+)?(?:excel|word|notepad|máy tính|calc|chrome|edge|explorer|augges))$/iu.test(t) && TOOLS.isToolEnabled('app_control')) {
+    const uidMsg = post(channel, 'user', t, { ...meta, topics: ['coding'] });
+    TOOLS.tryAppControlFromChat(t).then((r) => {
+      if (r?.message) post(channel, 'system', r.message, { sourceId: uidMsg });
+    }).catch((e) => post(channel, 'system', `Lỗi mở ứng dụng: ${e.message}`, { sourceId: uidMsg }));
+    return { ok: true, id: uidMsg, appControl: true };
   }
   const agent = agentId ? getAgent(agentId) : null;
   if (agentId && (!agent || !isUsable(agent))) throw new Error('AI đã chọn chưa kết nối');

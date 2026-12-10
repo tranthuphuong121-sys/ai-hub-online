@@ -29,6 +29,7 @@ import * as FW from './folder-watch.js';
 import * as OLLAMA from './ollama-tools.js';
 import * as REMOTE from './remote.js';
 import * as AUGGES from './augges.js';
+import * as TOOLS from './tools-suite.js';
 import * as WEBSEARCH from './web-search.js';
 import { extractTextFromBuffer } from './file-extract.js';
 import * as DEBATE from './debate.js';
@@ -512,6 +513,12 @@ const routes = [
   ['POST', /^\/api\/augges\/upload$/, (req, m, body) => { CW.localOnly(req); return AUGGES.uploadExcelReport(body?.filename, body?.base64); }],
   ['GET', /^\/api\/tools\/web-search$/, (req, m, body, url) => WEBSEARCH.searchWeb(url.searchParams.get('q') || '')],
   ['GET', /^\/api\/skills$/, () => SK.listSkills()],
+  ['POST', /^\/api\/skills\/import-zip$/, (req, m, body) => { CW.localOnly(req); return TOOLS.installSkillZip(body?.filename, body?.base64); }],
+  ['GET', /^\/api\/tools$/, () => ({ toggles: TOOLS.getToolToggles(), watchers: TOOLS.listWatchers() })],
+  ['PUT', /^\/api\/tools\/toggle$/, (req, m, body) => ({ toggles: TOOLS.setToolToggle(body?.key, body?.enabled) })],
+  ['POST', /^\/api\/tools\/watchers$/, (req, m, body) => TOOLS.addWatcher(body || {})],
+  ['POST', /^\/api\/tools\/watchers\/([\w-]+)\/check$/, (req, m) => TOOLS.checkWatcher(m[1])],
+  ['DELETE', /^\/api\/tools\/watchers\/([\w-]+)$/, (req, m) => TOOLS.deleteWatcher(m[1])],
   ['GET', /^\/api\/skills\/store$/, () => SK.storeData()],
   ['POST', /^\/api\/skills$/, (req, m, body) => SK.saveSkill(body || {})],
   ['POST', /^\/api\/skills\/catalog\/([^/]+)$/, (req, m) => SK.installCatalogSkill(decodeURIComponent(m[1]))],
@@ -655,4 +662,5 @@ server.listen(PORT, HOST, () => {
   INT.start();
   TG.start();
   SCHED.start();
+  TOOLS.startWatchers();
 });

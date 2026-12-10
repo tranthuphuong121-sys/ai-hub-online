@@ -3,7 +3,8 @@ import { db, all, get, run, now, uid, audit, emit } from './db.js';
 import * as CHAT from './chat.js';
 import * as O from './orchestrator.js';
 
-db.exec(`CREATE TABLE IF NOT EXISTS schedules (
+db.exec(`CREATE TABLE IF NOT EXISTS chat_threads (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS schedules (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
   prompt TEXT NOT NULL,

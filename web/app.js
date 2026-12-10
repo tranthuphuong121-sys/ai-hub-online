@@ -2769,7 +2769,12 @@ function connectorsAfter() {
 // =====================================================================================
 let STORE = { installed: [], catalog: [], tab: 'all', cat: 'Tất cả', q: '' };
 async function viewStore() {
-  const data = await api('GET', '/api/skills/store');
+  const [data, toolsData] = await Promise.all([
+    api('GET', '/api/skills/store'),
+    api('GET', '/api/tools').catch(() => ({ toggles: [], watchers: [] })),
+  ]);
+  const toggles = toolsData.toggles || [];
+  const watchers = toolsData.watchers || [];
   STORE.installed = data.installed || [];
   STORE.catalog = data.catalog || [];
   const installedSlugs = new Set(STORE.installed.map((s) => s.slug));
@@ -2778,7 +2783,30 @@ async function viewStore() {
     ...STORE.catalog.filter((c) => !installedSlugs.has(c.slug)).map((c) => ({ ...c, installed: false })),
   ];
   const cats = ['Tất cả', ...new Set(combined.map((x) => x.category || 'Chung'))];
-  return `<h1>AI Hub Store</h1><p class="sub">Trợ lý kỹ năng làm sẵn & tự tải lên (<span class="mono">.zip</span>, <span class="mono">SKILL.md</span>, link GitHub). Skill đang bật sẽ tự động nạp vào Chat khi khớp từ khóa.</p>
+  return `<h1>AI Hub Store &amp; Công cụ</h1><p class="sub">Bật/tắt các công cụ tích hợp, theo dõi trang web tự động (0 token), và cài thêm Skill (<span class="mono">.zip</span>, <span class="mono">SKILL.md</span>, link GitHub).</p>
+  <div class="card" style="margin-bottom:14px">
+    <div class="row spread" style="margin-bottom:8px"><h2 style="margin:0">Trung tâm Công cụ tích hợp (${toggles.filter((t) => t.enabled).length}/${toggles.length} đang bật)</h2><span class="small muted">Gạt công tắc để bật/tắt ngay</span></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:8px" id="tools-grid">
+      ${toggles.map((t) => `<label style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);cursor:pointer;margin:0">
+        <div><div><b>${esc(t.label)}</b> <span class="pill" style="font-size:10.5px">${esc(t.mode)}</span></div><div class="small muted" style="margin-top:2px">${esc(t.desc)}</div></div>
+        <input type="checkbox" data-tool-toggle="${esc(t.key)}" ${t.enabled ? 'checked' : ''} style="width:18px;height:18px;flex:none;margin-top:2px">
+      </label>`).join('')}
+    </div>
+  </div>
+  <div class="card leafy" style="margin-bottom:14px">
+    <div class="row spread" style="margin-bottom:6px"><h2 style="margin:0">Theo dõi trang web tự động (0 token)</h2><span class="small muted">Tự canh thay đổi &amp; báo chuông/Telegram</span></div>
+    <form id="ww-form" class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+      <input name="title" placeholder="Tên (vd: Tỷ giá Vietcombank)" style="flex:1;min-width:150px">
+      <input name="url" type="url" required placeholder="https://..." style="flex:2;min-width:220px">
+      <input name="keyword" placeholder="Từ khóa cần báo (tùy chọn)" style="flex:1;min-width:150px">
+      <input name="intervalMin" type="number" min="5" max="1440" value="60" title="Chu kỳ kiểm tra (phút)" style="width:82px">
+      <button type="submit" class="primary small">+ Theo dõi</button>
+    </form>
+    <div id="ww-list">${watchers.length ? watchers.map((w) => `<div class="row spread small" style="padding:6px 0;border-bottom:1px dashed var(--line);gap:8px;flex-wrap:wrap">
+      <div><b>${esc(w.title)}</b> · <a href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.url.slice(0, 55))}</a>${w.keyword ? ` · Từ khóa: <span class="pill">${esc(w.keyword)}</span>` : ''}<div class="muted">${w.last_status ? esc(w.last_status) : 'Chưa kiểm tra'}${w.last_check_at ? ` · ${fmtTime(w.last_check_at)}` : ''} · mỗi ${w.interval_min || 60} phút</div></div>
+      <div class="row" style="gap:6px"><button type="button" class="ghost small" data-ww-check="${esc(w.id)}">Kiểm tra ngay</button><button type="button" class="danger small" data-ww-del="${esc(w.id)}">Xóa</button></div>
+    </div>`).join('') : '<div class="small muted">Chưa có trang web nào đang theo dõi.</div>'}</div>
+  </div>
   <div class="row spread" style="margin-bottom:12px">
     <div class="tabs" style="margin:0">
       <a href="#" data-st-tab="all" class="${STORE.tab === 'all' ? 'on' : ''}">Tất cả <span class="pill">${combined.length}</span></a>
@@ -2931,6 +2959,32 @@ function storeAfter() {
     const delBtn = e.target.closest('[data-sk-del]');
     if (delBtn && confirm(`Gỡ Skill "${delBtn.dataset.skDel}" khỏi AI Hub Store?`)) {
       act(delBtn, () => api('DELETE', `/api/skills/${encodeURIComponent(delBtn.dataset.skDel)}`), 'Đã gỡ Skill');
+    }
+  });
+  $('#tools-grid')?.addEventListener('change', (e) => {
+    const chk = e.target.closest('[data-tool-toggle]');
+    if (!chk) return;
+    api('PUT', '/api/tools/toggle', { key: chk.dataset.toolToggle, enabled: chk.checked })
+      .then(() => toast(`${chk.checked ? 'Đã bật' : 'Đã tắt'} công cụ`))
+      .catch((err) => { chk.checked = !chk.checked; toast(`Lỗi: ${err.message}`); });
+  });
+  $('#ww-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    act(e.currentTarget.querySelector('button[type="submit"]'), () => api('POST', '/api/tools/watchers', Object.fromEntries(fd)), 'Đã thêm trang web vào danh sách theo dõi');
+  });
+  $('#ww-list')?.addEventListener('click', (e) => {
+    const chk = e.target.closest('[data-ww-check]');
+    if (chk) {
+      act(chk, async () => {
+        const r = await api('POST', `/api/tools/watchers/${encodeURIComponent(chk.dataset.wwCheck)}/check`, {});
+        toast(`Kết quả: ${r.status}`);
+      }, null);
+      return;
+    }
+    const del = e.target.closest('[data-ww-del]');
+    if (del && confirm('Bỏ theo dõi trang web này?')) {
+      act(del, () => api('DELETE', `/api/tools/watchers/${encodeURIComponent(del.dataset.wwDel)}`), 'Đã xóa khỏi danh sách theo dõi');
     }
   });
 }
