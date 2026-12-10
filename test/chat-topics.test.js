@@ -13,6 +13,7 @@ test('xếp tin vào lĩnh vực cụ thể theo từ khoá (bao gồm Đời s�
   assert.deepEqual(pickTopics('ai vẽ đẹp nhất hãy vẽ cho tôi 1 bức ảnh 12 con giáp'), ['creative']);
   assert.ok(pickTopics('soạn biên bản đối chiếu công nợ').includes('documentation'));
   assert.ok(pickTopics('gia đình nên sinh mấy con').includes('life'));
+  assert.deepEqual(pickTopics('kỷ niệm 10 năm ngày cưới và chồng làm đứt nhẫn cưới'), ['life']);
   assert.ok(pickTopics('phòng 1 cửa của xã Phúc Thịnh').includes('documentation'));
 });
 
