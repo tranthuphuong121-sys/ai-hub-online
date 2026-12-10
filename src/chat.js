@@ -19,6 +19,7 @@ import * as QUOTA from './quota.js';
 import * as WEB from './web-search.js';
 import * as FW from './folder-watch.js';
 import * as AUGGES from './augges.js';
+import { reassignScheduleFromChat } from './schedules.js';
 import * as SK from './skills.js';
 import * as DEBATE from './debate.js';
 import * as MEM from './memory.js';
@@ -475,6 +476,13 @@ export function send(channel, text, meta = {}, options = {}) {
     if (live) { DEBATE.intervene(live.id, t); return { ok: true, debateId: live.id, intervention: true }; }
     const r = DEBATE.start(t, { mode: options.mode || 'full' });
     return { ok: r.ok, debateId: r.id || null, reason: r.reason, message: r.message };
+  }
+  // Lệnh nhanh đổi AI phụ trách lịch hẹn ngay trong Chat (không tốn token AI)
+  const schedReassign = reassignScheduleFromChat(t, listAgents());
+  if (schedReassign) {
+    const uidMsg = post(channel, 'user', t, { ...meta, topics: ['documentation'] });
+    post(channel, 'system', schedReassign.message, { sourceId: uidMsg });
+    return { ok: true, id: uidMsg, scheduleReassigned: schedReassign.ok };
   }
   const agent = agentId ? getAgent(agentId) : null;
   if (agentId && (!agent || !isUsable(agent))) throw new Error('AI đã chọn chưa kết nối');

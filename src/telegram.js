@@ -6,6 +6,7 @@ import { get, run, J, events, audit, emit } from './db.js';
 import * as CHAT from './chat.js';
 import * as R from './registry.js';
 import * as SCHED from './schedules.js';
+import * as O from './orchestrator.js';
 
 const DEF = { enabled: true, ownerChatId: '', notifySchedules: true, notifyApprovals: true };
 const state = { bot: null, polling: false, lastError: null, offset: 0, contacts: new Map(), ctrl: null };
@@ -46,14 +47,41 @@ async function tgCall(method, body = null, timeoutMs = 15000) {
   return j.result;
 }
 
-export async function sendMessage(chatId, text) {
+export async function sendMessage(chatId, text, replyMarkup = null) {
   const cid = String(chatId || '').trim();
   if (!cid) return;
   const full = String(text || '').trim();
   if (!full) return;
-  // Telegram giới hạn 4096 ký tự mỗi tin -> tự chia đoạn gọn nếu báo cáo dài.
+  // Telegram giới hạn 4096 ký tự mỗi tin -> tự chia đoạn gọn nếu báo cáo dài; đính kèm nút bấm ở đoạn cuối.
   for (let i = 0; i < full.length; i += 3800) {
-    await tgCall('sendMessage', { chat_id: cid, text: full.slice(i, i + 3800) });
+    const isLast = i + 3800 >= full.length;
+    const payload = { chat_id: cid, text: full.slice(i, i + 3800) };
+    if (isLast && replyMarkup) payload.reply_markup = replyMarkup;
+    await tgCall('sendMessage', payload);
+  }
+}
+
+async function handleCallbackQuery(cq) {
+  const chatId = String(cq?.message?.chat?.id || cq?.from?.id || '');
+  const data = String(cq?.data || '');
+  const c = config();
+  if (!c.ownerChatId || c.ownerChatId !== chatId) {
+    await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Không có quyền thực hiện' }).catch(() => {});
+    return;
+  }
+  const m = /^ap:(approve|reject):(\d+)$/.exec(data);
+  if (m) {
+    const [, decision, idStr] = m;
+    const id = Number(idStr);
+    try {
+      await O.decideApproval(id, decision, 'Xác nhận qua nút bấm Telegram');
+      const lbl = decision === 'approve' ? `✅ Đã phê duyệt mục #${id}` : `❌ Đã từ chối mục #${id}`;
+      await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: lbl }).catch(() => {});
+      await sendMessage(chatId, `${lbl} ngay từ Telegram!`).catch(() => {});
+    } catch (e) {
+      await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: `Lỗi: ${e.message}` }).catch(() => {});
+      await sendMessage(chatId, `Không thể xử lý mục #${id}: ${e.message}`).catch(() => {});
+    }
   }
 }
 
@@ -109,6 +137,7 @@ async function pollLoop(ctrl) {
       for (const u of (j.result || [])) {
         state.offset = Math.max(state.offset, (u.update_id || 0) + 1);
         if (u.message) await handleMessage(u.message);
+        if (u.callback_query) await handleCallbackQuery(u.callback_query);
       }
     } catch (e) {
       if (ctrl.signal.aborted) break;
@@ -163,9 +192,18 @@ export function start() {
           sendMessage(c.ownerChatId, `📅 [${title}]\n${row.content}`).catch(() => {});
         }
       }
-      if (ev.type === 'approval' && c.notifyApprovals) {
-        const ap = get("SELECT id, title FROM approvals WHERE status = 'pending' ORDER BY id DESC LIMIT 1");
-        if (ap) sendMessage(c.ownerChatId, `🔔 AI Hub có mục chờ phê duyệt #${ap.id}: ${ap.title}`).catch(() => {});
+      if (ev.type === 'approval' && c.notifyApprovals && !ev.decided) {
+        const ap = ev.id
+          ? get("SELECT id, title FROM approvals WHERE id = ? AND status = 'pending'", ev.id)
+          : get("SELECT id, title FROM approvals WHERE status = 'pending' ORDER BY id DESC LIMIT 1");
+        if (ap) {
+          sendMessage(c.ownerChatId, `🔔 AI Hub có mục chờ phê duyệt #${ap.id}:\n${ap.title}`, {
+            inline_keyboard: [[
+              { text: '✅ Phê duyệt', callback_data: `ap:approve:${ap.id}` },
+              { text: '❌ Từ chối', callback_data: `ap:reject:${ap.id}` },
+            ]],
+          }).catch(() => {});
+        }
       }
     });
   }

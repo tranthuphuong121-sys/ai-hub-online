@@ -172,23 +172,39 @@
 
   // ---------------------------------------------------------- Micro (nhận dạng giọng nói)
   let rec = null;
+  let wantListen = false;
   function listen({ onText, onState } = {}) {
     if (!Recognition) throw new Error('Trình duyệt này không hỗ trợ nhập bằng giọng nói (dùng Chrome hoặc Edge, mở qua localhost hoặc https).');
-    if (rec) { rec.stop(); return null; }
-    rec = new Recognition();
-    rec.lang = 'vi-VN'; rec.interimResults = true; rec.continuous = true;
+    if (rec) { wantListen = false; rec.stop(); return null; }
+    wantListen = true;
     let finalText = '';
-    rec.onresult = (e) => {
-      let interim = '';
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const r = e.results[i];
-        if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
-      }
-      onText?.(finalText, interim);
+    const boot = () => {
+      rec = new Recognition();
+      rec.lang = 'vi-VN'; rec.interimResults = true; rec.continuous = true;
+      rec.onresult = (e) => {
+        let interim = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const r = e.results[i];
+          if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
+        }
+        onText?.(finalText, interim);
+      };
+      rec.onerror = (e) => {
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          wantListen = false;
+          onState?.('error', 'Chưa cho phép dùng micro — bấm biểu tượng ổ khóa trên thanh địa chỉ để cho phép.');
+          return;
+        }
+        if (e.error !== 'no-speech' && e.error !== 'aborted') onState?.('error', `Micro lỗi: ${e.error}`);
+      };
+      rec.onend = () => {
+        if (wantListen) { try { boot(); return; } catch {} }
+        rec = null;
+        onState?.('stop');
+      };
+      rec.start();
     };
-    rec.onerror = (e) => onState?.('error', e.error === 'not-allowed' ? 'Chưa cho phép dùng micro — bấm biểu tượng ổ khóa trên thanh địa chỉ để cho phép.' : `Micro lỗi: ${e.error}`);
-    rec.onend = () => { rec = null; onState?.('stop'); };
-    rec.start();
+    boot();
     onState?.('start');
     return rec;
   }

@@ -167,6 +167,38 @@ export function deleteSchedule(id) {
   return { ok: true, id };
 }
 
+// Đổi AI phụ trách cho lịch hẹn ngay trong khung Chat (vd: "chuyển lịch lập kế hoạch sang @chatgpt" hoặc "trả lịch tổng kết về tự động")
+export function reassignScheduleFromChat(text, agents = []) {
+  const s = String(text || '').trim();
+  const m = /^(?:chuyển|đổi|giao|trả)\s+(?:các\s+)?lịch(?:\s+hẹn)?\s+(.+?)\s+(?:sang|cho|về)\s+(.+)$/iu.exec(s);
+  if (!m) return null;
+  const targetQuery = m[1].trim().replace(/^["'“”]+|["'“”]+$/g, '').toLowerCase();
+  const agentQuery = m[2].trim().replace(/^@/, '').replace(/[.!?]+$/, '').trim().toLowerCase();
+  const scheds = listSchedules();
+  const matched = targetQuery === 'này' || targetQuery === 'tất cả'
+    ? (targetQuery === 'tất cả' ? scheds : [])
+    : scheds.filter((x) => x.title.toLowerCase().includes(targetQuery));
+  if (!matched.length) return { ok: false, message: `Không tìm thấy lịch hẹn nào khớp với "${m[1].trim()}".` };
+  const isAuto = /^(tự động|auto|mặc định|ai hub)$/i.test(agentQuery);
+  let chosen = null;
+  if (!isAuto) {
+    const hits = agents.filter((a) => a.id.toLowerCase() === agentQuery || a.name.toLowerCase().includes(agentQuery));
+    if (hits.length === 0) return { ok: false, message: `Không tìm thấy AI "${m[2].trim()}" trong Đội AI.` };
+    if (hits.length > 1) return { ok: false, message: `Có nhiều AI khớp "${m[2].trim()}": ${hits.map((a) => `${a.name} (@${a.id})`).join(', ')}. Hãy ghi rõ @id.` };
+    chosen = hits[0];
+  }
+  for (const sc of matched) updateSchedule(sc.id, { agent_id: chosen ? chosen.id : '' });
+  const names = matched.map((x) => `"${x.title}"`).join(', ');
+  return {
+    ok: true,
+    updated: matched.map((x) => x.id),
+    agentId: chosen ? chosen.id : '',
+    message: chosen
+      ? `Đã chuyển lịch hẹn ${names} sang ${chosen.name} (@${chosen.id}). Từ lần chạy tới sẽ dùng AI này.`
+      : `Đã chuyển lịch hẹn ${names} về chế độ Tự động chọn AI.`,
+  };
+}
+
 const RUNNING = new Set();
 const LAST_TRIGGERED = new Map();
 export async function runSchedule(id, manual = false) {

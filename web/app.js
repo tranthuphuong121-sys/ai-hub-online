@@ -2191,7 +2191,17 @@ function filesHtml(d) {
 const projFiles = filesHtml;
 const projLog = () => '<div class="card" id="plog">Đang tải…</div>';
 
+const fmtWait = (ts) => {
+  if (!ts) return '';
+  const mins = Math.max(0, Math.round((Date.now() - Number(ts)) / 60000));
+  if (mins < 1) return 'vừa tạo';
+  if (mins < 60) return `đã chờ ${mins} phút`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `đã chờ ${hrs} giờ`;
+  return `đã chờ ${Math.floor(hrs / 24)} ngày`;
+};
 function approvalItem(a) {
+  const waitTag = a.created_at ? `<span class="small muted"> · ${fmtWait(a.created_at)}</span>` : '';
   if (a.kind === 'help' && a.task_id && a.project_id) {
     return `<article class="card" style="box-shadow:none"><h2>${esc(a.title)}</h2>
       <pre>${esc(a.detail)}</pre>
@@ -2244,7 +2254,7 @@ function approvalItem(a) {
         const arr = Array.isArray(row) ? row : [row];
         return Array.from({ length: colCount }, (_, i) => String(arr[i] ?? ''));
       });
-      return `<div class="card" style="box-shadow:none" data-sheet-card="${a.id}"><div class="row spread"><b>${esc(a.title)}</b><span class="pill warn">${isUpd ? 'Cập nhật Google Sheets' : 'Thêm dòng Google Sheets'}</span></div>
+      return `<div class="card" style="box-shadow:none" data-sheet-card="${a.id}"><div class="row spread"><span><b>${esc(a.title)}</b>${waitTag}</span><span class="pill warn">${isUpd ? 'Cập nhật Google Sheets' : 'Thêm dòng Google Sheets'}</span></div>
         <div class="small muted" style="margin:4px 0">Vùng ghi: <span class="mono">${esc(rng)}</span> · Mã file: <span class="mono">${esc(d.args?.spreadsheetId || '')}</span></div>
         <div class="tablewrap" style="margin:8px 0" data-sheet-view="${a.id}"><table class="md-table">
           <thead><tr><th style="width:32px">#</th>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
@@ -2668,7 +2678,7 @@ async function viewConnectors() {
     <div class="small"><b>URL nhận (POST):</b> <span class="mono">${esc(wh.url || '')}</span></div>
     <div class="small" style="margin:4px 0"><b>Header <span class="mono">x-webhook-secret</span>:</b> <span class="mono">${esc(wh.secret || '')}</span></div>
     <pre class="small" style="margin:6px 0">{"source":"dong-a","title":"Hồ sơ mới","message":"Nội dung cần AI xử lý","autoAsk":true}</pre>
-    <div class="row"><button type="button" class="small" data-act="wh-copy" data-v="${esc(wh.secret || '')}">Chép secret</button><button type="button" class="small" data-act="wh-rotate">Đổi mã mới</button></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="small" data-act="wh-copy" data-v="${esc(wh.secret || '')}">Chép secret</button><button type="button" class="small" data-act="wh-rotate">Đổi mã mới</button><button type="button" class="primary small" data-act="wh-test" title="Gửi thử sự kiện mẫu vào Chat không tốn token AI">Gửi thử mẫu (0 token)</button></div>
   </div>
 
   <div class="card"><div class="row spread"><h2 style="margin:0">Thư mục Excel / Hồ sơ Windows</h2><span class="pill info">${folders.length} thư mục</span></div>
@@ -3461,6 +3471,7 @@ function bindCommon() {
     if (a === 'tg-owner') act(el, () => api('PUT', '/api/connectors/telegram', { config: { ownerChatId: id } }), 'Đã đặt Chủ nhân Telegram');
     if (a === 'wh-copy') navigator.clipboard?.writeText(el.dataset.v || '').then(() => toast('Đã sao chép mã webhook secret'));
     if (a === 'wh-rotate') act(el, () => api('POST', '/api/connectors/webhook/rotate', {}), 'Đã đổi mã webhook secret mới');
+    if (a === 'wh-test') act(el, () => api('POST', '/api/connectors/webhook/test', { autoAsk: false }), 'Đã gửi thử sự kiện mẫu vào [Webhook] thu-nghiem (0 token AI)!');
     if (a === 'fld-del') act(el, () => api('DELETE', `/api/connectors/local-folders/${encodeURIComponent(id)}`), 'Đã bỏ theo dõi thư mục');
     if (a === 'oll-pull') act(el, () => api('POST', '/api/connectors/ollama/pull', { model: id }), `Đang tải model ${id} trong nền…`);
     if (a === 'rem-start') act(el, () => api('POST', '/api/connectors/remote/start', {}), 'Đang mở đường hầm HTTPS Cloudflare…');

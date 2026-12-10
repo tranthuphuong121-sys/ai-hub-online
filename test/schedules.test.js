@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeNextRun, createSchedule, listSchedules, updateSchedule, deleteSchedule } from '../src/schedules.js';
+import { computeNextRun, createSchedule, listSchedules, updateSchedule, deleteSchedule, reassignScheduleFromChat } from '../src/schedules.js';
 import { recentScheduleReportsContext } from '../src/chat.js';
 import { run, now } from '../src/db.js';
 
@@ -98,5 +98,21 @@ test('recentScheduleReportsContext tự nối báo cáo 16:45 từ lịch hẹn 
   } finally {
     run('DELETE FROM chats WHERE channel = ?', chan1645);
     run('DELETE FROM chat_threads WHERE id = ?', 'sched_test_1645');
+  }
+});
+
+test('reassignScheduleFromChat đổi AI phụ trách cho lịch hẹn ngay trong Chat', () => {
+  let sc;
+  try {
+    sc = createSchedule({ title: 'Kiểm thử đổi AI lịch', prompt: 'Báo cáo ngắn', frequency: 'daily', time_hm: '09:00', target: 'chat' });
+    const fakeAgents = [{ id: 'chatgpt', name: 'ChatGPT (Codex CLI)' }, { id: 'claude', name: 'Claude (Claude Code CLI)' }];
+    const r1 = reassignScheduleFromChat('chuyển lịch kiểm thử đổi AI lịch sang @chatgpt', fakeAgents);
+    assert.equal(r1.ok, true);
+    assert.equal(r1.agentId, 'chatgpt');
+    const r2 = reassignScheduleFromChat('trả lịch kiểm thử đổi AI lịch về tự động', fakeAgents);
+    assert.equal(r2.ok, true);
+    assert.equal(r2.agentId, '');
+  } finally {
+    if (sc?.id) deleteSchedule(sc.id);
   }
 });

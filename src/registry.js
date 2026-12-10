@@ -107,6 +107,7 @@ export async function testAgent(id) {
 
 export function isUsable(a) {
   if (!a || !a.enabled) return false;
+  if (a.status === 'suspended') return false;
   if (a.cooldown_until && a.cooldown_until > now()) return false;
   if (a.kind === 'manual') return true;
   // Tài khoản thêm (hồ sơ đăng nhập riêng) chỉ được giao việc sau khi kiểm tra kết nối thật thành công.
@@ -114,9 +115,30 @@ export function isUsable(a) {
   return ['connected', 'installed'].includes(a.status);
 }
 
+const SUSPENDED_RE = /account[_\s-]?suspended|disabled in this account|violation of terms of service|account deactivated|permanently banned|organization has been disabled/i;
 export function markFailure(agentId, errorKind, error) {
   const s = getSettings();
-  const fields = { status_reason: error?.slice(0, 500) };
+  const msg = String(error || '');
+  if (SUSPENDED_RE.test(msg)) {
+    const cur = getAgent(agentId);
+    const already = cur?.status === 'suspended';
+    update('agents', agentId, {
+      status: 'suspended',
+      status_reason: `Bị khóa — đã tự ngắt cầu dao: ${msg.slice(0, 420)}`,
+      cooldown_until: 0,
+    });
+    audit(null, null, 'system', 'agent.suspended', { agent: agentId, error: msg.slice(0, 300) });
+    if (!already) {
+      emit('notification', {
+        title: `Đã ngắt cầu dao ${cur?.name || agentId}`,
+        body: 'Nhà cung cấp báo tài khoản bị khóa. AI Hub đã chuyển việc sang tài khoản khác; vào Đội AI để kiểm tra hoặc mở lại.',
+        href: '#/agents',
+      });
+    }
+    emit('agents');
+    return;
+  }
+  const fields = { status_reason: msg.slice(0, 500) };
   if (errorKind === 'quota' || errorKind === 'timeout') fields.cooldown_until = now() + s.cooldownMin * 60000;
   if (errorKind === 'auth') fields.status = 'error';
   if (errorKind === 'other') fields.cooldown_until = now() + 2 * 60000;

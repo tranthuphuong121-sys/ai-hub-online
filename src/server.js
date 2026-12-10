@@ -489,6 +489,15 @@ const routes = [
     return { ok: true };
   }],
   ['POST', /^\/api\/connectors\/webhook\/rotate$/, (req) => { CW.localOnly(req); return { secret: WH.rotateSecret() }; }],
+  ['POST', /^\/api\/connectors\/webhook\/test$/, (req, m, body) => {
+    CW.localOnly(req);
+    return WH.handleInbound({
+      source: 'thu-nghiem',
+      title: 'Sự kiện thử nghiệm từ AI Hub',
+      message: body?.message || 'Kiểm tra đường nhận Webhook chạy thẳng không tốn token AI.',
+      autoAsk: body?.autoAsk === true,
+    });
+  }],
   ['POST', /^\/api\/connectors\/local-folders$/, (req, m, body) => { CW.localOnly(req); return FW.addFolder(body || {}); }],
   ['DELETE', /^\/api\/connectors\/local-folders\/([\w-]+)$/, (req, m) => { CW.localOnly(req); return FW.removeFolder(m[1]); }],
   ['POST', /^\/api\/connectors\/ollama\/pull$/, (req, m, body) => { CW.localOnly(req); return OLLAMA.pullModel(body?.model); }],
