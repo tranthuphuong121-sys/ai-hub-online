@@ -10,12 +10,11 @@ CREATE TABLE IF NOT EXISTS custom_topics (
 );
 `);
 
-// 8 lĩnh vực cốt lõi. Khi gặp nội dung ngoài 8 nhóm này, hệ thống tự mở rộng thêm nhóm mới
-// (hoặc người dùng tự thêm nhóm tùy chỉnh bất kỳ).
+// 7 lĩnh vực cốt lõi (đã bỏ nhóm "Nghiệp vụ" quá chung chung). Khi gặp nội dung ngoài 7 nhóm này,
+// hệ thống tự mở rộng thêm nhóm mới (hoặc người dùng tự thêm nhóm tùy chỉnh bất kỳ).
 const CORE_TOPICS = [
-  ['accounting', 'Kế toán', /kế toán|công nợ|hoá đơn|hóa đơn|thanh toán|quyết toán|tạm ứng|hoàn ứng|chứng từ|sổ sách|thuế|\bvat\b|ngân sách|đối chiếu|phải thu|phải trả|lương|chi phí|chuyển khoản|ngân hàng|báo tiền|số dư|thu chi|tài chính|tiền về|tiền mặt|bhxh|bảo hiểm/iu],
-  ['business', 'Nghiệp vụ', /nghiệp vụ|kinh doanh|doanh thu|quy trình|khách hàng|hợp đồng|báo giá|dự toán|chào thầu|nhà cung cấp|đơn hàng|chuyển phát nhanh|giao hàng|tiến độ|kế hoạch|kiểm soát|tổng kết|lịch hẹn|lịch họp|công việc|dự án|bàn giao|đối tác|vận hành/iu],
-  ['documentation', 'Tài liệu', /tài liệu|soạn thảo|hướng dẫn|báo cáo|\breadme\b|văn bản|công văn|biên bản|tờ trình|hồ sơ|thủ tục|hành chính|phòng 1 cửa|một cửa|ubnd|xã|phường|giấy tờ|chứng nhận|đăng ký|pháp lý|nghị định|thông tư|luật/iu],
+  ['accounting', 'Kế toán', /kế toán|công nợ|hoá đơn|hóa đơn|thanh toán|quyết toán|tạm ứng|hoàn ứng|chứng từ|sổ sách|thuế|\bvat\b|ngân sách|đối chiếu|phải thu|phải trả|lương|chi phí|chuyển khoản|ngân hàng|báo tiền|số dư|thu chi|tài chính|tiền về|tiền mặt|bhxh|bảo hiểm|doanh thu|báo giá|dự toán|chào thầu|hợp đồng|đơn hàng|nhà cung cấp|khách hàng/iu],
+  ['documentation', 'Tài liệu', /tài liệu|soạn thảo|hướng dẫn|báo cáo|\breadme\b|văn bản|công văn|biên bản|tờ trình|hồ sơ|chuyển phát nhanh|giao hàng|bàn giao|quy trình|kế hoạch|tiến độ|kiểm soát|tổng kết|lịch hẹn|lịch họp|thủ tục|hành chính|phòng 1 cửa|một cửa|ubnd|xã|phường|giấy tờ|chứng nhận|đăng ký|pháp lý|nghị định|thông tư|luật/iu],
   ['life', 'Đời sống', /gia đình|vợ chồng|chồng|(?<![a-zà-ỹ])vợ(?![a-zà-ỹ])|ngày cưới|đám cưới|nhẫn cưới|kỷ niệm|hôn nhân|tình cảm|tình yêu|con cái|sinh con|mấy con|bé gái|bé trai|\bcon\b.*\btuổi\b|sinh nhật|bố mẹ|cha mẹ|ông bà|nhà cửa|nuôi dạy|tâm lý|thời tiết|giải trí|thể thao|phim|nhạc|quà tặng|tặng quà/iu],
   ['coding', 'Lập trình', /lập trình|mã nguồn|javascript|python|\bcode\b|\bapi\b|\bsql\b|phần mềm|ứng dụng|\bhub\b|\bscript\b|hệ thống|tài khoản|cài đặt|tích hợp|tự động|webhook|telegram|ollama|google sheet|excel|zalo|gmail|máy tính|\bapp\b|\bweb\b/iu],
   ['testing', 'Kiểm thử', /kiểm thử|kiểm tra lỗi|\btest\b|\bdebug\b|\bbug\b|sửa lỗi|khắc phục|lỗi hệ thống|không hoạt động|bị lỗi/iu],
@@ -143,7 +142,6 @@ export function pickTopics(text, current) {
   if (found.length) return found;
   if (current && isTopic(current)) return [current];
   if (/\?|nên|chọn|hỏi|là gì|bao nhiêu|ở đâu|khi nào/iu.test(s)) return ['research'];
-  if (/công ty|phòng ban|sếp|nhân viên|lịch hẹn|giao việc|chốt việc|nhóm báo/iu.test(s)) return ['business'];
   return ['life'];
 }
 
@@ -170,19 +168,21 @@ export function primaryTopic(text, current) {
   return pickTopics(s, current)[0];
 }
 
-// Tự động phân loại lại toàn bộ tin cũ chưa có lĩnh vực hoặc từng bị xếp vào "other" (Khác).
+// Tự động phân loại lại toàn bộ tin cũ chưa có lĩnh vực hoặc từng bị xếp vào "other"/"business".
 export function reclassifyOther() {
   const legacy = all(`SELECT DISTINCT c.id, c.content, c.meta FROM chats c
     LEFT JOIN chat_topics t ON t.message_id = c.id
-    WHERE c.author = 'user' AND (t.message_id IS NULL OR t.topic = 'other')`);
+    WHERE c.author = 'user' AND (t.message_id IS NULL OR t.topic IN ('other', 'business'))`);
   for (const row of legacy) {
     const keys = pickTopics(row.content);
-    run("DELETE FROM chat_topics WHERE message_id = ? AND topic = 'other'", row.id);
+    run("DELETE FROM chat_topics WHERE message_id = ? AND topic IN ('other', 'business')", row.id);
     for (const k of keys) run('INSERT OR IGNORE INTO chat_topics VALUES (?,?)', row.id, k);
     try {
       const m = JSON.parse(row.meta || '{}');
-      if (Array.isArray(m.topics) && m.topics.includes('other')) {
+      if (Array.isArray(m.topics) && m.topics.some((x) => x === 'other' || x === 'business')) {
         m.topics = [...new Set([...m.topics.filter((x) => isTopic(x)), ...keys])];
+        if (m.primaryTopic === 'other' || m.primaryTopic === 'business') m.primaryTopic = keys[0];
+        if (m.manualTopic === 'other' || m.manualTopic === 'business') delete m.manualTopic;
         run('UPDATE chats SET meta = ? WHERE id = ?', JSON.stringify(m), row.id);
       }
     } catch {}

@@ -700,7 +700,7 @@ function detailHtml() {
 // =====================================================================================
 // CHAT + HỘI ĐỒNG
 // =====================================================================================
-let CHAT_TOPICS = [['accounting', 'Kế toán'], ['business', 'Nghiệp vụ'], ['documentation', 'Tài liệu'], ['life', 'Đời sống'],
+let CHAT_TOPICS = [['accounting', 'Kế toán'], ['documentation', 'Tài liệu'], ['life', 'Đời sống'],
   ['coding', 'Lập trình'], ['testing', 'Kiểm thử'], ['research', 'Nghiên cứu'], ['creative', 'Sáng tạo']];
 function syncTopicsMeta(list) {
   if (!Array.isArray(list) || !list.length) return;
