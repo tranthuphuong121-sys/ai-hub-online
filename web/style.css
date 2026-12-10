@@ -394,6 +394,11 @@ a.chat-link { color: var(--accent); text-decoration: underline; word-break: brea
 .diff-view { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; border: 1px solid var(--line); border-radius: 10px; overflow: auto; max-height: 360px; margin: 8px 0; background: var(--panel); }
 .diff-del { background: #ffebee; color: #b71c1c; padding: 2px 10px; white-space: pre-wrap; word-break: break-word; border-left: 3px solid #e53935; }
 .diff-add { background: #e8f5e9; color: #1b5e20; padding: 2px 10px; white-space: pre-wrap; word-break: break-word; border-left: 3px solid #43a047; }
+.qbar-stack { display: flex; overflow: hidden; }
+.qbar-stack i { position: static; height: 100%; display: block; flex: none; }
+.qbar i.q-hub { background: #1976d2; }
+.qbar i.q-other { background: #ef6c00; opacity: .78; }
+.q-leg { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: middle; margin-right: 3px; }
 @media (max-width: 640px) {
   #odetail:not([hidden]) { top: auto; bottom: 66px; max-height: 60dvh; }
 }

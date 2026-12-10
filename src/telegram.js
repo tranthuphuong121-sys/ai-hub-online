@@ -192,6 +192,9 @@ export function start() {
           sendMessage(c.ownerChatId, `📅 [${title}]\n${row.content}`).catch(() => {});
         }
       }
+      if (ev.type === 'notification' && ev.telegram && ev.title) {
+        sendMessage(c.ownerChatId, `${ev.title}\n${ev.body || ''}`).catch(() => {});
+      }
       if (ev.type === 'approval' && c.notifyApprovals && !ev.decided) {
         const ap = ev.id
           ? get("SELECT id, title FROM approvals WHERE id = ? AND status = 'pending'", ev.id)

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readCodexQuotaFromDir, parseApiRateLimitHeaders } from '../src/quota.js';
+import { readCodexQuotaFromDir, parseApiRateLimitHeaders, enrichAndTrackWindows } from '../src/quota.js';
+import { run } from '../src/db.js';
 
 test('readCodexQuotaFromDir đọc đúng % còn lại 5 giờ và tuần từ phiên Codex', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aihub-codex-q-'));
@@ -55,4 +56,25 @@ test('parseApiRateLimitHeaders đọc chuẩn header rate-limit OpenAI / Anthrop
   assert.equal(parsed.windows.length, 2);
   assert.equal(parsed.windows[0].remainingPercent, 75);
   assert.equal(parsed.windows[1].remainingPercent, 80);
+});
+
+test('enrichAndTrackWindows tách rõ phần AI Hub dùng vs ứng dụng khác và phát hiện tụt nhanh', () => {
+  const agent = { id: 'test_q_drop', name: 'ChatGPT Test' };
+  try {
+    // Mốc 1: còn 85%, AI Hub 0 lượt
+    const r1 = enrichAndTrackWindows(agent, [{ id: 'primary', label: 'Chu kỳ 5 giờ', remainingPercent: 85 }], { last5h: { runs: 0, tokens: 0 } });
+    assert.equal(r1.windows[0].hubUsedPercent, 0);
+    assert.equal(r1.windows[0].otherUsedPercent, 15);
+    assert.equal(r1.rapidDrop, null);
+
+    // Mốc 2: tụt xuống còn 45% (-40%) trong khi AI Hub vẫn 0 lượt -> báo tụt nhanh do ứng dụng khác!
+    const r2 = enrichAndTrackWindows(agent, [{ id: 'primary', label: 'Chu kỳ 5 giờ', remainingPercent: 45 }], { last5h: { runs: 0, tokens: 0 } });
+    assert.equal(r2.windows[0].hubUsedPercent, 0);
+    assert.equal(r2.windows[0].otherUsedPercent, 55);
+    assert.ok(r2.rapidDrop);
+    assert.equal(r2.rapidDrop.dropPct, 40);
+    assert.equal(r2.rapidDrop.likelyOtherApp, true);
+  } finally {
+    run('DELETE FROM quota_history WHERE agent_id = ?', agent.id);
+  }
 });

@@ -2503,13 +2503,22 @@ function quotaBox(a) {
   if (!q) return '';
   const bars = (q.windows || []).map((w) => {
     const p = Math.max(0, Math.min(100, Number(w.remainingPercent ?? 0)));
+    const used = Math.max(0, Math.min(100, Number(w.usedPercent ?? (100 - p))));
+    const hubP = Math.max(0, Math.min(used, Number(w.hubUsedPercent ?? 0)));
+    const otherP = Math.max(0, Math.min(used, Number(w.otherUsedPercent ?? Math.max(0, used - hubP))));
     const cls = p < 20 ? 'bad' : p < 50 ? 'warn' : '';
     const right = w.resetPassed
       ? `<b>100%</b> <span class="muted">(đã đặt lại)</span>`
       : w.limit != null
         ? `<b>${esc(w.remaining)}/${esc(w.limit)}</b> (${Math.round(p)}%)${w.resetText ? ` · <span class="muted">${esc(w.resetText)}</span>` : ''}`
         : `<b>còn ${Math.round(p)}%</b>${w.resetsAt ? ` · <span class="muted">đặt lại ${fmtTime(w.resetsAt)}</span>` : ''}`;
-    return `<div class="qrow"><div class="row spread small"><span>${esc(w.label)}</span><span>${right}</span></div><div class="qbar"><i class="${cls}" style="width:${p}%"></i></div></div>`;
+    const splitLine = !w.resetPassed && used > 0
+      ? `<div class="small muted" style="font-size:11px;margin-top:2px">Đã dùng <b>${Math.round(used)}%</b>: <span style="color:#1565c0">AI Hub <b>${Math.round(hubP)}%</b></span> (${w.hubRuns || 0} lượt${w.hubTokens ? `, ${fmtTok(w.hubTokens)}` : ''}) · <span style="color:#e65100">App khác ~<b>${Math.round(otherP)}%</b></span></div>`
+      : '';
+    return `<div class="qrow"><div class="row spread small"><span>${esc(w.label)}</span><span>${right}</span></div>
+      <div class="qbar qbar-stack" title="Còn lại ${Math.round(p)}% | AI Hub dùng ${Math.round(hubP)}% | Ứng dụng khác dùng ~${Math.round(otherP)}%">
+        <i class="${cls}" style="width:${p}%"></i><i class="q-hub" style="width:${hubP}%"></i><i class="q-other" style="width:${otherP}%"></i>
+      </div>${splitLine}</div>`;
   }).join('');
   const u5 = q.usage?.last5h;
   const ud = q.usage?.today;
@@ -2518,16 +2527,79 @@ function quotaBox(a) {
     : '';
   const obs = q.observedAt ? `<span class="small muted">cập nhật ${fmtShort(q.observedAt)}</span>` : '';
   const lowWarn = (q.windows || []).some((w) => !w.resetPassed && Number(w.remainingPercent ?? 100) < 15);
-  return `<div class="qbox"><div class="row spread small" style="margin-bottom:4px"><b>Hạn mức còn lại ${lowWarn ? '<span class="pill bad">Sắp hết (&lt;15%)</span>' : ''}</b>${obs}</div>
+  const rd = q.rapidDrop;
+  const dropWarn = rd ? `<div class="small" style="margin-top:5px;padding:5px 8px;border-radius:8px;background:#ffebee;color:#b71c1c"><b>⚠️ Tụt nhanh:</b> ${esc(rd.label)} giảm từ <b>${rd.fromPct}% → ${rd.toPct}%</b> (-${rd.dropPct}% trong ${rd.minutes} phút).${rd.likelyOtherApp ? ' AI Hub chưa gọi lượt nào — có thể ứng dụng khác đang dùng chung tài khoản!' : ''}</div>` : '';
+  return `<div class="qbox"><div class="row spread small" style="margin-bottom:4px"><b>Hạn mức còn lại ${rd ? `<span class="pill bad">Tụt nhanh -${rd.dropPct}%</span>` : lowWarn ? '<span class="pill bad">Sắp hết (&lt;15%)</span>' : ''}</b>${obs}</div>
     ${bars || `<div class="small muted">${esc(q.note || 'Chưa có dữ liệu hạn mức.')}</div>`}
-    ${usageLine}</div>`;
+    ${dropWarn}${usageLine}</div>`;
 }
 
-function viewAgents() {
+function quotaOverviewChartHtml(ov) {
+  const items = ov?.items || [];
+  if (!items.length) return '';
+  const series = ov?.series || [];
+  const palette = ['#1976d2', '#2e7d32', '#ef6c00', '#6a1b9a', '#00838f', '#c62828'];
+  const barRows = items.map((it) => {
+    if (!it.hasPct) {
+      return `<div style="margin-bottom:8px"><div class="row spread small"><b>${esc(it.name)}</b><span class="muted">AI Hub 5h: ${it.last5h.runs} lượt${it.last5h.tokens ? ` (${fmtTok(it.last5h.tokens)})` : ''} · Hôm nay: ${it.today.runs} lượt</span></div>
+        <div class="qbar"><i class="q-hub" style="width:${Math.min(100, (it.last5h.runs || 0) * 10)}%"></i></div></div>`;
+    }
+    const p = Math.round(it.remainingPercent ?? 0);
+    const hub = Math.round(it.hubUsedPercent ?? 0);
+    const oth = Math.round(it.otherUsedPercent ?? 0);
+    const cls = p < 20 ? 'bad' : p < 50 ? 'warn' : '';
+    return `<div style="margin-bottom:8px"><div class="row spread small"><span><b>${esc(it.name)}</b>${it.rapidDrop ? ` <span class="pill bad" style="font-size:10px">Tụt nhanh -${it.rapidDrop.dropPct}%</span>` : ''}</span>
+        <span>Còn <b>${p}%</b> · <span style="color:#1565c0">Hub ${hub}%</span> · <span style="color:#e65100">Khác ~${oth}%</span></span></div>
+      <div class="qbar qbar-stack"><i class="${cls}" style="width:${p}%"></i><i class="q-hub" style="width:${hub}%"></i><i class="q-other" style="width:${oth}%"></i></div></div>`;
+  }).join('');
+
+  // SVG biểu đồ đường diễn biến % còn lại trong 24h
+  let lineSvg = '<div class="small muted" style="padding:18px 0">Biểu đồ diễn biến 24h sẽ tự vẽ đầy đủ khi có từ 2 mốc ghi nhận trở lên (hệ thống tự lưu mỗi 2 phút).</div>';
+  const validSeries = series.filter((s) => s.points?.length >= 1);
+  if (validSeries.length) {
+    const allPts = validSeries.flatMap((s) => s.points);
+    const minT = Math.min(...allPts.map((p) => p.recorded_at));
+    const maxT = Math.max(...allPts.map((p) => p.recorded_at), minT + 60000);
+    const W = 420, H = 160, padL = 34, padR = 12, padT = 12, padB = 22;
+    const xOf = (t) => padL + ((t - minT) / Math.max(1, maxT - minT)) * (W - padL - padR);
+    const yOf = (pct) => padT + ((100 - Math.max(0, Math.min(100, pct))) / 100) * (H - padT - padB);
+    const grid = [0, 25, 50, 75, 100].map((v) => `<line x1="${padL}" y1="${yOf(v)}" x2="${W - padR}" y2="${yOf(v)}" stroke="currentColor" opacity=".12"/><text x="${padL - 4}" y="${yOf(v) + 3}" text-anchor="end" font-size="9.5" fill="currentColor" opacity=".6">${v}%</text>`).join('');
+    const warnLine = `<line x1="${padL}" y1="${yOf(15)}" x2="${W - padR}" y2="${yOf(15)}" stroke="#d32f2f" stroke-dasharray="4 3" opacity=".6"/>`;
+    const lines = validSeries.map((s, idx) => {
+      const col = palette[idx % palette.length];
+      const ptsStr = s.points.map((p) => `${xOf(p.recorded_at).toFixed(1)},${yOf(p.remaining_pct).toFixed(1)}`).join(' ');
+      const last = s.points[s.points.length - 1];
+      return `${s.points.length > 1 ? `<polyline fill="none" stroke="${col}" stroke-width="2.2" points="${ptsStr}"/>` : ''}<circle cx="${xOf(last.recorded_at).toFixed(1)}" cy="${yOf(last.remaining_pct).toFixed(1)}" r="4" fill="${col}"><title>${esc(s.name)}: ${Math.round(last.remaining_pct)}%</title></circle>`;
+    }).join('');
+    const legend = validSeries.map((s, idx) => `<span class="small" style="display:inline-flex;align-items:center;gap:4px"><i style="width:10px;height:10px;border-radius:50%;background:${palette[idx % palette.length]};display:inline-block"></i>${esc(s.name)}</span>`).join(' ');
+    lineSvg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-height:185px;display:block" role="img" aria-label="Biểu đồ diễn biến hạn mức 24h">${grid}${warnLine}${lines}
+      <text x="${padL}" y="${H - 4}" font-size="9.5" fill="currentColor" opacity=".6">${fmtShort(minT)}</text>
+      <text x="${W - padR}" y="${H - 4}" text-anchor="end" font-size="9.5" fill="currentColor" opacity=".6">${fmtShort(maxT)}</text></svg>
+      <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:4px">${legend}</div>`;
+  }
+  return `<div class="card" style="margin-bottom:14px">
+    <div class="row spread" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+      <h2 style="margin:0">Biểu đồ Tổng quan Hạn mức &amp; Cảnh báo tụt nhanh</h2>
+      <div class="row small muted" style="gap:10px">
+        <span><i class="q-leg" style="background:var(--ok)"></i> Còn lại</span>
+        <span><i class="q-leg" style="background:#1976d2"></i> AI Hub đã dùng</span>
+        <span><i class="q-leg" style="background:#ef6c00"></i> Ứng dụng khác dùng</span>
+      </div>
+    </div>
+    <div class="radar-wrap" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+      <div>${barRows}</div>
+      <div><div class="small muted" style="margin-bottom:4px"><b>Diễn biến % hạn mức còn lại (24 giờ qua)</b> — tự cảnh báo chuông &amp; Telegram nếu tụt ≥20% trong 30 phút</div>${lineSvg}</div>
+    </div>
+  </div>`;
+}
+
+async function viewAgents() {
   if (AGENTS.some((a) => a.login?.status === 'running')) setTimeout(watchLogins, 0);
+  const ov = await api('GET', '/api/quota/overview').catch(() => null);
   const skills = Object.entries(META.skills);
   const color = (s) => `background:hsla(${Math.round((s / 100) * 130)},55%,48%,${0.12 + Math.abs(s - 50) / 130})`;
-  return `<h1>Đội AI</h1><p class="sub">Hồ sơ năng lực theo từng mô hình/công cụ. Điểm khởi đầu trung tính (50) và chỉ thay đổi theo kết quả thực tế: nghiệm thu, kiểm thử, phản biện.</p>
+  return `<h1>Đội AI</h1><p class="sub">Hồ sơ năng lực theo từng mô hình/công cụ, theo dõi hạn mức thực tế (tách rõ phần AI Hub dùng vs ứng dụng khác) và cảnh báo khi tụt nhanh.</p>
+  ${quotaOverviewChartHtml(ov)}
   <div class="grid">${AGENTS.map((a) => { const m = a.metrics; return `<div class="card"><div class="row spread"><div class="row" style="flex-wrap:nowrap">${av(a.id, 44)}<div><b>${esc(a.name)}</b><div class="small muted">${esc(a.providerLabel)}${a.model ? ` · <span class="mono">${esc(a.model)}</span>` : ''}</div></div></div>${pill(a.status)}</div>
     ${accountLine(a)}
     ${quotaBox(a)}

@@ -515,6 +515,7 @@ const routes = [
   ['GET', /^\/api\/skills$/, () => SK.listSkills()],
   ['POST', /^\/api\/skills\/import-zip$/, (req, m, body) => { CW.localOnly(req); return TOOLS.installSkillZip(body?.filename, body?.base64); }],
   ['GET', /^\/api\/tools$/, () => ({ toggles: TOOLS.getToolToggles(), watchers: TOOLS.listWatchers() })],
+  ['GET', /^\/api\/quota\/overview$/, () => QUOTA.getQuotaOverview(R.listAgents())],
   ['PUT', /^\/api\/tools\/toggle$/, (req, m, body) => ({ toggles: TOOLS.setToolToggle(body?.key, body?.enabled) })],
   ['POST', /^\/api\/tools\/watchers$/, (req, m, body) => TOOLS.addWatcher(body || {})],
   ['POST', /^\/api\/tools\/watchers\/([\w-]+)\/check$/, (req, m) => TOOLS.checkWatcher(m[1])],
@@ -663,4 +664,5 @@ server.listen(PORT, HOST, () => {
   TG.start();
   SCHED.start();
   TOOLS.startWatchers();
+  QUOTA.startQuotaMonitor(R.listAgents);
 });
