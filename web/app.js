@@ -2229,11 +2229,48 @@ function approvalItem(a) {
     if (d.connector === 'composio' && ['GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND', 'GOOGLESHEETS_SPREADSHEETS_VALUES_UPDATE'].includes(d.action)) {
       const vals = Array.isArray(d.args?.values) ? d.args.values : [];
       const isUpd = d.action === 'GOOGLESHEETS_SPREADSHEETS_VALUES_UPDATE';
-      return `<div class="card" style="box-shadow:none"><div class="row spread"><b>${esc(a.title)}</b><span class="pill warn">${isUpd ? 'Cập nhật Google Sheets' : 'Thêm dòng Google Sheets'}</span></div>
-        <div class="small muted" style="margin:4px 0">Vùng ghi: <span class="mono">${esc(d.args?.range || '')}</span> · Mã file: <span class="mono">${esc(d.args?.spreadsheetId || '')}</span></div>
-        <div class="tablewrap" style="margin:8px 0"><table class="md-table"><tbody>${vals.map((row) => `<tr>${(Array.isArray(row) ? row : [row]).map((c) => `<td>${esc(c ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      const rng = String(d.args?.range || '');
+      const colMatch = /!?([A-Z]+)\d*(?::([A-Z]+)\d*)?$/i.exec(rng);
+      const colToNum = (s) => s.toUpperCase().split('').reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0);
+      const numToCol = (n) => { let s = ''; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
+      const startCol = colMatch ? colToNum(colMatch[1]) : 1;
+      const colCount = Math.max(1, ...vals.map((r) => (Array.isArray(r) ? r.length : 1)), Array.isArray(a.sheet_headers) ? Math.min(a.sheet_headers.length, 16) : 0);
+      const headers = Array.from({ length: colCount }, (_, i) => {
+        const letter = numToCol(startCol + i);
+        const real = Array.isArray(a.sheet_headers) ? a.sheet_headers[startCol - 1 + i] : '';
+        return real ? `${letter} · ${real}` : `Cột ${letter}`;
+      });
+      const normRows = vals.map((row) => {
+        const arr = Array.isArray(row) ? row : [row];
+        return Array.from({ length: colCount }, (_, i) => String(arr[i] ?? ''));
+      });
+      return `<div class="card" style="box-shadow:none" data-sheet-card="${a.id}"><div class="row spread"><b>${esc(a.title)}</b><span class="pill warn">${isUpd ? 'Cập nhật Google Sheets' : 'Thêm dòng Google Sheets'}</span></div>
+        <div class="small muted" style="margin:4px 0">Vùng ghi: <span class="mono">${esc(rng)}</span> · Mã file: <span class="mono">${esc(d.args?.spreadsheetId || '')}</span></div>
+        <div class="tablewrap" style="margin:8px 0" data-sheet-view="${a.id}"><table class="md-table">
+          <thead><tr><th style="width:32px">#</th>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+          <tbody>${normRows.map((row, ri) => `<tr><td class="muted">${ri + 1}</td>${row.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table></div>
+        <div data-sheet-editor="${a.id}" hidden style="margin:8px 0">
+          <div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">
+            <label style="flex:2;min-width:220px">Tiêu đề<input data-se-title="${a.id}" value="${esc(a.title)}"></label>
+            <label style="flex:1;min-width:180px">Vùng ghi (Range)<input data-se-range="${a.id}" value="${esc(rng)}" class="mono"></label>
+          </div>
+          <div class="tablewrap"><table class="md-table" data-se-table="${a.id}">
+            <thead><tr><th style="width:32px">#</th>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}<th style="width:36px"></th></tr></thead>
+            <tbody>${normRows.map((row, ri) => `<tr><td class="muted">${ri + 1}</td>${row.map((c) => `<td style="padding:3px"><input value="${esc(c)}" style="width:100%;min-width:85px;padding:4px 6px;font-size:12.5px"></td>`).join('')}<td><button type="button" class="linkbtn" data-act="se-del-row" title="Xóa dòng này">×</button></td></tr>`).join('')}</tbody>
+          </table></div>
+          <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
+            <button type="button" class="ghost small" data-act="se-add-row" data-id="${a.id}" data-cols="${colCount}">+ Thêm dòng</button>
+            <button type="button" class="primary small" data-act="se-save" data-id="${a.id}">Lưu thay đổi</button>
+            <button type="button" class="ghost small" data-act="se-cancel" data-id="${a.id}">Hủy</button>
+          </div>
+        </div>
         <label>Ghi chú (tùy chọn)</label><input data-note="${a.id}">
-        <div class="row" style="margin-top:8px"><button class="primary" data-act="approve" data-id="${a.id}">Phê duyệt &amp; ghi lên Sheets</button><button class="danger" data-act="reject" data-id="${a.id}">Từ chối</button></div></div>`;
+        <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+          <button class="primary" data-act="approve" data-id="${a.id}">Phê duyệt &amp; ghi lên Sheets</button>
+          <button type="button" class="ghost" data-act="se-open" data-id="${a.id}">✎ Sửa dữ liệu</button>
+          <button class="danger" data-act="reject" data-id="${a.id}">Từ chối</button>
+        </div></div>`;
     }
   }
   const kindLabel = { connector: 'Gửi ra ngoài', plan: 'Duyệt kế hoạch', final: 'Nghiệm thu cuối', task_start: 'Bắt đầu nhiệm vụ', merge: 'Gộp mã nguồn' }[a.kind] || a.kind;
@@ -3452,6 +3489,35 @@ function bindCommon() {
     }, null, false);
     if (a === 'canceltask') { if (!confirm('Hủy nhiệm vụ này?')) return; act(el, () => api('POST', `/api/tasks/${id}/cancel`).then(() => el.closest('dialog').close())); }
     if (a === 'approve' || a === 'reject') act(el, () => api('POST', `/api/approvals/${id}`, { decision: a, note: $(`[data-note="${id}"]`)?.value || '' }), a === 'approve' ? 'Đã phê duyệt' : 'Đã từ chối');
+    if (a === 'se-open') {
+      const v = $(`[data-sheet-view="${id}"]`), ed = $(`[data-sheet-editor="${id}"]`);
+      if (v && ed) { v.hidden = true; ed.hidden = false; }
+    }
+    if (a === 'se-cancel') {
+      const v = $(`[data-sheet-view="${id}"]`), ed = $(`[data-sheet-editor="${id}"]`);
+      if (v && ed) { ed.hidden = true; v.hidden = false; }
+    }
+    if (a === 'se-del-row') {
+      const tr = el.closest('tr');
+      const tb = tr?.parentElement;
+      if (tb && tb.children.length > 1) tr.remove();
+      else toast('Cần giữ lại ít nhất 1 dòng');
+    }
+    if (a === 'se-add-row') {
+      const tb = $(`[data-se-table="${id}"] tbody`);
+      const cols = Number(el.dataset.cols || 1);
+      if (tb) {
+        const idx = tb.children.length + 1;
+        tb.insertAdjacentHTML('beforeend', `<tr><td class="muted">${idx}</td>${Array.from({ length: cols }, () => '<td style="padding:3px"><input value="" style="width:100%;min-width:85px;padding:4px 6px;font-size:12.5px"></td>').join('')}<td><button type="button" class="linkbtn" data-act="se-del-row" title="Xóa dòng này">×</button></td></tr>`);
+      }
+    }
+    if (a === 'se-save') {
+      const tb = $(`[data-se-table="${id}"] tbody`);
+      const title = $(`[data-se-title="${id}"]`)?.value.trim() || '';
+      const range = $(`[data-se-range="${id}"]`)?.value.trim() || '';
+      const values = tb ? Array.from(tb.querySelectorAll('tr')).map((tr) => Array.from(tr.querySelectorAll('input')).map((inp) => inp.value)) : [];
+      act(el, () => api('PATCH', `/api/approvals/${id}`, { title, range, values }), 'Đã lưu chỉnh sửa bảng Google Sheets');
+    }
     if (a === 'copy') { await navigator.clipboard.writeText($(`#hp${id}`).textContent); toast('Đã sao chép'); }
     if (a === 'handoff-withdraw') act(el, () => api('POST', `/api/handoffs/${id}/withdraw`, {}), 'Đã chuyển sang AI khác');
     if (a === 'handoff') act(el, () => api('POST', `/api/handoffs/${id}`, { response: $(`[data-resp="${id}"]`).value }), 'Đã gửi kết quả');

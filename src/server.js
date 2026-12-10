@@ -398,7 +398,53 @@ const routes = [
     return { ok: true };
   }],
   ['POST', /^\/api\/tasks\/([\w-]+)\/reassign$/, (req, m, body) => { O.reassignTask(m[1], body); return { ok: true }; }],
-  ['GET', /^\/api\/approvals$/, () => all("SELECT a.*, p.title project_title FROM approvals a LEFT JOIN projects p ON p.id = a.project_id WHERE a.status = 'pending' ORDER BY a.id DESC")],
+  ['GET', /^\/api\/approvals$/, () => {
+    const rows = all("SELECT a.*, p.title project_title FROM approvals a LEFT JOIN projects p ON p.id = a.project_id WHERE a.status = 'pending' ORDER BY a.id DESC");
+    return rows.map((a) => {
+      if (a.kind !== 'connector') return a;
+      try {
+        const d = JSON.parse(a.detail || '{}');
+        if (d.connector === 'composio' && ['GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND', 'GOOGLESHEETS_SPREADSHEETS_VALUES_UPDATE'].includes(d.action)) {
+          const sid = String(d.args?.spreadsheetId || '');
+          const rng = String(d.args?.range || '');
+          const tab = rng.includes('!') ? rng.split('!')[0].replace(/^'+|'+$/g, '').trim() : '';
+          if (sid && tab) {
+            const snap = get('SELECT rows_json FROM sheet_snapshots WHERE spreadsheet_id = ? AND lower(tab_name) = lower(?) ORDER BY created_at DESC LIMIT 1', sid, tab);
+            if (snap) {
+              const srows = JSON.parse(snap.rows_json || '[]');
+              const first = srows.find((r) => r && Number(r.rowNum) === 1) || srows[0];
+              if (first?.text) return { ...a, sheet_headers: String(first.text).split(' | ').map((x) => x.trim()) };
+            }
+          }
+        }
+      } catch {}
+      return a;
+    });
+  }],
+  ['PATCH', /^\/api\/approvals\/(\d+)$/, (req, m, body) => {
+    const id = Number(m[1]);
+    const a = get('SELECT * FROM approvals WHERE id = ?', id);
+    if (!a) throw new Error('Không tìm thấy mục phê duyệt');
+    if (a.status !== 'pending') throw new Error('Mục phê duyệt này đã được xử lý');
+    if (a.kind !== 'connector') throw new Error('Chỉ hỗ trợ chỉnh sửa trực tiếp đề xuất dữ liệu bảng');
+    const d = JSON.parse(a.detail || '{}');
+    if (d.connector !== 'composio' || !['GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND', 'GOOGLESHEETS_SPREADSHEETS_VALUES_UPDATE'].includes(d.action)) {
+      throw new Error('Chỉ hỗ trợ chỉnh sửa đề xuất ghi Google Sheets');
+    }
+    const nextTitle = body?.title !== undefined ? String(body.title).trim().slice(0, 200) || a.title : a.title;
+    const nextRange = body?.range !== undefined ? String(body.range).trim() : (d.args?.range || '');
+    const nextValues = Array.isArray(body?.values)
+      ? body.values.filter((r) => Array.isArray(r) && r.some((c) => String(c ?? '').trim() !== ''))
+        .map((r) => r.map((c) => String(c ?? '')))
+      : (d.args?.values || []);
+    if (!nextRange) throw new Error('Vùng ghi Google Sheets không được để trống');
+    if (!nextValues.length) throw new Error('Cần ít nhất 1 dòng dữ liệu');
+    d.args = { ...(d.args || {}), range: nextRange, values: nextValues };
+    run('UPDATE approvals SET title = ?, detail = ? WHERE id = ?', nextTitle, JSON.stringify(d), id);
+    audit(a.project_id || null, a.task_id || null, 'user', 'approval.edit', { id, rows: nextValues.length, range: nextRange });
+    emit('approval', { id });
+    return { ok: true, id };
+  }],
   ['POST', /^\/api\/approvals\/(\d+)$/, (req, m, body) => {
     const a = get('SELECT kind FROM approvals WHERE id = ?', Number(m[1]));
     if (['workspace_read', 'workspace_edit'].includes(a?.kind)) CW.localOnly(req);
