@@ -30,6 +30,7 @@ import * as OLLAMA from './ollama-tools.js';
 import * as REMOTE from './remote.js';
 import * as AUGGES from './augges.js';
 import * as TOOLS from './tools-suite.js';
+import * as DNOTIFY from './desktop-notify.js';
 import * as WEBSEARCH from './web-search.js';
 import { extractTextFromBuffer } from './file-extract.js';
 import * as DEBATE from './debate.js';
@@ -292,6 +293,9 @@ const routes = [
   }],
   ['DELETE', /^\/api\/templates\/([\w-]+)$/, (req, m) => { run('DELETE FROM prompt_templates WHERE id = ?', m[1]); return { ok: true }; }],
   ['POST', /^\/api\/connectors\/calendar\/create$/, (req, m, body) => INT.calendarCreateEvent(body || {})],
+  ['GET', /^\/api\/system\/desktop-notify$/, () => DNOTIFY.getDesktopNotifyConfig()],
+  ['PUT', /^\/api\/system\/desktop-notify$/, (req, m, body) => { CW.localOnly(req); return DNOTIFY.setDesktopNotifyConfig(body || {}); }],
+  ['POST', /^\/api\/system\/desktop-notify\/test$/, (req) => { CW.localOnly(req); return DNOTIFY.sendDesktopNotification('AI Hub Online', 'Thông báo đẩy góc phải màn hình đang hoạt động (kể cả khi đóng trình duyệt)!', { force: true }); }],
   ['GET', /^\/api\/system\/backup$/, (req, m, body, url) => (url.searchParams.get('download') === '1' ? BACKUP.exportBackup() : { backups: BACKUP.listLocalBackups(), drive: BACKUP.getDriveBackupStatus() })],
   ['POST', /^\/api\/system\/backup$/, (req) => { CW.localOnly(req); return BACKUP.saveLocalBackup(undefined, 'manual'); }],
   ['PUT', /^\/api\/system\/backup\/drive$/, (req, m, body) => { CW.localOnly(req); return BACKUP.setDriveBackupConfig(body || {}); }],
@@ -673,4 +677,5 @@ server.listen(PORT, HOST, () => {
   TOOLS.startWatchers();
   QUOTA.startQuotaMonitor(R.listAgents);
   BACKUP.startDriveBackupScheduler(INT.driveUploadBackupFile);
+  DNOTIFY.startDesktopNotifier();
 });

@@ -3305,15 +3305,24 @@ function renderUpdateCard(u) {
   </div>`;
 }
 
-function renderStartupCard(st) {
+function renderStartupCard(st, dn) {
   if (!st || !st.supported) return '<div class="card" id="sys-startup"><h2>Khởi động cùng Windows</h2><p class="small muted">Chỉ khả dụng khi máy chủ chạy trên Windows.</p></div>';
   const badge = st.enabled ? '<span class="pill ok">Đang bật</span>' : '<span class="pill">Đang tắt</span>';
-  return `<div class="card" id="sys-startup"><div class="row spread"><h2 style="margin:0">Khởi động cùng Windows</h2>${badge}</div>
+  const dnEnabled = dn?.enabled !== false;
+  const dnBlock = dn?.supported ? `<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)" class="row spread">
+    <div><b>Thông báo đẩy góc dưới bên phải màn hình Windows</b><div class="small muted">Hiện thông báo trực tiếp ở góc phải màn hình ngay cả khi đã đóng trình duyệt AI Hub (báo cáo lịch hẹn, phê duyệt, cảnh báo hạn mức).</div></div>
+    <div class="row" style="gap:6px">
+      <button type="button" class="ghost small" data-act="sys-dnotify-test">Gửi thông báo thử</button>
+      <button type="button" class="${dnEnabled ? '' : 'primary'} small" data-act="sys-dnotify" data-enable="${dnEnabled ? '0' : '1'}">${dnEnabled ? 'Tắt thông báo đẩy' : 'Bật thông báo đẩy'}</button>
+    </div>
+  </div>` : '';
+  return `<div class="card" id="sys-startup"><div class="row spread"><h2 style="margin:0">Khởi động cùng Windows &amp; Thông báo đẩy</h2>${badge}</div>
     <p class="small muted">Tự động chạy ngầm máy chủ AI Hub mỗi khi mở máy Windows (không hiện cửa sổ đen), giúp <b>Lịch hẹn hàng ngày</b> và <span class="mono">http://localhost:4321</span> luôn sẵn sàng.</p>
     <div class="row" style="margin:10px 0">
       <button type="button" class="${st.enabled ? '' : 'primary'}" data-act="sys-startup" data-enabled="${st.enabled ? '0' : '1'}">${st.enabled ? 'Tắt khởi động cùng Windows' : 'Bật khởi động cùng Windows'}</button>
     </div>
     ${st.filePath ? `<div class="small muted">Tệp khởi động: <span class="mono">${esc(st.filePath)}</span></div>` : ''}
+    ${dnBlock}
   </div>`;
 }
 
@@ -3341,18 +3350,19 @@ function renderBackupCard(bk) {
 }
 
 async function viewSettings() {
-  const [{ settings: s, secrets }, grants, updates, startup, backup] = await Promise.all([
+  const [{ settings: s, secrets }, grants, updates, startup, dnotify, backup] = await Promise.all([
     api('GET', '/api/settings'),
     api('GET', '/api/workspace-grants').catch(() => null),
     api('GET', '/api/system/updates').catch(() => null),
     api('GET', '/api/system/startup').catch(() => null),
+    api('GET', '/api/system/desktop-notify').catch(() => null),
     api('GET', '/api/system/backup').catch(() => null),
   ]);
   const f = (k, label, v) => `<div><label>${label}</label><input name="${k}" type="number" value="${esc(v)}"></div>`;
   const theme = store.get('aihub_theme', 'auto');
-  return `<h1>Cài đặt</h1><p class="sub">Cập nhật phiên bản, khởi động cùng Windows, sao lưu dữ liệu, giới hạn tự động hóa, giao diện và API key (tùy chọn).</p>
+  return `<h1>Cài đặt</h1><p class="sub">Cập nhật phiên bản, khởi động cùng Windows, thông báo đẩy, sao lưu dữ liệu, giới hạn tự động hóa, giao diện và API key (tùy chọn).</p>
   ${renderUpdateCard(updates)}
-  ${renderStartupCard(startup)}
+  ${renderStartupCard(startup, dnotify)}
   ${renderBackupCard(backup)}
   <div class="card"><h2>Quyền hệ thống</h2><p class="small muted">Quyền đọc theo tệp được yêu cầu từ Chat và xem xét tại <a href="#/inbox">Phê duyệt</a>.</p>
     ${grants ? grants.map((g) => `<div class="row spread"><span>${esc(agentName(g.agent_id))} · ${esc(g.name)} / ${esc(g.file)} · ${esc(g.channel)} · ${g.remaining ? 'Một lượt' : 'Đến ' + fmtTime(g.expires_at)}</span>
@@ -3578,6 +3588,8 @@ function bindCommon() {
       $('#sys-startup')?.replaceWith(Object.assign(document.createElement('div'), { innerHTML: renderStartupCard(r) }).firstElementChild);
       toast(r.enabled ? 'Đã bật tự khởi động AI Hub cùng Windows' : 'Đã tắt khởi động cùng Windows');
     }, null, false);
+    if (a === 'sys-dnotify') act(el, () => api('PUT', '/api/system/desktop-notify', { enabled: el.dataset.enable === '1' }), el.dataset.enable === '1' ? 'Đã bật thông báo đẩy Windows' : 'Đã tắt thông báo đẩy Windows');
+    if (a === 'sys-dnotify-test') act(el, () => api('POST', '/api/system/desktop-notify/test', {}), 'Đã gửi thông báo đẩy ra góc dưới bên phải màn hình!', false);
     if (a === 'sys-backup-dl') downloadHubBackup();
     if (a === 'sys-backup-now') act(el, () => api('POST', '/api/system/backup', {}), (r) => `Đã lưu bản sao lưu ${r.file}`);
     if (a === 'sys-backup-drive-now') act(el, () => api('POST', '/api/system/backup/drive', {}), (r) => `Đã sao lưu ${r.file} lên Google Drive (${r.folderName})!`);
