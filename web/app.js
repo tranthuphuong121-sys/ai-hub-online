@@ -2781,7 +2781,7 @@ async function viewConnectors() {
     return `<div class="zp-picker" data-zp-picker="${esc(id)}" style="position:relative">
       <input type="text" id="${esc(id)}-search" autocomplete="off" placeholder="${esc(placeholder)}">
       <input type="hidden" name="threadId" id="${esc(id)}" value="">
-      <div id="${esc(id)}-tags" class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px"></div>
+      <div id="${esc(id)}-tags" class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px;max-height:110px;overflow:auto"></div>
       <div class="card" id="${esc(id)}-menu" hidden style="position:absolute;left:0;right:0;top:38px;z-index:40;max-height:270px;overflow:auto;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.18)">
         <div class="row spread" style="gap:6px;padding-bottom:6px;margin-bottom:4px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card)">
           <button type="button" class="small primary" data-zp-all="${esc(id)}">Chọn tất cả đang khớp (<span id="${esc(id)}-match-count">${list.length}</span>)</button>
@@ -2866,22 +2866,19 @@ async function viewConnectors() {
           const statusLabel = { pending: 'Chờ duyệt', active: 'Đang mở', rejected: 'Đã từ chối' };
           return `<div style="margin-top:10px;display:grid;gap:12px">
             <form id="zppoll" class="card" style="box-shadow:none;margin:0;padding:12px">
-              <div class="row spread" style="margin-bottom:6px"><b>Tạo bình chọn mới / Lưu làm mẫu</b><span class="small muted">Hỗ trợ biến: <span class="mono">{du_an}</span>, <span class="mono">{tuan}</span>, <span class="mono">{ngay}</span>, <span class="mono">{nhom}</span></span></div>
-              <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-                <div><label>Nhóm Zalo (gõ để tìm và chọn)</label>${zpPickerHtml('zp-poll-thread', groups, 'Gõ tên nhóm Zalo…')}</div>
+              <div class="row spread" style="margin-bottom:6px"><b>Tạo bình chọn mới / Lưu làm mẫu</b><span class="small muted">Hỗ trợ biến: <span class="mono">{tuan}</span>, <span class="mono">{ngay}</span>, <span class="mono">{nhom}</span></span></div>
+              <label>Nhóm Zalo (gõ để tìm và chọn nhiều nhóm)</label>${zpPickerHtml('zp-poll-thread', groups, 'Gõ tên nhóm Zalo…')}
+              <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">
                 <div><label>Tuần báo cáo</label><input name="weekLabel" id="zp-poll-week" value="${esc(curWeek)}" placeholder="vd: Tuần 50/2026"></div>
-              </div>
-              <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-                <div><label>Tên dự án (tùy chọn)</label><input name="projectName" id="zp-poll-proj" placeholder="vd: SLP Tiến Du"></div>
                 <div><label>Tên mẫu (nếu muốn lưu dùng lại)</label><input name="templateName" id="zp-poll-tplname" placeholder="vd: Báo cáo tiến độ tuần"></div>
               </div>
-              <label>Câu hỏi bình chọn</label><input name="question" id="zp-poll-q" maxlength="500" required placeholder="vd: Tiến độ {du_an} - {tuan} hiện đang ở mức nào?">
+              <label>Câu hỏi bình chọn</label><input name="question" id="zp-poll-q" maxlength="500" required placeholder="vd: Tiến độ {tuan} hiện đang ở mức nào?">
               <label>Các phương án (mỗi dòng 1 phương án, ít nhất 2 dòng)</label><textarea name="options" id="zp-poll-opts" rows="3" required placeholder="Đạt tiến độ&#10;Chậm nhẹ (1-2 ngày)&#10;Cần hỗ trợ gấp"></textarea>
               <div class="row" style="gap:14px;margin:6px 0;flex-wrap:wrap">
                 <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="allowMultiChoices" id="zp-poll-multi" style="width:auto"> Cho chọn nhiều phương án</label>
                 <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="isAnonymous" id="zp-poll-anon" style="width:auto"> Bình chọn ẩn danh</label>
               </div>
-              <label>Tin nhắn nhắc kèm theo (tùy chọn)</label><input name="note" id="zp-poll-note" maxlength="1000" placeholder="vd: Mời anh em kỹ sư dự án {du_an} bình chọn {tuan}">
+              <label>Tin nhắn nhắc kèm theo (tùy chọn)</label><input name="note" id="zp-poll-note" maxlength="1000" placeholder="vd: Mời anh em kỹ sư vào bình chọn {tuan}">
               <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">
                 <button class="primary">Tạo yêu cầu bình chọn</button>
                 <button type="button" data-act="zptpl-save">Lưu thành mẫu dùng nhiều lần</button>
@@ -3134,7 +3131,6 @@ function connectorsAfter() {
     if (!selected.length) { toast('Vui lòng chọn ít nhất 1 nhóm Zalo từ danh sách'); return; }
     const opts = String(f.get('options') || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     const common = {
-      projectName: f.get('projectName'),
       weekLabel: f.get('weekLabel'),
       question: f.get('question'),
       options: opts,
@@ -3143,12 +3139,12 @@ function connectorsAfter() {
       note: f.get('note'),
     };
     if (selected.length === 1) {
-      return act(b, () => api('POST', '/api/zalo-polls', { ...common, threadId: selected[0].id }),
+      return act(b, () => api('POST', '/api/zalo-polls', { ...common, threadId: selected[0].id, projectName: selected[0].name }),
         (r) => `Đã tạo yêu cầu bình chọn #${r.approvalId} cho nhóm ${r.groupName} — vào Phê duyệt để đăng`);
     }
     return act(b, () => api('POST', '/api/zalo-polls/batch', {
       ...common,
-      items: selected.map((s) => ({ threadId: s.id, groupName: s.name, projectName: common.projectName || s.name })),
+      items: selected.map((s) => ({ threadId: s.id, groupName: s.name, projectName: s.name })),
     }), (r) => `Đã tạo ${r.created.length} phiếu bình chọn cho ${r.created.length} nhóm${r.errors.length ? ` (${r.errors.length} lỗi)` : ''} — vào Phê duyệt để đăng`);
   });
   sub('#zppoll-batch', (f, b) => {
