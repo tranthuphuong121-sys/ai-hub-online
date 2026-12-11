@@ -297,10 +297,14 @@ export async function chatContext(query = '') {
     const who = r.sender_name ? `${r.sender_name}: ` : '';
     return `- [${fmtTs(r.ts)}] [${where}] ${who}${r.content.slice(0, 320)}`;
   });
+  const groupList = thList.filter((t) => t.type === 1).slice(0, 20).map((g) => g.name).join(', ');
+  const pollHint = /\b(binh chon|poll|bau chon|vote)\b/i.test(qNorm)
+    ? `\nNếu người dùng yêu cầu tạo bình chọn trong nhóm Zalo, hãy trả kèm khối \`\`\`zalo-poll với JSON: {"group":"<tên nhóm đúng trong danh sách>","question":"<câu hỏi>","options":["Phương án 1","Phương án 2"],"allowMultiChoices":false,"note":"<tin nhắn nhắc kỹ sư vào bình chọn (tùy chọn)>"}. Hệ thống sẽ đưa vào Phê duyệt trước khi đăng lên nhóm.`
+    : '';
   return `\n## Dữ liệu Zalo cá nhân đang kết nối (tài khoản: ${s.name || s.ownId || 'Zalo'})
-Đã đồng bộ ${total} tin nhắn trong bộ đệm AI Hub (${thList.filter((t) => t.type === 1).length} nhóm, ${thList.filter((t) => t.type === 0).length} liên hệ).${matchedGroups.length ? ` Nhóm khớp yêu cầu: ${matchedGroups.map((g) => g.name).join(', ')}.` : ''}
+Đã đồng bộ ${total} tin nhắn trong bộ đệm AI Hub (${thList.filter((t) => t.type === 1).length} nhóm${groupList ? `: ${groupList}` : ''}; ${thList.filter((t) => t.type === 0).length} liên hệ).${matchedGroups.length ? ` Nhóm khớp yêu cầu: ${matchedGroups.map((g) => g.name).join(', ')}.` : ''}
 ${lines.length ? `Các tin nhắn quan trọng / gần nhất (đã lọc bỏ link ảnh trần & quảng cáo Shopee):\n${lines.join('\n')}` : 'Chưa có tin nhắn nào được đồng bộ từ Zalo về bộ đệm.'}
-Lưu ý: Chỉ tổng hợp dựa trên các tin nhắn có thật ở trên, tuyệt đối không bịa thêm tin nhắn.`;
+Lưu ý: Chỉ tổng hợp dựa trên các tin nhắn có thật ở trên, tuyệt đối không bịa thêm tin nhắn.${pollHint}`;
 }
 
 export async function requestSend(threadId, text, reason = 'Gửi Zalo cá nhân') {
@@ -319,6 +323,98 @@ export async function sendNow({ threadId, type, text }) {
   const a = await ensureApi();
   await a.sendMessage(String(text), String(threadId), type === 1 ? ThreadType.Group : ThreadType.User);
   audit(null, null, 'system', 'zalo_personal.send', { threadId, chars: String(text).length });
+}
+
+export function extractZaloPollProposals(text) {
+  const proposals = [];
+  const cleaned = String(text || '').replace(/```zalo-poll\s*([\s\S]*?)```/gi, (full, body) => {
+    try {
+      const obj = JSON.parse(String(body || '').trim());
+      if (obj && typeof obj === 'object' && obj.question && (Array.isArray(obj.options) || typeof obj.options === 'string')) {
+        proposals.push(obj);
+        return '';
+      }
+    } catch {}
+    return full;
+  }).trim();
+  return { text: cleaned, proposals };
+}
+
+export function findGroupThread(groupOrId, list = []) {
+  const raw = String(groupOrId || '').trim();
+  const groups = (list || []).filter((t) => t && t.type === 1);
+  if (!groups.length) return null;
+  if (/^\d{3,30}$/.test(raw)) return groups.find((g) => g.id === raw) || null;
+  const q = normVi(raw).replace(/^nhom\s+/, '').trim();
+  if (!q) return groups.length === 1 ? groups[0] : null;
+  return groups.find((g) => normVi(g.name) === q)
+    || groups.find((g) => normVi(g.name).includes(q))
+    || groups.find((g) => q.includes(normVi(g.name).replace(/^nhom\s+/, '')))
+    || null;
+}
+
+export async function requestCreatePoll(input = {}, reason = 'Tạo bình chọn nhóm Zalo') {
+  if (!readSession()) throw new Error('Chưa đăng nhập Zalo cá nhân');
+  const q = String(input.question || '').trim();
+  if (!q || q.length > 500) throw new Error('Câu hỏi bình chọn trống hoặc quá dài (tối đa 500 ký tự)');
+  const rawOpts = Array.isArray(input.options)
+    ? input.options
+    : String(input.options || '').split(/\r?\n/).map((s) => s.replace(/^[-•*\d.)\s]+/, '').trim());
+  const cleanOpts = [...new Set(rawOpts.map((s) => String(s || '').trim()).filter(Boolean))].slice(0, 10);
+  if (cleanOpts.length < 2) throw new Error('Bình chọn cần ít nhất 2 phương án khác nhau');
+  const list = await threads().catch(() => []);
+  const th = findGroupThread(input.threadId || input.group, list);
+  if (!th) throw new Error('Không tìm thấy nhóm Zalo phù hợp trong danh sách nhóm của bạn');
+  const args = {
+    threadId: th.id,
+    groupName: th.name,
+    question: q,
+    options: cleanOpts,
+    allowMultiChoices: Boolean(input.allowMultiChoices),
+    allowAddNewOption: Boolean(input.allowAddNewOption),
+    isAnonymous: Boolean(input.isAnonymous),
+    hideVotePreview: Boolean(input.hideVotePreview),
+    expiredTime: Number(input.expiredTime) > 0 ? Number(input.expiredTime) : 0,
+    note: String(input.note || '').trim().slice(0, 1000),
+  };
+  const id = O.requestApproval(null, null, 'connector', `${reason}: nhóm ${th.name}`, {
+    connector: 'zalo-personal',
+    action: 'createPoll',
+    summary: `Tạo bình chọn trong nhóm ${th.name}: "${q}"`,
+    args,
+  });
+  return { created: false, approvalId: id, groupName: th.name, args };
+}
+
+export async function createPollNow(args = {}) {
+  const a = await ensureApi();
+  const threadId = String(args.threadId || '').trim();
+  if (!/^\d{3,30}$/.test(threadId)) throw new Error('Mã nhóm Zalo không hợp lệ');
+  const opts = Array.isArray(args.options) ? args.options.map((x) => String(x).trim()).filter(Boolean) : [];
+  if (!String(args.question || '').trim() || opts.length < 2) throw new Error('Thiếu câu hỏi hoặc phương án bình chọn');
+  const poll = await a.createPoll({
+    question: String(args.question).trim(),
+    options: opts,
+    expiredTime: Number(args.expiredTime) > 0 ? Number(args.expiredTime) : 0,
+    allowMultiChoices: Boolean(args.allowMultiChoices),
+    allowAddNewOption: Boolean(args.allowAddNewOption),
+    hideVotePreview: Boolean(args.hideVotePreview),
+    isAnonymous: Boolean(args.isAnonymous),
+  }, threadId);
+  if (args.note && String(args.note).trim()) {
+    await a.sendMessage(String(args.note).trim(), threadId, ThreadType.Group);
+  }
+  audit(null, null, 'system', 'zalo_personal.create_poll', {
+    threadId,
+    pollId: poll?.poll_id || poll?.id || null,
+    options: opts.length,
+  });
+  return poll;
+}
+
+export async function getPollDetail(pollId) {
+  const a = await ensureApi();
+  return a.getPollDetail(Number(pollId) || String(pollId));
 }
 
 // ---------------------------------------------------------------- Trạng thái

@@ -330,9 +330,10 @@ Sau đó trả lời ngắn bằng tiếng Việt mô tả ảnh đã tạo; kh�
       }
     }
     if (res?.ok) {
-      // AI có thể đề xuất điều cần ghi nhớ (khối ```ghi-nho```) và đề xuất ghi Google Sheets (khối ```sheets-ghi```).
+      // AI có thể đề xuất điều cần ghi nhớ (khối ```ghi-nho```), ghi Google Sheets (```sheets-ghi```) và tạo bình chọn Zalo (```zalo-poll```).
       const memRes = MEM.extract(res.text);
       const sheetRes = INT.extractSheetWrites(memRes.text);
+      const pollRes = ZP.extractZaloPollProposals(sheetRes.text);
       const memoryIds = memRes.items.length ? MEM.propose(memRes.items, { agentId: cur.id, sourceChannel: channel, sourceMessageId: turn.sourceId }) : [];
       const sheetApprovalIds = [];
       for (const p of sheetRes.proposals.slice(0, 5)) {
@@ -341,11 +342,23 @@ Sau đó trả lời ngắn bằng tiếng Việt mô tả ảnh đã tạo; kh�
           if (r?.approvalId) sheetApprovalIds.push(r.approvalId);
         } catch {}
       }
-      post(channel, cur.id, sheetRes.text || res.text.trim(), {
+      const zaloPollApprovalIds = [];
+      const pollNotes = [];
+      for (const p of pollRes.proposals.slice(0, 3)) {
+        try {
+          const r = await ZP.requestCreatePoll(p, 'AI đề xuất bình chọn Zalo');
+          if (r?.approvalId) zaloPollApprovalIds.push(r.approvalId);
+        } catch (err) {
+          pollNotes.push(`Không tạo được đề xuất bình chọn Zalo: ${err.message}`);
+        }
+      }
+      const finalText = [pollRes.text || res.text.trim(), ...pollNotes].filter(Boolean).join('\n\n');
+      post(channel, cur.id, finalText, {
         ...turn, agentId: cur.id,
         ...(res.model ? { actualModel: res.model } : {}),
         ...(memoryIds.length ? { memoryIds } : {}),
         ...(sheetApprovalIds.length ? { sheetApprovalIds } : {}),
+        ...(zaloPollApprovalIds.length ? { zaloPollApprovalIds } : {}),
         ...usageMeta(cur, res),
       });
     } else if (res) post(channel, 'system', `${cur.name} không trả lời được: ${res.error}`, { ...turn, agentId: cur.id });

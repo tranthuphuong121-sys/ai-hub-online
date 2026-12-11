@@ -706,6 +706,7 @@ O.onApproval(async (phase, a) => {
       await zaloSendNow(d.args.chat_id, d.args.text);
     }
     else if (d.connector === 'zalo-personal' && d.action === 'sendMessage') await ZP.sendNow(d.args);
+    else if (d.connector === 'zalo-personal' && d.action === 'createPoll') await ZP.createPollNow(d.args);
     else if (d.connector === 'composio') await composioExecuteNow(d.action, d.args);
     else if (d.connector === 'github' && d.action === 'createIssue') {
       if (config('github').level !== 'approve') throw new Error('Quyền GitHub đã thay đổi');

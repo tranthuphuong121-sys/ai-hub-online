@@ -911,7 +911,7 @@ function bubbleHtml(m, channel) {
     if (m.author === 'system') return m.meta?.phase === 'round' ? `<div class="daysep debate-round"><span>${esc(m.content)}</span></div>` : `<div class="bubble sys">${esc(m.content)} <button type="button" class="linkbtn" data-act="del-msg" data-id="${m.id}" title="Xóa dòng này" style="margin-left:6px">×</button></div>`;
     const verdict = m.meta?.phase === 'verdict';
     const conf = m.meta?.confidence ? ` · tin cậy: ${{ high: 'cao', medium: 'trung bình', low: 'thấp' }[m.meta.confidence] || m.meta.confidence}` : '';
-    return `<div class="bubble ${verdict ? 'verdict' : ''} ${m.meta?.compareWinner ? 'cmp-win' : ''}" data-mid="${m.id}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${m.meta?.compareWinner ? ' · <span class="pill ok">Câu trả lời tốt hơn</span>' : ''}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${(m.meta?.sheetApprovalIds || []).length ? `<div class="small" style="margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--accent-soft)"><b>Đề xuất ghi Google Sheets đã sẵn sàng:</b> ${m.meta.sheetApprovalIds.map((id) => `<a href="#/inbox">Phê duyệt #${id}</a>`).join(' · ')}</div>` : ''}${memoryNoteHtml(m.meta?.memoryIds, false)}${msgUsageHtml(m)}<div class="row bubble-tools">${channel !== 'council' ? `<button type="button" class="ghost small" data-reply-msg="${m.id}" title="Trả lời trực tiếp tin nhắn này của ${esc(agentName(m.author))}">Trả lời</button>` : ''}${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}${m.meta?.compareId && !m.meta?.compareWinner ? `<button type="button" class="ghost small" data-act="cmp-vote" data-id="${m.id}" title="Chọn câu trả lời này tốt hơn (tự cộng điểm năng lực cho AI)">Chọn tốt hơn</button>` : ''}<button type="button" class="ghost small" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button>${window.Docx ? `<button type="button" class="ghost small" data-act="export-docx" data-id="${m.id}" title="Tải câu trả lời này thành tệp Word (.docx)">Tải Word</button>` : ''}${/\|.+\|\s*\n\s*\|?\s*:?-{2,}/.test(m.content || '') ? `<button type="button" class="ghost small" data-act="export-csv" data-id="${m.id}" title="Xuất bảng trong tin nhắn này ra Excel (.csv)">Tải Excel</button><button type="button" class="ghost small" data-act="push-sheets" data-id="${m.id}" title="Đẩy bảng trong tin nhắn này lên Google Sheets (qua Phê duyệt)">+ Google Sheets</button>` : ''}<button type="button" class="ghost small" data-act="add-cal" data-id="${m.id}" title="Tạo sự kiện Google Calendar từ tin nhắn này">+ Lịch</button><button type="button" class="ghost small" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div></div>`;
+    return `<div class="bubble ${verdict ? 'verdict' : ''} ${m.meta?.compareWinner ? 'cmp-win' : ''}" data-mid="${m.id}"><div class="by">${av(m.author, 22)} ${esc(agentName(m.author))}${m.meta?.compareWinner ? ' · <span class="pill ok">Câu trả lời tốt hơn</span>' : ''}${verdict ? ' · Kết luận của chủ tọa' : m.meta?.round ? ` · Vòng ${m.meta.round}${DEBATE_ROUND_NAMES[m.meta.round] ? ` – ${DEBATE_ROUND_NAMES[m.meta.round]}` : ''}` : m.meta?.via === 'handoff' ? ' · bán tự động' : ''}${m.meta?.family ? ` · ${esc(m.meta.family)}` : ''}${esc(conf)} <span style="margin-left:auto">${fmtShort(m.created_at)}</span></div>${formatChatText(m.content, channel === 'council')}${(m.meta?.images || []).map((n) => { const u = `/api/chat-images/${encodeURIComponent(n)}?token=${encodeURIComponent(TOKEN)}`; return `<div style="margin-top:8px"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Ảnh do AI tạo" loading="lazy" style="max-width:100%;max-height:420px;border-radius:12px;display:block"></a><a class="small" href="${u}" download="anh-ai-hub${esc(n.slice(n.lastIndexOf('.')))}">Tải ảnh</a></div>`; }).join('')}${m.meta?.approvalId ? '<div><a href="#/inbox">Xem đề xuất trong Phê duyệt</a></div>' : ''}${(m.meta?.sheetApprovalIds || []).length ? `<div class="small" style="margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--accent-soft)"><b>Đề xuất ghi Google Sheets đã sẵn sàng:</b> ${m.meta.sheetApprovalIds.map((id) => `<a href="#/inbox">Phê duyệt #${id}</a>`).join(' · ')}</div>` : ''}${(m.meta?.zaloPollApprovalIds || []).length ? `<div class="small" style="margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--accent-soft)"><b>Đề xuất tạo bình chọn nhóm Zalo đã sẵn sàng:</b> ${m.meta.zaloPollApprovalIds.map((id) => `<a href="#/inbox">Phê duyệt #${id}</a>`).join(' · ')}</div>` : ''}${memoryNoteHtml(m.meta?.memoryIds, false)}${msgUsageHtml(m)}<div class="row bubble-tools">${channel !== 'council' ? `<button type="button" class="ghost small" data-reply-msg="${m.id}" title="Trả lời trực tiếp tin nhắn này của ${esc(agentName(m.author))}">Trả lời</button>` : ''}${window.Voice?.state().supported ? `<button type="button" class="ghost small speak-btn" data-speak="${m.id}" title="Đọc to phát biểu này">Nghe</button>` : ''}${m.meta?.compareId && !m.meta?.compareWinner ? `<button type="button" class="ghost small" data-act="cmp-vote" data-id="${m.id}" title="Chọn câu trả lời này tốt hơn (tự cộng điểm năng lực cho AI)">Chọn tốt hơn</button>` : ''}<button type="button" class="ghost small" data-remember="${m.id}" title="Lưu thành điều cả đội AI ghi nhớ">Ghi nhớ</button>${window.Docx ? `<button type="button" class="ghost small" data-act="export-docx" data-id="${m.id}" title="Tải câu trả lời này thành tệp Word (.docx)">Tải Word</button>` : ''}${/\|.+\|\s*\n\s*\|?\s*:?-{2,}/.test(m.content || '') ? `<button type="button" class="ghost small" data-act="export-csv" data-id="${m.id}" title="Xuất bảng trong tin nhắn này ra Excel (.csv)">Tải Excel</button><button type="button" class="ghost small" data-act="push-sheets" data-id="${m.id}" title="Đẩy bảng trong tin nhắn này lên Google Sheets (qua Phê duyệt)">+ Google Sheets</button>` : ''}<button type="button" class="ghost small" data-act="add-cal" data-id="${m.id}" title="Tạo sự kiện Google Calendar từ tin nhắn này">+ Lịch</button><button type="button" class="ghost small" data-act="del-msg" data-id="${m.id}" title="Xóa tin nhắn này">Xóa</button></div></div>`;
   }
 }
 
@@ -2384,6 +2384,27 @@ function approvalItem(a) {
           <button class="danger" data-act="reject" data-id="${a.id}">Từ chối</button>
         </div></div>`;
     }
+    if (d.connector === 'zalo-personal' && d.action === 'createPoll') {
+      const p = d.args || {};
+      const opts = Array.isArray(p.options) ? p.options : [];
+      const flags = [
+        p.allowMultiChoices ? 'Chọn nhiều phương án' : 'Chọn 1 phương án',
+        p.isAnonymous ? 'Ẩn danh' : 'Hiện tên người chọn',
+        p.allowAddNewOption ? 'Cho thêm lựa chọn' : null,
+      ].filter(Boolean).join(' · ');
+      return `<div class="card" style="box-shadow:none"><div class="row spread"><span><b>${esc(a.title)}</b>${waitTag}</span><span class="pill warn">Bình chọn nhóm Zalo</span></div>
+        <div class="small muted" style="margin:4px 0">Nhóm nhận: <b>${esc(p.groupName || p.threadId || '')}</b> · ${esc(flags)}</div>
+        <div style="margin:8px 0;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg2)">
+          <div><b>Câu hỏi:</b> ${esc(p.question || '')}</div>
+          <ol class="small" style="margin:6px 0 0;padding-left:20px">${opts.map((o) => `<li>${esc(o)}</li>`).join('')}</ol>
+          ${p.note ? `<div class="small muted" style="margin-top:6px">Tin nhắn nhắc kèm theo: "${esc(p.note)}"</div>` : ''}
+        </div>
+        <label>Ghi chú (tùy chọn)</label><input data-note="${a.id}">
+        <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+          <button class="primary" data-act="approve" data-id="${a.id}">Phê duyệt &amp; tạo bình chọn</button>
+          <button class="danger" data-act="reject" data-id="${a.id}">Từ chối</button>
+        </div></div>`;
+    }
   }
   const kindLabel = { connector: 'Gửi ra ngoài', plan: 'Duyệt kế hoạch', final: 'Nghiệm thu cuối', task_start: 'Bắt đầu nhiệm vụ', merge: 'Gộp mã nguồn' }[a.kind] || a.kind;
   return `<div class="card" style="box-shadow:none"><div class="row spread"><b>${esc(a.title)}</b><span class="pill warn">${esc(kindLabel)}</span></div>
@@ -2811,7 +2832,20 @@ async function viewConnectors() {
     ${zpThreads ? (zpThreads.error ? `<div class="small" style="color:var(--bad);margin-top:8px">Lỗi: ${esc(zpThreads.error)}</div>` : `<h3 style="margin-top:12px">Cuộc chat gần đây</h3>
       <form id="zpsend"><label>Gửi tới</label><select name="threadId" required>${zpThreads.map((t) => `<option value="${esc(t.id)}">${t.type === 1 ? '👥 ' : ''}${esc(t.name)}</option>`).join('')}</select>
       <label>Nội dung</label><textarea name="text" maxlength="2000" required placeholder="Tối đa 2000 ký tự — sẽ tạo yêu cầu phê duyệt"></textarea>
-      <div class="row" style="margin-top:8px"><button class="primary">Tạo yêu cầu gửi</button></div></form>`) : ''}
+      <div class="row" style="margin-top:8px"><button class="primary">Tạo yêu cầu gửi</button></div></form>
+      <details style="margin-top:10px"><summary><b>Tạo bình chọn trong nhóm Zalo</b> (luôn cần phê duyệt)</summary>
+        <form id="zppoll" style="margin-top:8px">
+          <label>Nhóm Zalo</label><select name="threadId" required>${zpThreads.filter((t) => t.type === 1).map((t) => `<option value="${esc(t.id)}">👥 ${esc(t.name)}</option>`).join('') || '<option value="">(Chưa có nhóm nào)</option>'}</select>
+          <label>Câu hỏi bình chọn</label><input name="question" maxlength="500" required placeholder="vd: Phương án thi công hôm nay?">
+          <label>Các phương án (mỗi dòng 1 phương án, ít nhất 2 dòng)</label><textarea name="options" rows="3" required placeholder="Phương án 1&#10;Phương án 2"></textarea>
+          <div class="row" style="gap:14px;margin:6px 0;flex-wrap:wrap">
+            <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="allowMultiChoices" style="width:auto"> Cho chọn nhiều phương án</label>
+            <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="isAnonymous" style="width:auto"> Bình chọn ẩn danh</label>
+          </div>
+          <label>Tin nhắn nhắc kèm theo (tùy chọn)</label><input name="note" maxlength="1000" placeholder="vd: Mời các anh em kỹ sư vào bình chọn giúp nhé">
+          <div class="row" style="margin-top:8px"><button class="primary">Tạo yêu cầu bình chọn</button></div>
+        </form>
+      </details>`) : ''}
   </div>
 
   <div class="card leafy"><div class="row spread"><h2 style="margin:0">Composio — 500+ Ứng dụng</h2>${c.configured ? (c.error ? pill('error') : pill('connected')) : pill('unknown', 'Chưa cấu hình')}</div>
@@ -2923,6 +2957,14 @@ function connectorsAfter() {
     (r) => (r.sent ? 'Đã gửi' : `Đã tạo yêu cầu phê duyệt #${r.approvalId}`)));
   sub('#zpsend', (f, b) => act(b, () => api('POST', '/api/connectors/zalo-personal/send', { threadId: f.get('threadId'), text: f.get('text') }),
     (r) => `Đã tạo yêu cầu phê duyệt #${r.approvalId} — vào Phê duyệt để gửi`));
+  sub('#zppoll', (f, b) => act(b, () => api('POST', '/api/connectors/zalo-personal/poll', {
+    threadId: f.get('threadId'),
+    question: f.get('question'),
+    options: String(f.get('options') || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
+    allowMultiChoices: f.get('allowMultiChoices') === 'on',
+    isAnonymous: f.get('isAnonymous') === 'on',
+    note: f.get('note'),
+  }), (r) => `Đã tạo yêu cầu bình chọn #${r.approvalId} cho nhóm ${r.groupName} — vào Phê duyệt để đăng`));
   sub('#gsend', (f, b) => act(b, () => api('POST', '/api/connectors/gmail/send', { to: f.get('to'), subject: f.get('subject'), body: f.get('body') }),
     (r) => `Đã tạo yêu cầu phê duyệt #${r.approvalId} — vào Phê duyệt để gửi`));
   sub('#gfetch', (f, b) => act(b, async () => {

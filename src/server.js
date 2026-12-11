@@ -482,6 +482,7 @@ const routes = [
   ['POST', /^\/api\/connectors\/zalo-personal\/logout$/, () => ZP.logout()],
   ['GET', /^\/api\/connectors\/zalo-personal\/threads$/, (req, m, body, url) => ZP.threads(url.searchParams.get('refresh') === '1')],
   ['POST', /^\/api\/connectors\/zalo-personal\/send$/, (req, m, body) => ZP.requestSend(String(body.threadId || ''), body.text, 'Người dùng gửi Zalo')],
+  ['POST', /^\/api\/connectors\/zalo-personal\/poll$/, (req, m, body) => ZP.requestCreatePoll(body || {}, 'Người dùng tạo bình chọn Zalo')],
   ['POST', /^\/api\/connectors\/composio\/link$/, (req, m, body) => INT.composioLink(String(body.toolkit || ''))],
   ['POST', /^\/api\/connectors\/composio\/execute$/, (req, m, body) => INT.composioExecute(String(body.slug || ''), body.args || {}, body.summary)],
   ['POST', /^\/api\/connectors\/gmail\/send$/, (req, m, body) => INT.gmailSend(body)],
