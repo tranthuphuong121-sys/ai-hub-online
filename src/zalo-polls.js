@@ -17,10 +17,21 @@ export function currentDateLabel(date = new Date()) {
   return `${dd}/${mm}/${date.getFullYear()}`;
 }
 
+export function extractProjectFromGroupName(groupName) {
+  const s = String(groupName || '').trim();
+  if (!s) return '';
+  const m = s.match(/^(?:nội\s*bộ\s*đa|noi\s*bo\s*da|nb\s*đa|nb\s*da|đông\s*á|dong\s*a|đa|da|nhóm|nhom)\s*[_\-–:|]+\s*(.+)$/i);
+  if (m && m[1].trim()) return m[1].trim();
+  const dash = s.match(/^[^_\-–|]{2,20}\s*[_\-–|]\s*(.+)$/);
+  if (dash && dash[1].trim().length >= 3) return dash[1].trim();
+  return s;
+}
+
 export function fillPollPlaceholders(text, vars = {}) {
   const week = String(vars.weekLabel || currentWeekLabel()).trim();
-  const project = String(vars.projectName || '').trim();
   const group = String(vars.groupName || '').trim();
+  const rawProj = String(vars.projectName || '').trim();
+  const project = (rawProj && rawProj !== group) ? rawProj : (extractProjectFromGroupName(group) || rawProj);
   const dateStr = String(vars.dateLabel || currentDateLabel()).trim();
   return String(text || '')
     .replace(/\{du_an\}/gi, project)
@@ -111,10 +122,15 @@ export function deleteTemplate(id) {
 // ---------------------------------------------------------------- Tạo bình chọn & ghi lịch sử
 export async function createPollRequest(input = {}, reason = 'Tạo bình chọn nhóm Zalo') {
   const tpl = input.templateId ? mapTemplate(get('SELECT * FROM zalo_poll_templates WHERE id = ?', String(input.templateId))) : null;
-  const projectName = String(input.projectName ?? '').trim();
   const weekLabel = String(input.weekLabel || currentWeekLabel()).trim();
   const threadId = String(input.threadId || tpl?.threadId || '').trim();
-  const group = String(input.group || input.groupName || tpl?.groupName || '').trim();
+  let group = String(input.group || input.groupName || tpl?.groupName || '').trim();
+  if (!group && threadId) {
+    const matched = ZP.findGroupThread(threadId, await ZP.threads().catch(() => []));
+    if (matched?.name) group = matched.name;
+  }
+  const rawProj = String(input.projectName ?? '').trim();
+  const projectName = (rawProj && rawProj !== group) ? rawProj : (extractProjectFromGroupName(group) || rawProj);
   const rawQuestion = String(input.question || tpl?.question || '').trim();
   const rawOpts = input.options?.length ? normalizeOptions(input.options) : (tpl?.options || []);
   const rawNote = String(input.note ?? tpl?.note ?? '').trim();

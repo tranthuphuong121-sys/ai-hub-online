@@ -61,6 +61,11 @@ test('quản lý mẫu bình chọn, tự điền biến dự án/tuần và so 
     dateLabel: '11/12/2026',
   });
   assert.equal(filled, 'Tiến độ SLP Tiến Du (Tuần 50/2026) ngày 11/12/2026?');
+  assert.equal(ZPOLL.extractProjectFromGroupName('NỘI BỘ ĐA _ DINCO QUYẾT TOÁN'), 'DINCO QUYẾT TOÁN');
+  assert.equal(
+    ZPOLL.fillPollPlaceholders('Tiến độ {du_an} - {tuan}', { groupName: 'NỘI BỘ ĐA _ DINCO QUYẾT TOÁN', weekLabel: 'Tuần 50/2026' }),
+    'Tiến độ DINCO QUYẾT TOÁN - Tuần 50/2026',
+  );
 
   // Giả lập 2 bình chọn của cùng 1 dự án ở Tuần 49 và Tuần 50 để kiểm tra đồng bộ & so sánh tuần
   const t0 = now() - 7 * 86400000;
