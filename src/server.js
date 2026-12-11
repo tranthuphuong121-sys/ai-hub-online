@@ -509,7 +509,7 @@ const routes = [
     templates: ZPOLL.listTemplates(),
     polls: ZPOLL.listPolls({ projectName: url.searchParams.get('project') || '', weekLabel: url.searchParams.get('week') || '' }),
     compare: ZPOLL.compareWeeklyProgress(url.searchParams.get('project') || ''),
-    schedules: SCHED.listSchedules().filter((s) => s.target === 'zalo_poll'),
+    schedules: SCHED.listSchedules().filter((s) => ['zalo_poll', 'zalo_sheets_weekly'].includes(s.target)),
   })],
   ['POST', /^\/api\/zalo-polls$/, (req, m, body) => ZPOLL.createPollRequest(body || {}, 'Tạo bình chọn nhóm Zalo')],
   ['POST', /^\/api\/zalo-polls\/batch$/, (req, m, body) => ZPOLL.createBatchPolls(body || {})],

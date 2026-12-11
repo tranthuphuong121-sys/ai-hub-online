@@ -120,6 +120,17 @@ CREATE TABLE IF NOT EXISTS zalo_polls (
 );
 CREATE INDEX IF NOT EXISTS ix_zalo_polls_proj ON zalo_polls(project_name, created_at);
 CREATE INDEX IF NOT EXISTS ix_zalo_polls_app ON zalo_polls(approval_id);
+CREATE TABLE IF NOT EXISTS zalo_poll_snapshots (
+  id TEXT PRIMARY KEY,
+  zalo_poll_id TEXT NOT NULL,
+  project_name TEXT,
+  group_name TEXT,
+  week_label TEXT NOT NULL,
+  total_votes INTEGER DEFAULT 0,
+  result_json TEXT,
+  synced_at INTEGER NOT NULL,
+  UNIQUE(zalo_poll_id, week_label)
+);
 `);
 
 export const now = () => Date.now();

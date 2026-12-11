@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS schedules (
 )`);
 
 const VALID_FREQ = new Set(['daily', 'weekly', 'hourly', 'once']);
-const VALID_TARGET = new Set(['chat', 'project', 'zalo_poll']);
+const VALID_TARGET = new Set(['chat', 'project', 'zalo_poll', 'zalo_sheets_weekly']);
 
 function parseHm(hm) {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm || '08:00').trim());
@@ -224,6 +224,12 @@ export async function runSchedule(id, manual = false) {
       note = r.autoSent
         ? `Đã đăng thẳng ${r.created.length} bình chọn Zalo${r.errors.length ? ` (${r.errors.length} lỗi)` : ''}`
         : `Đã tạo ${r.created.length} phiếu bình chọn chờ Phê duyệt${r.errors.length ? ` (${r.errors.length} lỗi)` : ''}`;
+    } else if (s.target === 'zalo_sheets_weekly') {
+      const payload = J(s.prompt, {});
+      const r = await ZPOLL.runWeeklyReportToSheetsJob(payload);
+      note = r.autoWritten
+        ? `Đã ghi thẳng ${r.rows} dòng tiến độ lên Google Sheets`
+        : `Đã tạo phiếu ghi ${r.rows} dòng tiến độ lên Google Sheets (#${r.approvalId})`;
     } else {
       const channel = resolveScheduleChannel(s.title, s.id, s.channel);
       const threadId = channel.slice(7);

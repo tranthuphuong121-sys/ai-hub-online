@@ -91,20 +91,29 @@ test('quản lý mẫu bình chọn, tự điền biến dự án/tuần và so 
         { content: 'Chậm nhẹ', votes: 1, voters: [{ dName: 'Hùng' }] },
       ],
     };
-  });
+  }, 'Tuần 50/2026');
+  await ZPOLL.syncPollResult('zp_w50', async () => ({
+    options: [
+      { content: 'Đạt tiến độ', votes: 8, voters: [{ dName: 'Nam' }] },
+      { content: 'Chậm nhẹ', votes: 1, voters: [{ dName: 'Hùng' }] },
+    ],
+  }), 'Tuần 51/2026');
 
   const cmp = ZPOLL.compareWeeklyProgress('SLP Tiến Du');
   assert.equal(cmp.projects.length, 1);
-  assert.equal(cmp.projects[0].weeks.length, 2);
+  assert.equal(cmp.projects[0].weeks.length, 3);
   assert.equal(cmp.projects[0].weeks[0].totalVotes, 4);
   assert.equal(cmp.projects[0].weeks[1].totalVotes, 7);
   assert.equal(cmp.projects[0].weeks[1].deltaVotes, 3);
+  assert.equal(cmp.projects[0].weeks[2].totalVotes, 9);
+  assert.equal(cmp.projects[0].weeks[2].deltaVotes, 2);
 
-  const sheetRows = ZPOLL.exportWeeklyProgressRows('SLP Tiến Du');
-  assert.equal(sheetRows.length, 3);
+  const sheetRows = ZPOLL.exportWeeklyProgressRows('SLP Tiến Du', 'Tuần 51/2026');
+  assert.equal(sheetRows.length, 2);
   assert.equal(sheetRows[0][0], 'Dự án');
-  assert.equal(sheetRows[2][4], '7');
-  assert.ok(sheetRows[2][6].includes('Đạt tiến độ: 6'));
+  assert.equal(sheetRows[1][2], 'Tuần 51/2026');
+  assert.equal(sheetRows[1][4], '9');
+  assert.ok(sheetRows[1][6].includes('Đạt tiến độ: 8'));
 
   ZPOLL.deleteTemplate(tpl.id);
   assert.equal(ZPOLL.listTemplates().length, 0);

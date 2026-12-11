@@ -2940,6 +2940,20 @@ async function viewConnectors() {
                   let pl = {};
                   try { pl = JSON.parse(sc.prompt || '{}'); } catch {}
                   const dTxt = (sc.days || []).map((d) => dayName[d] || d).join(', ');
+                  if (sc.target === 'zalo_sheets_weekly') {
+                    return `<div style="padding:6px 8px;border:1px solid var(--line);border-radius:8px;display:grid;gap:6px">
+                      <div class="row spread" style="gap:8px;flex-wrap:wrap">
+                        <div class="small"><b>📊 ${esc(sc.title)}</b> · ${esc(dTxt)} lúc <b>${esc(sc.time_hm)}</b> · Tab <b>${esc(pl.sheetName || 'Tiến độ dự án')}</b> · ${pl.autoWrite ? '<span class="pill ok">Ghi thẳng Sheets</span>' : '<span class="pill warn">Qua Phê duyệt</span>'}
+                          <div class="muted">${sc.enabled ? (sc.next_run_at ? `Chạy kế tiếp: ${fmtTime(sc.next_run_at)}` : 'Đang bật') : 'Đang tạm tắt'}${sc.last_note ? ` · ${esc(sc.last_note)}` : ''}</div>
+                        </div>
+                        <div class="row" style="gap:4px;flex:none">
+                          <button type="button" class="small" data-act="zpoll-sched-run" data-id="${esc(sc.id)}">Chạy ngay</button>
+                          <button type="button" class="small" data-act="zpoll-sched-toggle" data-id="${esc(sc.id)}" data-enabled="${sc.enabled ? '1' : '0'}">${sc.enabled ? 'Tạm tắt' : 'Bật'}</button>
+                          <button type="button" class="small danger" data-act="zpoll-sched-del" data-id="${esc(sc.id)}">Xóa</button>
+                        </div>
+                      </div>
+                    </div>`;
+                  }
                   return `<div style="padding:6px 8px;border:1px solid var(--line);border-radius:8px;display:grid;gap:8px">
                     <div class="row spread" style="gap:8px;flex-wrap:wrap">
                       <div class="small"><b>${esc(sc.title)}</b> · ${esc(dTxt)} lúc <b>${esc(sc.time_hm)}</b> · ${pl.items?.length || 0} nhóm · ${pl.autoSend ? '<span class="pill ok">Đăng thẳng</span>' : '<span class="pill warn">Qua Phê duyệt</span>'}
@@ -2975,11 +2989,22 @@ async function viewConnectors() {
 
             <div class="card" style="box-shadow:none;margin:0;padding:12px">
               <div class="row spread" style="margin-bottom:8px;gap:8px;flex-wrap:wrap"><b>Lịch sử &amp; So sánh tiến độ theo tuần</b><button type="button" class="small" data-act="zpoll-sync-all">Cập nhật kết quả từ Zalo</button></div>
-              <div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">
+              <div class="row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">
                 <input id="zp-sheets-url" value="${esc(localStorage.getItem('aihub_zp_sheets_url') || '')}" placeholder="Dán link Google Sheets (https://docs.google.com/spreadsheets/d/...)" style="flex:2;min-width:220px">
                 <input id="zp-sheets-tab" value="${esc(localStorage.getItem('aihub_zp_sheets_tab') === 'Tiến độ Zalo' || !localStorage.getItem('aihub_zp_sheets_tab') ? 'Tiến độ dự án' : localStorage.getItem('aihub_zp_sheets_tab'))}" placeholder="Tên tab" style="flex:1;min-width:110px">
                 <button type="button" class="small primary" data-act="zpoll-push-sheets">📊 Đẩy lên Google Sheets</button>
               </div>
+              <details style="margin-bottom:10px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px"><summary class="small"><b>📅 Đặt lịch hàng tuần tự đồng bộ bình chọn &amp; đẩy lên Google Sheets</b> (dùng 1 bình chọn cố định cho cả dự án)</summary>
+                <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+                  <div><label>Thứ đẩy hàng tuần</label><select id="zp-sh-day">
+                    <option value="5">Thứ Sáu</option><option value="6">Thứ Bảy</option><option value="1">Thứ Hai</option>
+                    <option value="2">Thứ Ba</option><option value="3">Thứ Tư</option><option value="4">Thứ Năm</option><option value="0">Chủ Nhật</option>
+                  </select></div>
+                  <div><label>Giờ đẩy</label><input id="zp-sh-time" type="time" value="17:00"></div>
+                </div>
+                <label style="display:flex;gap:6px;align-items:center;margin:6px 0"><input type="checkbox" id="zp-sh-autowrite" style="width:auto"> Tự động ghi thẳng lên Google Sheets (không cần chờ Phê duyệt)</label>
+                <div class="row" style="gap:8px"><button type="button" class="small primary" data-act="zpoll-sheets-sched">Đặt lịch đẩy Google Sheets hàng tuần</button></div>
+              </details>
               ${cmpProjects.length ? cmpProjects.map((pr) => `<div style="margin-bottom:12px">
                 <div class="small" style="font-weight:600;margin-bottom:4px">Dự án: ${esc(pr.projectName)}</div>
                 <div class="tablewrap"><table><tr><th>Tuần</th><th>Nhóm</th><th>Câu hỏi</th><th>Tổng phiếu</th><th>Kết quả từng phương án</th><th>Trạng thái</th><th>Thao tác</th></tr>
@@ -4173,7 +4198,7 @@ function bindCommon() {
     }
     if (a === 'zptpl-del') { if (confirm('Xóa mẫu bình chọn này?')) act(el, () => api('DELETE', `/api/zalo-polls/templates/${id}`), 'Đã xóa mẫu'); }
     if (a === 'zppoll-preset-progress') {
-      if ($('#zp-poll-q')) $('#zp-poll-q').value = 'Tiến độ {du_an} ({tuan}) hiện đang ở mức nào?';
+      if ($('#zp-poll-q')) $('#zp-poll-q').value = 'Tiến độ {du_an} hiện đang ở mức nào?';
       if ($('#zp-poll-opts')) {
         $('#zp-poll-opts').value = [
           'Chưa triển khai',
@@ -4200,7 +4225,7 @@ function bindCommon() {
         $('#zp-poll-opts').rows = 10;
       }
       if ($('#zp-poll-multi')) $('#zp-poll-multi').checked = true;
-      if ($('#zp-poll-note')) $('#zp-poll-note').value = 'Mời các anh em kỹ sư bình chọn tiến độ {du_an} ({tuan}).';
+      if ($('#zp-poll-note')) $('#zp-poll-note').value = 'Mời các anh em kỹ sư cập nhật tiến độ {du_an} trên bình chọn này nhé.';
       if ($('#zp-poll-tplname') && !$('#zp-poll-tplname').value) $('#zp-poll-tplname').value = 'Tiến độ dự án (20 mức)';
       toast('Đã nạp mẫu 20 mức tiến độ dự án');
     }
@@ -4234,6 +4259,24 @@ function bindCommon() {
       localStorage.setItem('aihub_zp_sheets_tab', sheetName);
       act(el, () => api('POST', '/api/zalo-polls/push-sheets', { urlOrId, sheetName }),
         (r) => `Đã tạo phiếu ghi Google Sheets #${r.approvalId} — vào Phê duyệt để xem bảng & ghi lên file`);
+    }
+    if (a === 'zpoll-sheets-sched') {
+      const urlOrId = $('#zp-sheets-url')?.value.trim() || '';
+      const sheetName = $('#zp-sheets-tab')?.value.trim() || 'Tiến độ dự án';
+      if (!urlOrId) { toast('Hãy dán link hoặc mã Google Sheets ở ô phía trên trước'); return; }
+      localStorage.setItem('aihub_zp_sheets_url', urlOrId);
+      localStorage.setItem('aihub_zp_sheets_tab', sheetName);
+      const day = Number($('#zp-sh-day')?.value ?? 5);
+      const timeHm = $('#zp-sh-time')?.value || '17:00';
+      const autoWrite = Boolean($('#zp-sh-autowrite')?.checked);
+      act(el, () => api('POST', '/api/schedules', {
+        title: `Đẩy tiến độ Zalo → Google Sheets (${sheetName})`,
+        target: 'zalo_sheets_weekly',
+        frequency: 'weekly',
+        days: [day],
+        time_hm: timeHm,
+        prompt: JSON.stringify({ urlOrId, sheetName, autoWrite }),
+      }), 'Đã đặt lịch hàng tuần đồng bộ bình chọn & đẩy Google Sheets');
     }
     if (a === 'zpoll-sched-create') {
       const selected = Array.from($('#zp-poll-thread-menu')?.querySelectorAll('[data-zp-pick="zp-poll-thread"]') || [])

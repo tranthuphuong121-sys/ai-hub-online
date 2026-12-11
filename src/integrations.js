@@ -273,7 +273,7 @@ export async function composioLink(toolkit) {
   return { url: j.redirect_url, id: j.connected_account_id || j.id };
 }
 
-async function composioExecuteNow(slug, args) {
+export async function composioExecuteNow(slug, args) {
   const key = readSecrets().COMPOSIO_API_KEY;
   if (isConsumerKey(key)) {
     const toolkit = slug.split('_')[0].toLowerCase();

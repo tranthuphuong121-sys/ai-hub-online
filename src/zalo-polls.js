@@ -325,14 +325,31 @@ export function onPollApprovalDecided(approvalId, status, pollDetail = null) {
   return mapPoll(get('SELECT * FROM zalo_polls WHERE id = ?', row.id));
 }
 
-export async function syncPollResult(id, fetcher = ZP.getPollDetail) {
+export function saveWeeklySnapshot(pollRow, norm, weekLabel = currentWeekLabel()) {
+  if (!pollRow?.id) return;
+  const ts = now();
+  run(`INSERT INTO zalo_poll_snapshots (id, zalo_poll_id, project_name, group_name, week_label, total_votes, result_json, synced_at)
+    VALUES (?,?,?,?,?,?,?,?)
+    ON CONFLICT(zalo_poll_id, week_label) DO UPDATE SET
+      project_name = excluded.project_name,
+      group_name = excluded.group_name,
+      total_votes = excluded.total_votes,
+      result_json = excluded.result_json,
+      synced_at = excluded.synced_at`,
+  uid('zps_'), pollRow.id, pollRow.project_name || pollRow.group_name || '', pollRow.group_name || '',
+  weekLabel, Number(norm?.totalVotes || 0), JSON.stringify(norm || {}), ts);
+}
+
+export async function syncPollResult(id, fetcher = ZP.getPollDetail, weekLabel = currentWeekLabel()) {
   const row = get('SELECT * FROM zalo_polls WHERE id = ?', String(id || ''));
   if (!row) throw new Error('Không tìm thấy bình chọn');
   if (!row.poll_id) throw new Error('Bình chọn chưa được đăng lên Zalo (chưa có mã bình chọn)');
   const detail = await fetcher(row.poll_id);
   const norm = normalizePollDetail(detail, J(row.options_json, []));
+  const ts = now();
   run('UPDATE zalo_polls SET result_json = ?, total_votes = ?, last_synced_at = ? WHERE id = ?',
-    JSON.stringify(norm), norm.totalVotes, now(), row.id);
+    JSON.stringify(norm), norm.totalVotes, ts, row.id);
+  saveWeeklySnapshot(row, norm, weekLabel);
   return mapPoll(get('SELECT * FROM zalo_polls WHERE id = ?', row.id));
 }
 
@@ -396,11 +413,37 @@ export function listPolls({ projectName = '', weekLabel = '', limit = 60 } = {})
 
 export function compareWeeklyProgress(projectName = '') {
   const rows = listPolls({ projectName, limit: 200 });
+  const snapRows = all(
+    projectName
+      ? 'SELECT * FROM zalo_poll_snapshots WHERE project_name = ? ORDER BY synced_at ASC'
+      : 'SELECT * FROM zalo_poll_snapshots ORDER BY synced_at ASC',
+    ...(projectName ? [projectName] : []),
+  );
+  const snapByPoll = new Map();
+  for (const s of snapRows) {
+    if (!snapByPoll.has(s.zalo_poll_id)) snapByPoll.set(s.zalo_poll_id, []);
+    snapByPoll.get(s.zalo_poll_id).push(s);
+  }
   const byProj = new Map();
   for (const p of rows) {
     const key = p.projectName || p.groupName || 'Chung';
     if (!byProj.has(key)) byProj.set(key, []);
-    byProj.get(key).push(p);
+    const snaps = snapByPoll.get(p.id);
+    if (snaps?.length) {
+      for (const s of snaps) {
+        const res = J(s.result_json, null);
+        byProj.get(key).push({
+          ...p,
+          weekLabel: s.week_label,
+          totalVotes: Number(s.total_votes || 0),
+          result: res,
+          lastSyncedAt: s.synced_at,
+          createdAt: s.synced_at,
+        });
+      }
+    } else {
+      byProj.get(key).push(p);
+    }
   }
   const projects = [];
   for (const [name, items] of byProj.entries()) {
@@ -426,12 +469,13 @@ export function compareWeeklyProgress(projectName = '') {
   return { currentWeek: currentWeekLabel(), projects };
 }
 
-export function exportWeeklyProgressRows(projectName = '') {
+export function exportWeeklyProgressRows(projectName = '', weekLabel = '') {
   const cmp = compareWeeklyProgress(projectName);
-  const statusMap = { pending: 'Chờ duyệt', active: 'Đang mở', rejected: 'Đã từ chối' };
+  const statusMap = { pending: 'Chờ duyệt', active: 'Đang mở', rejected: 'Đã từ chối', locked: 'Đã khóa' };
   const rows = [['Dự án', 'Nhóm Zalo', 'Tuần', 'Câu hỏi', 'Tổng phiếu', 'Phương án nhiều phiếu nhất', 'Chi tiết kết quả', 'Trạng thái', 'Cập nhật lúc']];
   for (const pr of cmp.projects) {
     for (const w of pr.weeks) {
+      if (weekLabel && w.weekLabel !== weekLabel) continue;
       const detail = (w.options || []).filter((o) => o.votes > 0).map((o) => `${o.content}: ${o.votes}`).join('; ') || 'Chưa có phiếu';
       const ts = w.lastSyncedAt ? new Date(w.lastSyncedAt).toLocaleString('vi-VN', { hour12: false }) : '—';
       rows.push([
@@ -450,7 +494,7 @@ export function exportWeeklyProgressRows(projectName = '') {
   return rows;
 }
 
-export async function pushWeeklyProgressToSheets({ urlOrId = '', spreadsheetId = '', sheetName = 'Tiến độ Zalo', projectName = '', syncFirst = true } = {}) {
+export async function pushWeeklyProgressToSheets({ urlOrId = '', spreadsheetId = '', sheetName = 'Tiến độ dự án', projectName = '', weekLabel = '', syncFirst = true, autoWrite = false } = {}) {
   const raw = String(urlOrId || spreadsheetId || '').trim();
   const idMatch = /\/spreadsheets\/d\/([a-zA-Z0-9_-]{10,})/.exec(raw);
   const sid = idMatch ? idMatch[1] : raw;
@@ -458,7 +502,7 @@ export async function pushWeeklyProgressToSheets({ urlOrId = '', spreadsheetId =
   if (syncFirst) {
     await syncAllActivePolls().catch(() => {});
   }
-  const rows = exportWeeklyProgressRows(projectName);
+  const rows = exportWeeklyProgressRows(projectName, weekLabel);
   if (rows.length <= 1) throw new Error('Chưa có dữ liệu bình chọn nào để đẩy lên Google Sheets');
   let tab = String(sheetName || 'Tiến độ dự án').trim().replace(/^'+|'+$/g, '') || 'Tiến độ dự án';
   try {
@@ -478,11 +522,32 @@ export async function pushWeeklyProgressToSheets({ urlOrId = '', spreadsheetId =
   } catch (e) {
     if (e.message?.includes('Không tìm thấy tab')) throw e;
   }
-  return INT.sheetsProposeWrite({
+  if (autoWrite) {
+    await INT.composioExecuteNow('GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND', {
+      spreadsheetId: sid,
+      range: `'${tab}'!A:I`,
+      valueInputOption: 'USER_ENTERED',
+      values: rows,
+    });
+    return { executed: true, autoWritten: true, rows: rows.length - 1, tab };
+  }
+  const res = INT.sheetsProposeWrite({
     action: 'append',
     spreadsheetId: sid,
     range: `'${tab}'!A:I`,
     values: rows,
-    summary: `Cập nhật tiến độ bình chọn Zalo (${rows.length - 1} dòng) lên Google Sheets (${tab})`,
+    summary: `Cập nhật tiến độ bình chọn Zalo (${rows.length - 1} dòng${weekLabel ? ` - ${weekLabel}` : ''}) lên Google Sheets (${tab})`,
+  });
+  return { ...res, rows: rows.length - 1, tab };
+}
+
+export async function runWeeklyReportToSheetsJob(payload = {}) {
+  return pushWeeklyProgressToSheets({
+    urlOrId: payload.urlOrId,
+    spreadsheetId: payload.spreadsheetId,
+    sheetName: payload.sheetName || 'Tiến độ dự án',
+    weekLabel: currentWeekLabel(),
+    syncFirst: true,
+    autoWrite: Boolean(payload.autoWrite),
   });
 }
