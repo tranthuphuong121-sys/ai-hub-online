@@ -3006,26 +3006,29 @@ async function viewConnectors() {
                 <label style="display:flex;gap:6px;align-items:center;margin:6px 0"><input type="checkbox" id="zp-sh-autowrite" style="width:auto"> Tự động ghi thẳng lên Google Sheets (không cần chờ Phê duyệt)</label>
                 <div class="row" style="gap:8px"><button type="button" class="small primary" data-act="zpoll-sheets-sched">Đặt lịch đẩy Google Sheets hàng tuần</button></div>
               </details>
-              ${cmpProjects.length ? cmpProjects.map((pr) => `<div style="margin-bottom:12px">
-                <div class="small" style="font-weight:600;margin-bottom:4px">Dự án: ${esc(pr.projectName)}</div>
-                <div class="tablewrap"><table><tr><th>Tuần</th><th>Nhóm</th><th>Câu hỏi</th><th>Tổng phiếu</th><th>Kết quả từng phương án</th><th>Trạng thái</th><th>Thao tác</th></tr>
-                ${pr.weeks.map((w) => {
-                  const delta = w.deltaVotes == null ? '' : (w.deltaVotes > 0 ? ` <span style="color:var(--ok)">(+${w.deltaVotes})</span>` : (w.deltaVotes < 0 ? ` <span style="color:var(--bad)">(${w.deltaVotes})</span>` : ' (0)'));
-                  const optSummary = (w.options || []).map((o) => `${esc(o.content)}: <b>${o.votes}</b>`).join(' · ');
-                  return `<tr>
-                    <td class="small"><b>${esc(w.weekLabel)}</b></td>
-                    <td class="small">${esc(w.groupName)}</td>
-                    <td class="small">${esc(w.question)}</td>
-                    <td class="small"><b>${w.totalVotes}</b>${delta}</td>
-                    <td class="small">${optSummary || '—'}</td>
-                    <td class="small">${esc(statusLabel[w.status] || w.status)}</td>
-                    <td class="small"><div class="row" style="gap:4px;flex-wrap:wrap">
-                      <button type="button" class="small" data-act="zpoll-clone" data-id="${esc(w.id)}" title="Nhân bản bình chọn này sang tuần hiện tại">Nhân bản tuần mới</button>
-                      <button type="button" class="small" data-act="zpoll-recreate" data-id="${esc(w.id)}" title="Sửa nội dung &amp; tạo lại bình chọn (Zalo không cho sửa chữ bình chọn đã đăng)">✎ Sửa &amp; tạo lại</button>
-                      ${w.status === 'active' ? `<button type="button" class="small" data-act="zpoll-add-opt" data-id="${esc(w.id)}" title="Thêm phương án mới vào bình chọn đang mở trên Zalo">+ Thêm phương án</button><button type="button" class="small" data-act="zpoll-sync" data-id="${esc(w.id)}">Cập nhật</button>` : ''}
-                    </div></td>
-                  </tr>`;
-                }).join('')}</table></div>
+              ${cmpProjects.length ? cmpProjects.map((pr) => `<div style="margin-bottom:10px;padding:8px;border:1px solid var(--line);border-radius:8px">
+                <div class="small" style="font-weight:600;margin-bottom:6px">${esc(pr.projectName)}</div>
+                <div style="display:grid;gap:6px">${pr.weeks.map((w) => {
+                  const delta = w.deltaVotes == null ? '' : (w.deltaVotes > 0 ? ` <span style="color:var(--ok)">(+${w.deltaVotes})</span>` : (w.deltaVotes < 0 ? ` <span style="color:var(--bad)">(${w.deltaVotes})</span>` : ''));
+                  const voted = (w.options || []).filter((o) => o.votes > 0);
+                  const votedTxt = voted.length
+                    ? voted.map((o) => `<span class="pill ok">${esc(o.content)}: <b>${o.votes}</b></span>`).join(' ')
+                    : '<span class="muted">Chưa có phiếu</span>';
+                  return `<div class="small" style="padding:6px 8px;background:var(--bg2);border-radius:6px">
+                    <div class="row spread" style="gap:6px;flex-wrap:wrap">
+                      <span><b>${esc(w.weekLabel)}</b> · ${esc(statusLabel[w.status] || w.status)}</span>
+                      <span>Tổng: <b>${w.totalVotes}</b>${delta}</span>
+                    </div>
+                    <div class="muted" style="margin:3px 0">${esc(w.question)}</div>
+                    <div class="row" style="gap:4px;flex-wrap:wrap;margin:4px 0">${votedTxt}</div>
+                    ${(w.options || []).length ? `<details style="margin:2px 0 4px"><summary class="muted" style="cursor:pointer">Xem đủ ${(w.options || []).length} mức</summary><div class="muted" style="margin-top:4px">${(w.options || []).map((o) => `${esc(o.content)}: <b>${o.votes}</b>`).join(' · ')}</div></details>` : ''}
+                    <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">
+                      ${w.status === 'active' ? `<button type="button" class="small" data-act="zpoll-sync" data-id="${esc(w.id)}">Cập nhật</button><button type="button" class="small" data-act="zpoll-add-opt" data-id="${esc(w.id)}">+ Phương án</button>` : ''}
+                      <button type="button" class="small" data-act="zpoll-clone" data-id="${esc(w.id)}">Nhân bản</button>
+                      <button type="button" class="small" data-act="zpoll-recreate" data-id="${esc(w.id)}">✎ Sửa &amp; tạo lại</button>
+                    </div>
+                  </div>`;
+                }).join('')}</div>
               </div>`).join('') : '<div class="small muted">Chưa có bình chọn nào được tạo.</div>'}
             </div>
           </div>`;
