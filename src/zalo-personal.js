@@ -360,7 +360,7 @@ export async function requestCreatePoll(input = {}, reason = 'Tạo bình chọn
   const rawOpts = Array.isArray(input.options)
     ? input.options
     : String(input.options || '').split(/\r?\n/).map((s) => s.replace(/^[-•*\d.)\s]+/, '').trim());
-  const cleanOpts = [...new Set(rawOpts.map((s) => String(s || '').trim()).filter(Boolean))].slice(0, 10);
+  const cleanOpts = [...new Set(rawOpts.map((s) => String(s || '').trim()).filter(Boolean))].slice(0, 30);
   if (cleanOpts.length < 2) throw new Error('Bình chọn cần ít nhất 2 phương án khác nhau');
   const list = await threads().catch(() => []);
   const th = findGroupThread(input.threadId || input.group, list);
@@ -392,15 +392,31 @@ export async function createPollNow(args = {}) {
   if (!/^\d{3,30}$/.test(threadId)) throw new Error('Mã nhóm Zalo không hợp lệ');
   const opts = Array.isArray(args.options) ? args.options.map((x) => String(x).trim()).filter(Boolean) : [];
   if (!String(args.question || '').trim() || opts.length < 2) throw new Error('Thiếu câu hỏi hoặc phương án bình chọn');
-  const poll = await a.createPoll({
+  const basePayload = {
     question: String(args.question).trim(),
-    options: opts,
     expiredTime: Number(args.expiredTime) > 0 ? Number(args.expiredTime) : 0,
     allowMultiChoices: Boolean(args.allowMultiChoices),
     allowAddNewOption: Boolean(args.allowAddNewOption),
     hideVotePreview: Boolean(args.hideVotePreview),
     isAnonymous: Boolean(args.isAnonymous),
-  }, threadId);
+  };
+  let poll;
+  try {
+    poll = await a.createPoll({ ...basePayload, options: opts }, threadId);
+  } catch (err) {
+    if (opts.length <= 10 || typeof a.addPollOptions !== 'function') throw err;
+    poll = await a.createPoll({ ...basePayload, options: opts.slice(0, 10) }, threadId);
+  }
+  const createdCount = Array.isArray(poll?.options) ? poll.options.length : opts.length;
+  const pollId = poll?.poll_id || poll?.id;
+  if (pollId && createdCount < opts.length && typeof a.addPollOptions === 'function') {
+    const rest = opts.slice(createdCount);
+    for (let i = 0; i < rest.length; i += 10) {
+      try {
+        poll = await a.addPollOptions({ pollId: Number(pollId) || pollId, options: rest.slice(i, i + 10) });
+      } catch {}
+    }
+  }
   if (args.note && String(args.note).trim()) {
     await a.sendMessage(String(args.note).trim(), threadId, ThreadType.Group);
   }

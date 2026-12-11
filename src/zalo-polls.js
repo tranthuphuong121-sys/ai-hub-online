@@ -49,7 +49,7 @@ export function normalizeOptions(options) {
   const raw = Array.isArray(options)
     ? options
     : String(options || '').split(/\r?\n/).map((s) => s.replace(/^[-•*\d.)\s]+/, '').trim());
-  return [...new Set(raw.map((s) => String(s || '').trim()).filter(Boolean))].slice(0, 10);
+  return [...new Set(raw.map((s) => String(s || '').trim()).filter(Boolean))].slice(0, 30);
 }
 
 const mapTemplate = (r) => r && ({

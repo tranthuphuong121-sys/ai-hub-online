@@ -441,8 +441,25 @@ const routes = [
     if (a.status !== 'pending') throw new Error('Mục phê duyệt này đã được xử lý');
     if (a.kind !== 'connector') throw new Error('Chỉ hỗ trợ chỉnh sửa trực tiếp đề xuất dữ liệu bảng');
     const d = JSON.parse(a.detail || '{}');
+    if (d.connector === 'zalo-personal' && d.action === 'createPoll') {
+      const q = String(body?.question ?? d.args?.question ?? '').trim();
+      const opts = ZPOLL.normalizeOptions(body?.options ?? d.args?.options ?? []);
+      if (!q || q.length > 500) throw new Error('Câu hỏi bình chọn trống hoặc quá dài');
+      if (opts.length < 2) throw new Error('Cần ít nhất 2 phương án');
+      const allowMultiChoices = body?.allowMultiChoices !== undefined ? Boolean(body.allowMultiChoices) : Boolean(d.args?.allowMultiChoices);
+      const isAnonymous = body?.isAnonymous !== undefined ? Boolean(body.isAnonymous) : Boolean(d.args?.isAnonymous);
+      const note = body?.note !== undefined ? String(body.note).trim().slice(0, 1000) : String(d.args?.note || '');
+      d.summary = `Tạo bình chọn trong nhóm ${d.args?.groupName || ''}: "${q}"`;
+      d.args = { ...(d.args || {}), question: q, options: opts, allowMultiChoices, isAnonymous, note };
+      run('UPDATE approvals SET detail = ? WHERE id = ?', JSON.stringify(d), id);
+      run('UPDATE zalo_polls SET question=?, options_json=?, allow_multi=?, is_anonymous=?, note=? WHERE approval_id=?',
+        q, JSON.stringify(opts), allowMultiChoices, isAnonymous, note, id);
+      audit(a.project_id || null, a.task_id || null, 'user', 'approval.edit', { id, kind: 'zalo_poll', options: opts.length });
+      emit('approval', { id });
+      return { ok: true, id };
+    }
     if (d.connector !== 'composio' || !['GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND', 'GOOGLESHEETS_SPREADSHEETS_VALUES_UPDATE'].includes(d.action)) {
-      throw new Error('Chỉ hỗ trợ chỉnh sửa đề xuất ghi Google Sheets');
+      throw new Error('Chỉ hỗ trợ chỉnh sửa đề xuất ghi Google Sheets hoặc bình chọn Zalo');
     }
     const nextTitle = body?.title !== undefined ? String(body.title).trim().slice(0, 200) || a.title : a.title;
     const nextRange = body?.range !== undefined ? String(body.range).trim() : (d.args?.range || '');

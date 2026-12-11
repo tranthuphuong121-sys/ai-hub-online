@@ -2392,16 +2392,30 @@ function approvalItem(a) {
         p.isAnonymous ? 'Ẩn danh' : 'Hiện tên người chọn',
         p.allowAddNewOption ? 'Cho thêm lựa chọn' : null,
       ].filter(Boolean).join(' · ');
-      return `<div class="card" style="box-shadow:none"><div class="row spread"><span><b>${esc(a.title)}</b>${waitTag}</span><span class="pill warn">Bình chọn nhóm Zalo</span></div>
+      return `<div class="card" style="box-shadow:none" data-zpoll-card="${a.id}"><div class="row spread"><span><b>${esc(a.title)}</b>${waitTag}</span><span class="pill warn">Bình chọn nhóm Zalo</span></div>
         <div class="small muted" style="margin:4px 0">Nhóm nhận: <b>${esc(p.groupName || p.threadId || '')}</b> · ${esc(flags)}</div>
-        <div style="margin:8px 0;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg2)">
+        <div data-zpoll-view="${a.id}" style="margin:8px 0;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg2)">
           <div><b>Câu hỏi:</b> ${esc(p.question || '')}</div>
           <ol class="small" style="margin:6px 0 0;padding-left:20px">${opts.map((o) => `<li>${esc(o)}</li>`).join('')}</ol>
           ${p.note ? `<div class="small muted" style="margin-top:6px">Tin nhắn nhắc kèm theo: "${esc(p.note)}"</div>` : ''}
         </div>
+        <div data-zpoll-editor="${a.id}" hidden style="margin:8px 0;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg2)">
+          <label>Câu hỏi bình chọn</label><input data-zpe-q="${a.id}" value="${esc(p.question || '')}" maxlength="500">
+          <label>Các phương án (mỗi dòng 1 phương án)</label><textarea data-zpe-opts="${a.id}" rows="${Math.min(12, Math.max(4, opts.length))}">${esc(opts.join('\n'))}</textarea>
+          <div class="row" style="gap:14px;margin:6px 0;flex-wrap:wrap">
+            <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" data-zpe-multi="${a.id}" ${p.allowMultiChoices ? 'checked' : ''} style="width:auto"> Cho chọn nhiều phương án</label>
+            <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" data-zpe-anon="${a.id}" ${p.isAnonymous ? 'checked' : ''} style="width:auto"> Bình chọn ẩn danh</label>
+          </div>
+          <label>Tin nhắn nhắc kèm theo (tùy chọn)</label><input data-zpe-note="${a.id}" value="${esc(p.note || '')}" maxlength="1000">
+          <div class="row" style="gap:6px;margin-top:8px">
+            <button type="button" class="primary small" data-act="zpe-save" data-id="${a.id}">Lưu thay đổi</button>
+            <button type="button" class="ghost small" data-act="zpe-cancel" data-id="${a.id}">Hủy</button>
+          </div>
+        </div>
         <label>Ghi chú (tùy chọn)</label><input data-note="${a.id}">
         <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
           <button class="primary" data-act="approve" data-id="${a.id}">Phê duyệt &amp; tạo bình chọn</button>
+          <button type="button" class="ghost" data-act="zpe-open" data-id="${a.id}">✎ Sửa nội dung</button>
           <button class="danger" data-act="reject" data-id="${a.id}">Từ chối</button>
         </div></div>`;
     }
@@ -2866,7 +2880,8 @@ async function viewConnectors() {
           const statusLabel = { pending: 'Chờ duyệt', active: 'Đang mở', rejected: 'Đã từ chối' };
           return `<div style="margin-top:10px;display:grid;gap:12px">
             <form id="zppoll" class="card" style="box-shadow:none;margin:0;padding:12px">
-              <div class="row spread" style="margin-bottom:6px"><b>Tạo bình chọn mới / Lưu làm mẫu</b><span class="small muted">Hỗ trợ biến: <span class="mono">{tuan}</span>, <span class="mono">{ngay}</span>, <span class="mono">{nhom}</span></span></div>
+              <div class="row spread" style="margin-bottom:6px;gap:8px;flex-wrap:wrap"><b>Tạo bình chọn mới / Lưu làm mẫu</b><button type="button" class="small" data-act="zppoll-preset-progress">📋 Nạp mẫu: Tiến độ dự án (4 nhóm I–IV)</button></div>
+              <div class="small muted" style="margin-bottom:6px">Hỗ trợ biến: <span class="mono">{du_an}</span>, <span class="mono">{tuan}</span>, <span class="mono">{ngay}</span>, <span class="mono">{nhom}</span></div>
               <label>Nhóm Zalo (gõ để tìm và chọn nhiều nhóm)</label>${zpPickerHtml('zp-poll-thread', groups, 'Gõ tên nhóm Zalo…')}
               <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">
                 <div><label>Tuần báo cáo</label><input name="weekLabel" id="zp-poll-week" value="${esc(curWeek)}" placeholder="vd: Tuần 50/2026"></div>
@@ -3991,6 +4006,23 @@ function bindCommon() {
     }, null, false);
     if (a === 'canceltask') { if (!confirm('Hủy nhiệm vụ này?')) return; act(el, () => api('POST', `/api/tasks/${id}/cancel`).then(() => el.closest('dialog').close())); }
     if (a === 'approve' || a === 'reject') act(el, () => api('POST', `/api/approvals/${id}`, { decision: a, note: $(`[data-note="${id}"]`)?.value || '' }), a === 'approve' ? 'Đã phê duyệt' : 'Đã từ chối');
+    if (a === 'zpe-open') {
+      $(`[data-zpoll-view="${id}"]`).hidden = true;
+      $(`[data-zpoll-editor="${id}"]`).hidden = false;
+    }
+    if (a === 'zpe-cancel') {
+      $(`[data-zpoll-editor="${id}"]`).hidden = true;
+      $(`[data-zpoll-view="${id}"]`).hidden = false;
+    }
+    if (a === 'zpe-save') {
+      act(el, () => api('PATCH', `/api/approvals/${id}`, {
+        question: $(`[data-zpe-q="${id}"]`)?.value.trim() || '',
+        options: $(`[data-zpe-opts="${id}"]`)?.value || '',
+        allowMultiChoices: Boolean($(`[data-zpe-multi="${id}"]`)?.checked),
+        isAnonymous: Boolean($(`[data-zpe-anon="${id}"]`)?.checked),
+        note: $(`[data-zpe-note="${id}"]`)?.value || '',
+      }), 'Đã lưu chỉnh sửa bình chọn');
+    }
     if (a === 'se-open') {
       const v = $(`[data-sheet-view="${id}"]`), ed = $(`[data-sheet-editor="${id}"]`);
       if (v && ed) { v.hidden = true; ed.hidden = false; }
@@ -4081,6 +4113,38 @@ function bindCommon() {
       }
     }
     if (a === 'zptpl-del') { if (confirm('Xóa mẫu bình chọn này?')) act(el, () => api('DELETE', `/api/zalo-polls/templates/${id}`), 'Đã xóa mẫu'); }
+    if (a === 'zppoll-preset-progress') {
+      if ($('#zp-poll-q')) $('#zp-poll-q').value = 'Tiến độ {du_an} ({tuan}) hiện đang ở mức nào?';
+      if ($('#zp-poll-opts')) {
+        $('#zp-poll-opts').value = [
+          'Chưa triển khai',
+          'Đang chuẩn bị, tập kết vật tư',
+          'Thi công dưới 25%',
+          'Thi công 25–49%',
+          'Thi công 50–74%',
+          'Thi công 75–99%',
+          'Hoàn thành thi công 100%',
+          'Đang nghiệm thu',
+          'Đã nghiệm thu',
+          'Đã bàn giao',
+          'Đang lập hồ sơ thanh toán',
+          'Đã gửi hồ sơ – Chờ duyệt',
+          'Đã duyệt hồ sơ thanh toán',
+          'Đã xuất hóa đơn',
+          'Chờ thanh toán',
+          'Đã thanh toán một phần',
+          'Đã thanh toán đủ (chưa gồm giữ lại)',
+          'Đang quyết toán / Bảo hành',
+          'Hoàn tất toàn bộ dự án',
+          'Có vướng mắc / Chậm tiến độ',
+        ].join('\n');
+        $('#zp-poll-opts').rows = 10;
+      }
+      if ($('#zp-poll-multi')) $('#zp-poll-multi').checked = true;
+      if ($('#zp-poll-note')) $('#zp-poll-note').value = 'Mời các anh em kỹ sư bình chọn tiến độ {du_an} ({tuan}).';
+      if ($('#zp-poll-tplname') && !$('#zp-poll-tplname').value) $('#zp-poll-tplname').value = 'Tiến độ dự án (20 mức)';
+      toast('Đã nạp mẫu 20 mức tiến độ dự án');
+    }
     if (a === 'zpoll-clone') act(el, () => api('POST', `/api/zalo-polls/${id}/clone`, {}), (r) => `Đã nhân bản sang ${r.record?.weekLabel || 'tuần mới'} — vào Phê duyệt #${r.approvalId}`);
     if (a === 'zpoll-sync') act(el, () => api('POST', `/api/zalo-polls/${id}/sync`, {}), 'Đã cập nhật kết quả bình chọn');
     if (a === 'zpoll-sync-all') act(el, () => api('POST', '/api/zalo-polls/sync-all', {}), (r) => `Đã cập nhật ${r.synced?.length || 0} bình chọn`);
