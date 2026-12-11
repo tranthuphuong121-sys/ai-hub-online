@@ -363,6 +363,8 @@ const routes = [
   }],
   ['GET', /^\/api\/workspace-grants$/, (req) => { CW.localOnly(req); return CW.listGrants(); }],
   ['DELETE', /^\/api\/workspace-grants\/(\d+)$/, (req, m) => { CW.localOnly(req); return CW.revokeGrant(Number(m[1])); }],
+  ['GET', /^\/api\/fs\/browse$/, (req, m, body, url) => { CW.localOnly(req); return CW.browseLocalDirs(url.searchParams.get('dir') || ''); }],
+  ['POST', /^\/api\/fs\/mkdir$/, (req, m, body) => { CW.localOnly(req); return CW.createLocalDir(body?.parent, body?.name); }],
   ['POST', /^\/api\/projects\/pick-folder$/, (req) => { CW.localOnly(req); return CW.pickFolderDialog('AI Hub - Chọn thư mục dự án trên máy'); }],
   ['POST', /^\/api\/projects$/, async (req, m, body) => {
     if (!body.goal?.trim()) throw new Error('Cần nhập mục tiêu');

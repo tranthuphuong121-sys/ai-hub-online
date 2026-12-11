@@ -65,6 +65,47 @@ export async function pickWorkspace() {
   return res.path ? registerWorkspace(res.path) : { cancelled: true };
 }
 
+// Duyệt thư mục cục bộ ngay trên giao diện trình duyệt (không phụ thuộc hộp thoại WinForms dễ bị ẩn)
+export function browseLocalDirs(dirPath = '') {
+  const raw = String(dirPath || '').trim();
+  if (!raw) {
+    if (process.platform === 'win32') {
+      const drives = [];
+      for (let code = 67; code <= 90; code++) {
+        const letter = String.fromCharCode(code);
+        const root = `${letter}:\\`;
+        try { if (fs.existsSync(root)) drives.push({ name: `Ổ ${letter}:\\`, path: root }); } catch {}
+      }
+      return { current: '', parent: '', dirs: drives };
+    }
+    return browseLocalDirs('/');
+  }
+  if (!path.isAbsolute(raw)) throw new Error('Cần đường dẫn tuyệt đối');
+  const real = fs.realpathSync.native(raw);
+  if (!fs.statSync(real).isDirectory()) throw new Error('Đường dẫn không phải thư mục');
+  const SKIP = new Set(['$RECYCLE.BIN', 'System Volume Information', 'Recovery', 'node_modules']);
+  let entries = [];
+  try {
+    entries = fs.readdirSync(real, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && !d.name.startsWith('.') && !SKIP.has(d.name))
+      .map((d) => ({ name: d.name, path: path.join(real, d.name) }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+  } catch (e) {
+    throw new Error(`Không mở được thư mục: ${e.message}`);
+  }
+  const parent = path.dirname(real);
+  return { current: real, parent: parent === real ? '' : parent, dirs: entries.slice(0, 300) };
+}
+
+export function createLocalDir(parentDir, name) {
+  const cleanName = String(name || '').trim().replace(/[<>:"/\\|?*]+/g, '');
+  if (!cleanName) throw new Error('Tên thư mục không hợp lệ');
+  const realParent = fs.realpathSync.native(String(parentDir || '').trim());
+  const target = path.join(realParent, cleanName);
+  fs.mkdirSync(target, { recursive: true });
+  return { ok: true, path: target };
+}
+
 export function openWorkspace(id) {
   if (process.platform !== 'win32') throw new Error('Nút mở thư mục yêu cầu Windows Explorer');
   const child = spawn('explorer.exe', [workspace(id).root], { detached: true, stdio: 'ignore' });

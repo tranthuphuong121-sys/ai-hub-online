@@ -2060,6 +2060,68 @@ async function chatLive(ev) {
 // =====================================================================================
 // DỰ ÁN
 // =====================================================================================
+function openFolderBrowser(initialDir, onPick) {
+  let dlg = $('#folder-picker-dlg');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'folder-picker-dlg';
+    document.body.appendChild(dlg);
+  }
+  let curDir = initialDir || '';
+  const renderDir = async (targetDir) => {
+    try {
+      const data = await api('GET', `/api/fs/browse?dir=${encodeURIComponent(targetDir || '')}`);
+      curDir = data.current || '';
+      dlg.innerHTML = `<div style="min-width:min(520px,90vw);max-width:620px">
+        <div class="row spread" style="margin-bottom:8px"><h3 style="margin:0">Chọn thư mục trên máy</h3><button type="button" class="ghost small" id="fp-close">×</button></div>
+        <div class="row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">
+          <button type="button" class="ghost small" id="fp-drives">Ổ đĩa</button>
+          ${curDir ? `<button type="button" class="ghost small" id="fp-up">⬆ Lên 1 cấp</button><button type="button" class="ghost small" id="fp-mkdir">+ Thư mục mới</button>` : ''}
+          <span class="small mono muted" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(curDir)}">${curDir ? esc(curDir) : 'Chọn ổ đĩa…'}</span>
+        </div>
+        <div id="fp-list" style="max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px">
+          ${data.dirs.length ? data.dirs.map((d) => `<button type="button" class="ghost" data-fp-go="${esc(d.path)}" style="width:100%;justify-content:flex-start;text-align:left;padding:6px 10px;border:0;border-bottom:1px dashed var(--line);border-radius:6px">📁 ${esc(d.name)}</button>`).join('') : '<div class="small muted" style="padding:12px">Thư mục này chưa có thư mục con nào.</div>'}
+        </div>
+        <div class="row spread" style="margin-top:10px;gap:8px">
+          <span class="small muted">${curDir ? 'Bấm thư mục để mở, hoặc bấm nút bên phải để chọn.' : 'Chọn một ổ đĩa để mở.'}</span>
+          <div class="row" style="gap:6px">
+            <button type="button" class="ghost small" id="fp-cancel">Hủy</button>
+            <button type="button" class="primary small" id="fp-select" ${curDir ? '' : 'disabled'}>Chọn thư mục này</button>
+          </div>
+        </div>
+      </div>`;
+      dlg.querySelector('#fp-close').onclick = () => dlg.close();
+      dlg.querySelector('#fp-cancel').onclick = () => dlg.close();
+      dlg.querySelector('#fp-drives').onclick = () => renderDir('');
+      const upBtn = dlg.querySelector('#fp-up');
+      if (upBtn) upBtn.onclick = () => renderDir(data.parent || '');
+      const mkBtn = dlg.querySelector('#fp-mkdir');
+      if (mkBtn) mkBtn.onclick = async () => {
+        const nm = prompt('Tên thư mục mới:');
+        if (!nm || !nm.trim()) return;
+        try {
+          const r = await api('POST', '/api/fs/mkdir', { parent: curDir, name: nm.trim() });
+          if (r?.path) renderDir(r.path);
+        } catch (e) { toast(`Lỗi tạo thư mục: ${e.message}`); }
+      };
+      dlg.querySelector('#fp-select').onclick = () => {
+        if (!curDir) return;
+        dlg.close();
+        onPick?.(curDir);
+      };
+      dlg.querySelector('#fp-list').onclick = (e) => {
+        const b = e.target.closest('[data-fp-go]');
+        if (b) renderDir(b.dataset.fpGo);
+      };
+    } catch (e) {
+      if (targetDir) renderDir('');
+      else toast(`Lỗi duyệt thư mục: ${e.message}`);
+    }
+  };
+  if (!dlg.open) dlg.showModal();
+  renderDir(curDir);
+}
+
 async function viewProjects() {
   const ps = await api('GET', '/api/projects');
   const connected = AGENTS.filter((a) => a.usable && a.kind !== 'manual').length;
@@ -3632,10 +3694,11 @@ function bindCommon() {
       act(el, () => api('POST', `/api/tasks/${id}/retry`, { reviewOnly: true }).then(() => el.closest('dialog').close()), 'Đã xếp hàng nghiệm thu đầu ra');
     }
     if (a === 'android-check') act(el, async () => showAndroidCheck(await api('GET', '/api/system/android-build')), null, false);
-    if (a === 'pick-proj-dir') act(el, async () => {
-      const r = await api('POST', '/api/projects/pick-folder', {});
-      if (r?.path) { const inp = $('#newp-dir'); if (inp) inp.value = r.path; toast(`Đã chọn thư mục: ${r.path}`); }
-    }, null, false);
+    if (a === 'pick-proj-dir') openFolderBrowser($('#newp-dir')?.value.trim() || '', (picked) => {
+      const inp = $('#newp-dir');
+      if (inp) inp.value = picked;
+      toast(`Đã chọn thư mục: ${picked}`);
+    });
     if (a === 'android-prepare') act(el, async () => {
       $('#android-check-result').textContent = 'Đang chuẩn bị JDK. Có thể mất vài phút…';
       try { showAndroidCheck(await api('POST', '/api/system/android-build/prepare', {})); }
