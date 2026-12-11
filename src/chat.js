@@ -382,7 +382,7 @@ async function generalChat(text, turn, context, edit, channel = 'general') {
   const skillCtx = SK.contextFor(text || '');
   await Promise.all(targets.map(async (agent) => {
     const prompt = `Bạn là ${agent.name} trong kênh chat chung của đội AI (AI Hub). ${teamContext()}
-Trả lời tin nhắn mới nhất, ngắn gọn, tiếng Việt, trung thực.
+Trả lời tin nhắn mới nhất, ngắn gọn, tiếng Việt, trung thực. Không dùng ký hiệu viết tắt như P1, P2, P3, P4; hãy ghi rõ nội dung bằng tiếng Việt.
 
 Lịch sử kênh:
 ${transcript(channel, turn)}
