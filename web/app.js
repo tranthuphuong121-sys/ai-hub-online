@@ -3037,7 +3037,7 @@ function connectorsAfter() {
   sub('#zsend', (f, b) => act(b, () => api('POST', '/api/connectors/zalo/send', { chatId: route[1], text: f.get('text') }),
     (r) => (r.sent ? 'Đã gửi' : `Đã tạo yêu cầu phê duyệt #${r.approvalId}`)));
   const normPicker = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
-  $$('[data-zp-picker]').forEach((wrap) => {
+  document.querySelectorAll('[data-zp-picker]').forEach((wrap) => {
     const pid = wrap.dataset.zpPicker;
     const inp = $(`#${pid}-search`);
     const hid = $(`#${pid}`);
