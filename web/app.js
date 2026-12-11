@@ -2790,8 +2790,9 @@ async function viewConnectors() {
     : [null, null];
   window.LAST_ZPOLL_DATA = zpollData;
   const zchat = route[1] || '';
-  const zpPickerHtml = (id, items, placeholder) => {
+  const zpPickerHtml = (id, items, placeholder, initialItems = []) => {
     const list = items || [];
+    const initIds = new Set((initialItems || []).map((x) => String(x.threadId || x.id || '')));
     return `<div class="zp-picker" data-zp-picker="${esc(id)}" style="position:relative">
       <input type="text" id="${esc(id)}-search" autocomplete="off" placeholder="${esc(placeholder)}">
       <input type="hidden" name="threadId" id="${esc(id)}" value="">
@@ -2804,7 +2805,7 @@ async function viewConnectors() {
             <button type="button" class="small ghost" data-zp-done="${esc(id)}">Xong</button>
           </div>
         </div>
-        ${list.map((t) => `<label data-zp-pick="${esc(id)}" data-val="${esc(t.id)}" data-label="${esc(t.name)}" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;margin:0;font-weight:normal"><input type="checkbox" value="${esc(t.id)}" style="width:auto;margin:0"> <span class="small">${t.type === 1 ? '👥 ' : '👤 '}${esc(t.name)}</span></label>`).join('') || '<div class="small muted" style="padding:6px 8px">Không có dữ liệu</div>'}
+        ${list.map((t) => `<label data-zp-pick="${esc(id)}" data-val="${esc(t.id)}" data-label="${esc(t.name)}" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;margin:0;font-weight:normal"><input type="checkbox" value="${esc(t.id)}" ${initIds.has(String(t.id)) ? 'checked' : ''} style="width:auto;margin:0"> <span class="small">${t.type === 1 ? '👥 ' : '👤 '}${esc(t.name)}</span></label>`).join('') || '<div class="small muted" style="padding:6px 8px">Không có dữ liệu</div>'}
       </div>
     </div>`;
   };
@@ -2939,14 +2940,33 @@ async function viewConnectors() {
                   let pl = {};
                   try { pl = JSON.parse(sc.prompt || '{}'); } catch {}
                   const dTxt = (sc.days || []).map((d) => dayName[d] || d).join(', ');
-                  return `<div class="row spread" style="padding:6px 8px;border:1px solid var(--line);border-radius:8px;gap:8px;flex-wrap:wrap">
-                    <div class="small"><b>${esc(sc.title)}</b> · ${esc(dTxt)} lúc <b>${esc(sc.time_hm)}</b> · ${pl.items?.length || 0} nhóm · ${pl.autoSend ? '<span class="pill ok">Đăng thẳng</span>' : '<span class="pill warn">Qua Phê duyệt</span>'}
-                      <div class="muted">${sc.enabled ? (sc.next_run_at ? `Chạy kế tiếp: ${fmtTime(sc.next_run_at)}` : 'Đang bật') : 'Đang tạm tắt'}${sc.last_note ? ` · ${esc(sc.last_note)}` : ''}</div>
+                  return `<div style="padding:6px 8px;border:1px solid var(--line);border-radius:8px;display:grid;gap:8px">
+                    <div class="row spread" style="gap:8px;flex-wrap:wrap">
+                      <div class="small"><b>${esc(sc.title)}</b> · ${esc(dTxt)} lúc <b>${esc(sc.time_hm)}</b> · ${pl.items?.length || 0} nhóm · ${pl.autoSend ? '<span class="pill ok">Đăng thẳng</span>' : '<span class="pill warn">Qua Phê duyệt</span>'}
+                        <div class="muted">${sc.enabled ? (sc.next_run_at ? `Chạy kế tiếp: ${fmtTime(sc.next_run_at)}` : 'Đang bật') : 'Đang tạm tắt'}${sc.last_note ? ` · ${esc(sc.last_note)}` : ''}</div>
+                      </div>
+                      <div class="row" style="gap:4px;flex:none">
+                        <button type="button" class="small" data-act="zpoll-sched-edit" data-id="${esc(sc.id)}">✎ Sửa</button>
+                        <button type="button" class="small" data-act="zpoll-sched-run" data-id="${esc(sc.id)}">Chạy ngay</button>
+                        <button type="button" class="small" data-act="zpoll-sched-toggle" data-id="${esc(sc.id)}" data-enabled="${sc.enabled ? '1' : '0'}">${sc.enabled ? 'Tạm tắt' : 'Bật'}</button>
+                        <button type="button" class="small danger" data-act="zpoll-sched-del" data-id="${esc(sc.id)}">Xóa</button>
+                      </div>
                     </div>
-                    <div class="row" style="gap:4px;flex:none">
-                      <button type="button" class="small" data-act="zpoll-sched-run" data-id="${esc(sc.id)}">Chạy ngay</button>
-                      <button type="button" class="small" data-act="zpoll-sched-toggle" data-id="${esc(sc.id)}" data-enabled="${sc.enabled ? '1' : '0'}">${sc.enabled ? 'Tạm tắt' : 'Bật'}</button>
-                      <button type="button" class="small danger" data-act="zpoll-sched-del" data-id="${esc(sc.id)}">Xóa</button>
+                    <div id="zp-sched-edit-${esc(sc.id)}" hidden style="padding-top:8px;border-top:1px dashed var(--line)">
+                      <label>Danh sách nhóm Zalo nhận bình chọn (gõ để thêm/bớt nhóm)</label>
+                      ${zpPickerHtml(`zp-sched-grp-${sc.id}`, groups, 'Gõ tên nhóm để tìm & chọn…', pl.items || [])}
+                      <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">
+                        <div><label>Thứ gửi hàng tuần</label><select id="zp-se-day-${esc(sc.id)}">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<option value="${d}" ${(sc.days || [])[0] === d ? 'selected' : ''}>${dayName[d]}</option>`).join('')}</select></div>
+                        <div><label>Giờ gửi</label><input id="zp-se-time-${esc(sc.id)}" type="time" value="${esc(sc.time_hm || '08:00')}"></div>
+                      </div>
+                      <label>Câu hỏi bình chọn</label><input id="zp-se-q-${esc(sc.id)}" value="${esc(pl.question || '')}" maxlength="500">
+                      <label>Các phương án (mỗi dòng 1 phương án)</label><textarea id="zp-se-opts-${esc(sc.id)}" rows="4">${esc((pl.options || []).join('\n'))}</textarea>
+                      <label>Tin nhắn nhắc kèm theo</label><input id="zp-se-note-${esc(sc.id)}" value="${esc(pl.note || '')}" maxlength="1000">
+                      <label style="display:flex;gap:6px;align-items:center;margin:6px 0"><input type="checkbox" id="zp-se-auto-${esc(sc.id)}" ${pl.autoSend ? 'checked' : ''} style="width:auto"> Tự động đăng thẳng lên nhóm Zalo</label>
+                      <div class="row" style="gap:6px;margin-top:6px">
+                        <button type="button" class="small primary" data-act="zpoll-sched-save" data-id="${esc(sc.id)}">Lưu thay đổi</button>
+                        <button type="button" class="small ghost" data-act="zpoll-sched-cancel" data-id="${esc(sc.id)}">Hủy</button>
+                      </div>
                     </div>
                   </div>`;
                 }).join('')}</div>` : '<div class="small muted">Chưa có lịch gửi bình chọn hàng tuần nào.</div>';
@@ -4223,6 +4243,34 @@ function bindCommon() {
         time_hm: timeHm,
         prompt: JSON.stringify(payload),
       }), 'Đã đặt lịch gửi bình chọn hàng tuần');
+    }
+    if (a === 'zpoll-sched-edit') { const box = $(`#zp-sched-edit-${id}`); if (box) box.hidden = !box.hidden; }
+    if (a === 'zpoll-sched-cancel') { const box = $(`#zp-sched-edit-${id}`); if (box) box.hidden = true; }
+    if (a === 'zpoll-sched-save') {
+      const sc = (window.LAST_ZPOLL_DATA?.schedules || []).find((x) => x.id === id);
+      let oldPl = {};
+      try { oldPl = JSON.parse(sc?.prompt || '{}'); } catch {}
+      const items = Array.from($(`#zp-sched-grp-${id}-menu`)?.querySelectorAll(`[data-zp-pick="zp-sched-grp-${id}"]`) || [])
+        .filter((row) => row.querySelector('input[type="checkbox"]')?.checked)
+        .map((row) => ({ threadId: row.dataset.val, groupName: row.dataset.label }));
+      const question = $(`#zp-se-q-${id}`)?.value.trim() || '';
+      const options = String($(`#zp-se-opts-${id}`)?.value || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      if (!items.length) { toast('Hãy chọn ít nhất 1 nhóm Zalo'); return; }
+      if (!question || options.length < 2) { toast('Cần câu hỏi và ít nhất 2 phương án'); return; }
+      const nextPayload = {
+        ...oldPl,
+        question,
+        options,
+        note: $(`#zp-se-note-${id}`)?.value.trim() || '',
+        autoSend: Boolean($(`#zp-se-auto-${id}`)?.checked),
+        items,
+      };
+      act(el, () => api('PATCH', `/api/schedules/${id}`, {
+        title: `Bình chọn Zalo (${items.length} nhóm)`,
+        days: [Number($(`#zp-se-day-${id}`)?.value ?? 1)],
+        time_hm: $(`#zp-se-time-${id}`)?.value || '08:00',
+        prompt: JSON.stringify(nextPayload),
+      }), 'Đã cập nhật lịch bình chọn Zalo');
     }
     if (a === 'zpoll-sched-run') act(el, () => api('POST', `/api/schedules/${id}/run`, {}), 'Đã chạy lịch bình chọn');
     if (a === 'zpoll-sched-toggle') act(el, () => api('PATCH', `/api/schedules/${id}`, { enabled: el.dataset.enabled !== '1' }), 'Đã cập nhật trạng thái lịch');
