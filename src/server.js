@@ -513,6 +513,7 @@ const routes = [
   ['POST', /^\/api\/zalo-polls$/, (req, m, body) => ZPOLL.createPollRequest(body || {}, 'Tạo bình chọn nhóm Zalo')],
   ['POST', /^\/api\/zalo-polls\/batch$/, (req, m, body) => ZPOLL.createBatchPolls(body || {})],
   ['POST', /^\/api\/zalo-polls\/sync-all$/, () => ZPOLL.syncAllActivePolls()],
+  ['POST', /^\/api\/zalo-polls\/push-sheets$/, (req, m, body) => ZPOLL.pushWeeklyProgressToSheets(body || {})],
   ['POST', /^\/api\/zalo-polls\/([^/]+)\/clone$/, (req, m, body) => ZPOLL.clonePoll(m[1], body || {})],
   ['POST', /^\/api\/zalo-polls\/([^/]+)\/sync$/, (req, m) => ZPOLL.syncPollResult(m[1])],
   ['POST', /^\/api\/connectors\/composio\/link$/, (req, m, body) => INT.composioLink(String(body.toolkit || ''))],

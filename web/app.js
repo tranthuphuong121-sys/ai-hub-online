@@ -2921,7 +2921,12 @@ async function viewConnectors() {
             </details>
 
             <div class="card" style="box-shadow:none;margin:0;padding:12px">
-              <div class="row spread" style="margin-bottom:8px"><b>Lịch sử &amp; So sánh tiến độ theo tuần</b><button type="button" class="small" data-act="zpoll-sync-all">Cập nhật kết quả từ Zalo</button></div>
+              <div class="row spread" style="margin-bottom:8px;gap:8px;flex-wrap:wrap"><b>Lịch sử &amp; So sánh tiến độ theo tuần</b><button type="button" class="small" data-act="zpoll-sync-all">Cập nhật kết quả từ Zalo</button></div>
+              <div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">
+                <input id="zp-sheets-url" value="${esc(localStorage.getItem('aihub_zp_sheets_url') || '')}" placeholder="Dán link Google Sheets (https://docs.google.com/spreadsheets/d/...)" style="flex:2;min-width:220px">
+                <input id="zp-sheets-tab" value="${esc(localStorage.getItem('aihub_zp_sheets_tab') || 'Tiến độ Zalo')}" placeholder="Tên tab" style="flex:1;min-width:110px">
+                <button type="button" class="small primary" data-act="zpoll-push-sheets">📊 Đẩy lên Google Sheets</button>
+              </div>
               ${cmpProjects.length ? cmpProjects.map((pr) => `<div style="margin-bottom:12px">
                 <div class="small" style="font-weight:600;margin-bottom:4px">Dự án: ${esc(pr.projectName)}</div>
                 <div class="tablewrap"><table><tr><th>Tuần</th><th>Nhóm</th><th>Câu hỏi</th><th>Tổng phiếu</th><th>Kết quả từng phương án</th><th>Trạng thái</th><th>Thao tác</th></tr>
@@ -4148,6 +4153,15 @@ function bindCommon() {
     if (a === 'zpoll-clone') act(el, () => api('POST', `/api/zalo-polls/${id}/clone`, {}), (r) => `Đã nhân bản sang ${r.record?.weekLabel || 'tuần mới'} — vào Phê duyệt #${r.approvalId}`);
     if (a === 'zpoll-sync') act(el, () => api('POST', `/api/zalo-polls/${id}/sync`, {}), 'Đã cập nhật kết quả bình chọn');
     if (a === 'zpoll-sync-all') act(el, () => api('POST', '/api/zalo-polls/sync-all', {}), (r) => `Đã cập nhật ${r.synced?.length || 0} bình chọn`);
+    if (a === 'zpoll-push-sheets') {
+      const urlOrId = $('#zp-sheets-url')?.value.trim() || '';
+      const sheetName = $('#zp-sheets-tab')?.value.trim() || 'Tiến độ Zalo';
+      if (!urlOrId) { toast('Hãy dán link hoặc mã Google Sheets trước'); return; }
+      localStorage.setItem('aihub_zp_sheets_url', urlOrId);
+      localStorage.setItem('aihub_zp_sheets_tab', sheetName);
+      act(el, () => api('POST', '/api/zalo-polls/push-sheets', { urlOrId, sheetName }),
+        (r) => `Đã tạo phiếu ghi Google Sheets #${r.approvalId} — vào Phê duyệt để xem bảng & ghi lên file`);
+    }
     if (a === 'zowner') act(el, () => api('POST', '/api/connectors/zalo/owner', { chatId: id, owner: !!el.dataset.v }), 'Đã cập nhật');
     if (a === 'clink') act(el, async () => { const r = await api('POST', '/api/connectors/composio/link', { toolkit: id }); if (r.url) window.open(r.url, '_blank', 'noopener'); }, 'Đã mở trang đăng nhập Google của Composio — quay lại và tải lại trang sau khi xong', false);
     if (a === 'logout') { store.set('aihub_token', ''); location.reload(); }

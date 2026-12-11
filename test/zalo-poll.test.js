@@ -99,6 +99,12 @@ test('quản lý mẫu bình chọn, tự điền biến dự án/tuần và so 
   assert.equal(cmp.projects[0].weeks[1].totalVotes, 7);
   assert.equal(cmp.projects[0].weeks[1].deltaVotes, 3);
 
+  const sheetRows = ZPOLL.exportWeeklyProgressRows('SLP Tiến Du');
+  assert.equal(sheetRows.length, 3);
+  assert.equal(sheetRows[0][0], 'Dự án');
+  assert.equal(sheetRows[2][4], '7');
+  assert.ok(sheetRows[2][6].includes('Đạt tiến độ: 6'));
+
   ZPOLL.deleteTemplate(tpl.id);
   assert.equal(ZPOLL.listTemplates().length, 0);
 });

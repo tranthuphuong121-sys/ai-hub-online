@@ -1,5 +1,6 @@
 // Quản lý mẫu bình chọn nhóm Zalo, nhân bản theo tuần, tự điền biến dự án/tuần, tạo hàng loạt và so sánh kết quả theo tuần.
 import { all, get, J, now, run, uid } from './db.js';
+import * as INT from './integrations.js';
 import * as ZP from './zalo-personal.js';
 
 export function currentWeekLabel(date = new Date()) {
@@ -323,4 +324,48 @@ export function compareWeeklyProgress(projectName = '') {
     projects.push({ projectName: name, weeks });
   }
   return { currentWeek: currentWeekLabel(), projects };
+}
+
+export function exportWeeklyProgressRows(projectName = '') {
+  const cmp = compareWeeklyProgress(projectName);
+  const statusMap = { pending: 'Chờ duyệt', active: 'Đang mở', rejected: 'Đã từ chối' };
+  const rows = [['Dự án', 'Nhóm Zalo', 'Tuần', 'Câu hỏi', 'Tổng phiếu', 'Phương án nhiều phiếu nhất', 'Chi tiết kết quả', 'Trạng thái', 'Cập nhật lúc']];
+  for (const pr of cmp.projects) {
+    for (const w of pr.weeks) {
+      const detail = (w.options || []).filter((o) => o.votes > 0).map((o) => `${o.content}: ${o.votes}`).join('; ') || 'Chưa có phiếu';
+      const ts = w.lastSyncedAt ? new Date(w.lastSyncedAt).toLocaleString('vi-VN', { hour12: false }) : '—';
+      rows.push([
+        pr.projectName,
+        w.groupName || '',
+        w.weekLabel,
+        w.question,
+        String(w.totalVotes),
+        w.topOption || '—',
+        detail,
+        statusMap[w.status] || w.status,
+        ts,
+      ]);
+    }
+  }
+  return rows;
+}
+
+export async function pushWeeklyProgressToSheets({ urlOrId = '', spreadsheetId = '', sheetName = 'Tiến độ Zalo', projectName = '', syncFirst = true } = {}) {
+  const raw = String(urlOrId || spreadsheetId || '').trim();
+  const idMatch = /\/spreadsheets\/d\/([a-zA-Z0-9_-]{10,})/.exec(raw);
+  const sid = idMatch ? idMatch[1] : raw;
+  if (!/^[a-zA-Z0-9_-]{10,}$/.test(sid)) throw new Error('Hãy nhập link hoặc mã Google Sheets hợp lệ');
+  if (syncFirst) {
+    await syncAllActivePolls().catch(() => {});
+  }
+  const rows = exportWeeklyProgressRows(projectName);
+  if (rows.length <= 1) throw new Error('Chưa có dữ liệu bình chọn nào để đẩy lên Google Sheets');
+  const tab = String(sheetName || 'Tiến độ Zalo').trim().replace(/^'+|'+$/g, '') || 'Tiến độ Zalo';
+  return INT.sheetsProposeWrite({
+    action: 'append',
+    spreadsheetId: sid,
+    range: `'${tab}'!A:I`,
+    values: rows,
+    summary: `Cập nhật tiến độ bình chọn Zalo (${rows.length - 1} dòng) lên Google Sheets (${tab})`,
+  });
 }
