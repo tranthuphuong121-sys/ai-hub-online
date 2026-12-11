@@ -1356,6 +1356,7 @@ const chans = [['general', 'Chat chung', true], ...AGENTS.filter(canChatAgent).m
         <datalist id="chat-agents">${AGENTS.filter((x) => x.kind !== 'manual' && (x.kind !== 'api' || (x.enabled && x.usable))).map((x) => `<option value="${esc(x.id)}">${esc(x.name)} · ${x.usable ? 'Khả dụng' : 'Chưa kết nối'}</option>`).join('')}</datalist>`}
         <label>Model <input id="chat-model" list="chat-models" placeholder="Mặc định của AI" autocomplete="off"></label><datalist id="chat-models"></datalist>
         ${agentId ? '' : '<label class="small" style="display:flex;align-items:center;gap:5px;cursor:pointer;margin:0" title="Gửi song song cho 2 AI khác nhau để so sánh"><input type="checkbox" id="chat-compare" style="width:auto"> So sánh 2 AI</label>'}
+        <label class="small" style="display:flex;align-items:center;gap:5px;cursor:pointer;margin:0" title="Bỏ qua tải MCP/công cụ nặng khi hỏi đáp thường để trả lời nhanh & tiết kiệm token"><input type="checkbox" id="chat-fast" checked style="width:auto"> ⚡ Nhanh (ít token)</label>
         <button type="button" class="ghost small" id="tpl-manage-btn" title="Quản lý mẫu lệnh nhanh (gõ / trong ô Chat)">Mẫu lệnh /</button>
         <span id="chat-target" class="small muted"></span>
         <div id="chat-workspace" class="row"></div></div>`}
@@ -1546,8 +1547,9 @@ function chatAfter() {
     }
     const topic = log.dataset.topic || undefined;
     const compare = !!(channel !== 'council' && !channel.startsWith('agent:') && $('#chat-compare')?.checked);
+    const fast = $('#chat-fast') ? $('#chat-fast').checked : true;
     const replyAgent = replyTo && !options.agentId && !compare && !/(?:^|\s)@[\w-]+/.test(text) && AGENTS.some((x) => x.id === replyTo.author && x.usable && x.kind !== 'manual') ? replyTo.author : undefined;
-    const result = await act(sendBtn, () => api('POST', '/api/chat', { channel, text, ...options, ...(replyAgent ? { agentId: replyAgent } : {}), ...(replyTo ? { replyTo } : {}), compare, topic, ...(channel === 'council' ? { mode: $('#debate-mode')?.value || 'full' } : {}) }), null, false);
+    const result = await act(sendBtn, () => api('POST', '/api/chat', { channel, text, ...options, fast, ...(replyAgent ? { agentId: replyAgent } : {}), ...(replyTo ? { replyTo } : {}), compare, topic, ...(channel === 'council' ? { mode: $('#debate-mode')?.value || 'full' } : {}) }), null, false);
     if (!result) return;
     if (channel === 'council' && result.message) { toast(result.message); return; }
     if (input.value === draft) { input.value = ''; input.oninput(); }

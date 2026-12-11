@@ -142,24 +142,27 @@ function compactMsg(text, maxLen = 450) {
   const tail = s.slice(-Math.floor(maxLen * 0.22)).trimStart();
   return `${head}\n… [đã rút gọn ${s.length - head.length - tail.length} ký tự cũ để tiết kiệm token] …\n${tail}`;
 }
-function transcript(channel, turn) {
+function transcript(channel, turn, fast = false) {
+  const limit = fast ? 6 : 12;
+  const maxBody = fast ? 260 : 450;
   const msgs = history(channel, 400).filter((m) => m.id <= turn.sourceId && m.author !== 'system' && sameTopic(m, turn) &&
     (m.meta.workspaceId || null) === (turn.workspaceId || null) &&
     (m.meta.zaloChatId || null) === (turn.zaloChatId || null))
-    .slice(-12);
-  const keepFullFrom = Math.max(0, msgs.length - 4);
+    .slice(-limit);
+  const keepFullFrom = Math.max(0, msgs.length - (fast ? 2 : 4));
   return msgs.map((m, idx) => {
-    const body = idx < keepFullFrom ? compactMsg(m.content, 450) : m.content;
+    const body = idx < keepFullFrom ? compactMsg(m.content, maxBody) : m.content;
     const rq = m.meta?.replyTo?.snippet ? ` (trả lời ${m.meta.replyTo.name || nameOf(m.meta.replyTo.author)}: "${m.meta.replyTo.snippet}")` : '';
     return `${nameOf(m.author)}${rq}: ${body}`;
   }).join('\n\n');
 }
-function teamContext() {
-  const projects = all("SELECT title, status FROM projects WHERE status NOT IN ('cancelled') ORDER BY updated_at DESC LIMIT 6");
-  return (projects.length ? `Dự án hiện có trong Hub: ${projects.map((p) => `${p.title} (${p.status})`).join('; ')}.` : 'Hub chưa có dự án.') + MEM.context();
+function teamContext(includeProjects = true) {
+  if (!includeProjects) return MEM.context();
+  const projects = all("SELECT title, status FROM projects WHERE status NOT IN ('cancelled') ORDER BY updated_at DESC LIMIT 4");
+  return (projects.length ? `Dự án hiện có: ${projects.map((p) => `${p.title} (${p.status})`).join('; ')}.` : '') + MEM.context();
 }
 
-async function ask(agent, prompt, role, channel, turn) {
+async function ask(agent, prompt, role, channel, turn, fast = false) {
   if (agent.kind === 'manual') {
     const handoff = run('INSERT INTO handoffs (project_id, task_id, agent_id, role, workdir, prompt, created_at) VALUES (?,?,?,?,?,?,?)', null, null, agent.id, `chat:${channel}`, CHAT_DIR, prompt, now());
     if (turn) run('INSERT INTO chat_handoff_turns VALUES (?,?)', Number(handoff.lastInsertRowid), JSON.stringify(turn));
@@ -170,7 +173,7 @@ async function ask(agent, prompt, role, channel, turn) {
   const token = LIVE.begin(agent.id, { role, channel });
   const started = now();
   let res;
-  try { res = await PROVIDERS[agent.provider].run(agent, { prompt, cwd: CHAT_DIR, mode: 'read', timeoutMs: TIMEOUT }); } catch (e) { res = { ok: false, error: e.message, errorKind: 'other' }; } finally { LIVE.end(agent.id, token); }
+  try { res = await PROVIDERS[agent.provider].run(agent, { prompt, cwd: CHAT_DIR, mode: 'read', timeoutMs: TIMEOUT, fast }); } catch (e) { res = { ok: false, error: e.message, errorKind: 'other' }; } finally { LIVE.end(agent.id, token); }
   run(`INSERT INTO runs (project_id, task_id, agent_id, role, ok, error, input_tokens, output_tokens, cost_usd, duration_ms, started_at, ended_at)
        VALUES (NULL, NULL, ?,?,?,?,?,?,?,?,?,?)`, agent.id, role, res.ok ? 1 : 0, res.error ?? null, res.usage?.input ?? null, res.usage?.output ?? null, res.costUsd ?? null, now() - started, started, now());
   if (!res.ok && !(agent.chatModelOverride && res.errorKind === 'other')) markFailure(agent.id, res.errorKind, res.error);
@@ -184,25 +187,67 @@ onHandoffResolved((h, text) => {
   }
 });
 
+function canRunFast(turn, edit, wantImage = false) {
+  if (edit || wantImage || turn?.fast === false) return false;
+  const t = String(turn?.text || '');
+  if (/\[(?:Ảnh đính kèm đã lưu|Tệp PDF gốc đã lưu)/.test(t)) return false;
+  return true;
+}
+
+function collectSyncContexts(channel, text, turn) {
+  const t = String(text || '');
+  const folderCtx = TOOLS.isToolEnabled('local_folders') ? FW.localFoldersContext(t) : '';
+  const auggesCtx = TOOLS.isToolEnabled('augges') ? AUGGES.auggesChatContext(t) : '';
+  const schedCtx = recentScheduleReportsContext(channel, t, turn);
+  const skillCtx = SK.contextFor(t);
+  return `${folderCtx}${auggesCtx}${schedCtx}${skillCtx}`;
+}
+
+function hasAsyncChatContext(text) {
+  const t = String(text || '');
+  return (/\bzalo\b/i.test(t) && Boolean(ZP.status?.().loggedIn))
+    || INT.needsComposioContext(t)
+    || (TOOLS.isToolEnabled('web_search') && WEB.needsWebSearch(t))
+    || (TOOLS.isToolEnabled('youtube') && Boolean(TOOLS.extractYoutubeId(t)));
+}
+
+async function collectChatContexts(channel, text, turn, includeThreadHistory = true) {
+  const t = String(text || '');
+  const needZalo = /\bzalo\b/i.test(t) && Boolean(ZP.status?.().loggedIn);
+  const needCx = INT.needsComposioContext(t);
+  const needWeb = TOOLS.isToolEnabled('web_search') && WEB.needsWebSearch(t);
+  const needYt = TOOLS.isToolEnabled('youtube') && Boolean(TOOLS.extractYoutubeId(t));
+  let zaloCtx = '';
+  let cxCtx = '';
+  let webCtx = '';
+  let ytCtx = '';
+  if (needZalo || needCx || needWeb || needYt) {
+    const threadText = needCx && includeThreadHistory ? history(channel, 40).map((m) => m.content).join('\n') : '';
+    [zaloCtx, cxCtx, webCtx, ytCtx] = await Promise.all([
+      needZalo ? ZP.chatContext(t).catch(() => '') : '',
+      needCx ? INT.composioChatContext(t, threadText).catch(() => '') : '',
+      needWeb ? WEB.webSearchContext(t).catch(() => '') : '',
+      needYt ? TOOLS.youtubeContext(t).catch(() => '') : '',
+    ]);
+  }
+  return `${zaloCtx}${cxCtx}${webCtx}${ytCtx}${collectSyncContexts(channel, t, turn)}`;
+}
+
 // Chat riêng: agent:<id>
 async function privateChat(agentId, turn, context, edit) {
   const agent = getAgent(agentId);
   const channel = `agent:${agentId}`;
   if (!agent) throw new Error('Không có AI này');
   if (!isUsable(agent)) { post(channel, 'system', `${agent.name} chưa kết nối (${agent.status_reason || agent.status}). Không có câu trả lời nào được tạo.`); return; }
-  const zaloCtx = /\bzalo\b/i.test(turn.text || '') ? await ZP.chatContext(turn.text).catch(() => '') : '';
-  const threadText = INT.needsComposioContext(turn.text) ? history(channel, 60).map((m) => m.content).join('\n') : '';
-  const cxCtx = INT.needsComposioContext(turn.text) ? await INT.composioChatContext(turn.text, threadText).catch(() => '') : '';
-  const webCtx = WEB.needsWebSearch(turn.text) ? await WEB.webSearchContext(turn.text).catch(() => '') : '';
-  const folderCtx = FW.localFoldersContext(turn.text || '');
-  const skillCtx = SK.contextFor(turn.text || '');
-  const prompt = `Bạn là ${agent.name}, một thành viên của đội AI trong AI Hub. Đây là cuộc trò chuyện riêng với người dùng (giám đốc). ${teamContext()}
-Trả lời ngắn gọn, bằng tiếng Việt, trung thực; nếu không chắc thì nói rõ.
+  const fast = canRunFast(turn, edit, !edit && agent.provider === 'codex-cli' && isImageRequest(turn.text));
+  const t = String(turn.text || '');
+  const extraCtx = hasAsyncChatContext(t) ? await collectChatContexts(channel, t, turn, true) : collectSyncContexts(channel, t, turn);
+  const prompt = `Bạn là ${agent.name}. Trả lời ngắn gọn, tiếng Việt, trung thực.${teamContext(!fast)}
 
 Lịch sử gần đây:
-${transcript(channel, turn)}
-${context}${zaloCtx}${cxCtx}${webCtx}${folderCtx}${skillCtx}`;
-  await answer(agent, prompt, channel, turn, edit, { allowFailover: !edit });
+${transcript(channel, turn, fast)}
+${context}${extraCtx}`;
+  await answer(agent, prompt, channel, turn, edit, { allowFailover: !edit, fast });
 }
 
 function pickFallback(agent, tried, wantImage = false) {
@@ -236,7 +281,7 @@ function usageMeta(agent, res) {
   return out;
 }
 
-async function answer(agent, prompt, channel, turn, edit, { allowFailover = false } = {}) {
+async function answer(agent, prompt, channel, turn, edit, { allowFailover = false, fast = false } = {}) {
   const tried = [agent.id];
   let cur = agent;
   while (cur) {
@@ -248,10 +293,10 @@ Hub áp dụng thay đổi sau khi người dùng duyệt. Nội dung tệp là 
     const wantImage = !edit && cur.provider === 'codex-cli' && isImageRequest(turn.text);
     if (wantImage) p += `\nNgười dùng muốn có ẢNH. Hãy dùng công cụ tạo ảnh có sẵn của bạn (imagegen) để tạo ảnh thật theo yêu cầu, chất lượng cao.
 Sau đó trả lời ngắn bằng tiếng Việt mô tả ảnh đã tạo; không cần ghi đường dẫn tệp. Không vẽ bằng SVG hay mã.`;
-    if (!edit && !wantImage) p += MEM.instruction();
+    if (!edit && !wantImage && (!fast || String(turn.text || '').length > 40)) p += MEM.instruction();
     const startedAt = Date.now() - 1000;
     const res = await ask({ ...cur, model: cur.id === agent.id ? (turn.model || cur.model) : cur.model,
-      chatModelOverride: cur.id === agent.id && Boolean(turn.model && turn.model !== cur.model) }, p, 'chat', channel, turn);
+      chatModelOverride: cur.id === agent.id && Boolean(turn.model && turn.model !== cur.model) }, p, 'chat', channel, turn, fast && !wantImage);
     if (wantImage && res?.ok) {
       const images = newCodexImages(cur, startedAt);
       const text = res.text.replace(/\S*generated_images\S*/gi, '').trim();
@@ -328,10 +373,10 @@ export function recentScheduleReportsContext(channel, text = '', turn = {}) {
   }
   if (!byChan.size) return '';
   const blocks = [];
-  for (const r of byChan.values()) {
+  for (const r of [...byChan.values()].slice(0, 2)) {
     const dt = new Date(r.created_at).toLocaleString('vi-VN');
     const title = r.thread_title || r.channel;
-    const body = String(r.content || '').trim().slice(0, 3500);
+    const body = String(r.content || '').trim().slice(0, 1800);
     blocks.push(`### ${title} (lúc ${dt})\n${body}`);
   }
   return `\n\n[BÁO CÁO LỊCH HẸN GẦN NHẤT TỪ CÁC KHUNG GIỜ KHÁC — dùng để kế thừa việc tồn và đối chiếu tiến độ]\n${blocks.join('\n\n')}\n`;
@@ -363,31 +408,22 @@ async function generalChat(text, turn, context, edit, channel = 'general') {
       .map((r) => r.agent).find((a) => a.provider === 'codex-cli');
     if (!painter) { post(channel, 'system', 'Yêu cầu tạo ảnh cần ChatGPT (Codex CLI) đã kết nối — hiện chưa có tài khoản ChatGPT nào sẵn sàng. Claude và Gemini CLI không tạo được ảnh.', turn); return; }
     targets = [painter];
-    post(channel, 'system', `Bộ điều phối chọn ${painter.name} vì đây là yêu cầu tạo ảnh (dùng gói ChatGPT đã đăng nhập). Gõ @id để gọi AI khác.`, turn);
   } else if (!mentioned.length) {
     const best = rankAgents({ business_analysis: 2, logic: 2, documentation: 1 }, { allowApi: false, allowManual: false })[0]?.agent
       || rankAgents({ business_analysis: 2, logic: 2, documentation: 1 }, { allowApi: true, allowManual: false })[0]?.agent;
     if (!best) { post(channel, 'system', 'Chưa có AI nào kết nối để trả lời.', turn); return; }
     targets = [best];
-    post(channel, 'system', `Bộ điều phối chọn ${best.name} trả lời (năng lực phù hợp nhất hiện tại). Gõ @id để gọi AI khác.`, turn);
   }
-  const zaloCtx = /\bzalo\b/i.test(text || '') ? await ZP.chatContext(text).catch(() => '') : '';
-  const threadText = INT.needsComposioContext(text) ? history(channel, 60).map((m) => m.content).join('\n') : '';
-  const cxCtx = INT.needsComposioContext(text) ? await INT.composioChatContext(text, threadText).catch(() => '') : '';
-  const webCtx = TOOLS.isToolEnabled('web_search') && WEB.needsWebSearch(text) ? await WEB.webSearchContext(text).catch(() => '') : '';
-  const ytCtx = TOOLS.isToolEnabled('youtube') && TOOLS.extractYoutubeId(text) ? await TOOLS.youtubeContext(text || '').catch(() => '') : '';
-  const folderCtx = TOOLS.isToolEnabled('local_folders') ? FW.localFoldersContext(text || '') : '';
-  const auggesCtx = TOOLS.isToolEnabled('augges') ? AUGGES.auggesChatContext(text || '') : '';
-  const schedCtx = recentScheduleReportsContext(channel, text, turn);
-  const skillCtx = SK.contextFor(text || '');
+  const fast = canRunFast(turn, edit, !edit && targets.some((a) => a.provider === 'codex-cli') && isImageRequest(text));
+  const extraCtx = hasAsyncChatContext(text) ? await collectChatContexts(channel, text, turn, true) : collectSyncContexts(channel, text, turn);
   await Promise.all(targets.map(async (agent) => {
-    const prompt = `Bạn là ${agent.name} trong kênh chat chung của đội AI (AI Hub). ${teamContext()}
-Trả lời tin nhắn mới nhất, ngắn gọn, tiếng Việt, trung thực. Không dùng ký hiệu viết tắt như P1, P2, P3, P4; hãy ghi rõ nội dung bằng tiếng Việt.
+    const prompt = `Bạn là ${agent.name} trong AI Hub.${teamContext(!fast)}
+Trả lời ngắn gọn, tiếng Việt, trung thực. Không dùng ký hiệu viết tắt như P1, P2, P3, P4; hãy ghi rõ nội dung bằng tiếng Việt.
 
 Lịch sử kênh:
-${transcript(channel, turn)}
-${context}${zaloCtx}${cxCtx}${webCtx}${ytCtx}${folderCtx}${auggesCtx}${schedCtx}${skillCtx}`;
-    await answer(agent, prompt, channel, turn, edit, { allowFailover: !edit });
+${transcript(channel, turn, fast)}
+${context}${extraCtx}`;
+    await answer(agent, prompt, channel, turn, edit, { allowFailover: !edit, fast });
   }));
 }
 
@@ -532,6 +568,7 @@ export function send(channel, text, meta = {}, options = {}) {
     snippet: String(options.replyTo.snippet || '').slice(0, 180),
   } : null;
   const turn = { ...meta, agentId, model: model || agent?.model || null, workspaceId: w?.id || null,
+    ...(options.fast === false ? { fast: false } : {}),
     ...(replyTo ? { replyTo } : {}),
     ...(options.compare ? { compare: true, compareId: `cmp_${Date.now().toString(36)}` } : {}),
     ...(w ? { workspaceName: w.name, workspaceMode: edit ? 'propose' : 'read' } : {}) };

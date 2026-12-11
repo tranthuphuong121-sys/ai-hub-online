@@ -226,11 +226,17 @@ const claudeCli = {
   kind: 'cli', label: 'Claude Code CLI (tài khoản Claude)',
   detect: () => detectCli('claude'),
   account: ACCOUNTS.claude,
-  async run(agent, { prompt, cwd, mode, timeoutMs }) {
+  async run(agent, { prompt, cwd, mode, timeoutMs, fast = false }) {
     const args = ['-p', '--output-format', 'json'];
     // Chế độ ghi: cho phép thêm đúng các lệnh tự kiểm tra (chạy test/biên dịch thử), không mở Bash tùy ý.
-    if (mode === 'write') args.push('--permission-mode', 'acceptEdits', '--allowedTools', ['Read', 'Glob', 'Grep', 'Edit', 'Write', ...CLAUDE_TEST_CMDS].join(','));
-    else args.push('--permission-mode', 'dontAsk', '--allowedTools', 'Read,Glob,Grep');
+    if (mode === 'write') {
+      args.push('--permission-mode', 'acceptEdits', '--allowedTools', ['Read', 'Glob', 'Grep', 'Edit', 'Write', ...CLAUDE_TEST_CMDS].join(','));
+    } else {
+      // Bỏ nạp MCP servers & slash commands ngoài khi Chat hỏi đáp để tăng tốc và giảm mạnh token đầu vào.
+      args.push('--permission-mode', 'dontAsk', '--strict-mcp-config', '--disable-slash-commands');
+      if (fast) args.push('--tools', '', '--effort', 'low');
+      else args.push('--allowedTools', 'Read,Glob,Grep');
+    }
     if (agent.model) args.push('--model', agent.model);
     const res = await spawnCapture('claude', args, { cwd, stdin: prompt, timeoutMs, env: cliEnv(agent) });
     let parsed = null;
