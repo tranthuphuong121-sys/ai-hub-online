@@ -3070,12 +3070,12 @@ function connectorsAfter() {
     const countEl = $(`#${pid}-match-count`);
     if (!inp || !menu) return;
     const filterMenu = (showAll = false) => {
-      const terms = showAll ? [] : normPicker(inp.value).split(/\s+/).filter(Boolean);
+      const q = showAll ? '' : normPicker(inp.value);
       let visible = 0;
       menu.querySelectorAll(`[data-zp-pick="${pid}"]`).forEach((row) => {
         const txt = normPicker(row.dataset.label);
-        const hide = terms.length > 0 && !terms.every((t) => txt.includes(t));
-        row.hidden = hide;
+        const hide = q.length > 0 && !txt.includes(q);
+        row.style.display = hide ? 'none' : 'flex';
         if (!hide) visible += 1;
       });
       if (countEl) countEl.textContent = String(visible);
@@ -3089,7 +3089,7 @@ function connectorsAfter() {
     menu.addEventListener('click', (ev) => {
       if (ev.target.closest(`[data-zp-all="${pid}"]`)) {
         menu.querySelectorAll(`[data-zp-pick="${pid}"]`).forEach((row) => {
-          if (!row.hidden) { const cb = row.querySelector('input[type="checkbox"]'); if (cb) cb.checked = true; }
+          if (row.style.display !== 'none') { const cb = row.querySelector('input[type="checkbox"]'); if (cb) cb.checked = true; }
         });
         syncZpPickerUi(pid);
       } else if (ev.target.closest(`[data-zp-clear="${pid}"]`)) {
