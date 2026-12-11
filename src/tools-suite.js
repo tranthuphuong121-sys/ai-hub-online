@@ -290,6 +290,7 @@ export async function tryAppControlFromChat(text = '') {
       const child = spawn('cmd.exe', ['/c', 'start', '', app.cmd], { detached: true, stdio: 'ignore', windowsHide: true });
       child.unref();
       audit(null, null, 'user', 'app.open', { app: key });
+      emit('notification', { title: `Đã mở ${app.label}`, body: 'Ứng dụng được khởi chạy từ AI Hub.' });
       return { ok: true, message: `Đã mở **${app.label}** trên máy tính của bạn.` };
     } catch (e) {
       return { ok: false, message: `Không mở được ${app.label}: ${e.message}` };

@@ -678,4 +678,12 @@ server.listen(PORT, HOST, () => {
   QUOTA.startQuotaMonitor(R.listAgents);
   BACKUP.startDriveBackupScheduler(INT.driveUploadBackupFile);
   DNOTIFY.startDesktopNotifier();
+  DNOTIFY.sendDesktopNotification('AI Hub Online đã bật', `Đang chạy ngầm tại http://127.0.0.1:${PORT} (bấm để mở).`);
 });
+
+function shutdownNotify() {
+  DNOTIFY.sendDesktopNotification('AI Hub Online đã tắt', 'Máy chủ AI Hub vừa dừng hoạt động.', { url: '' });
+  process.exit(0);
+}
+process.on('SIGINT', shutdownNotify);
+process.on('SIGTERM', shutdownNotify);
