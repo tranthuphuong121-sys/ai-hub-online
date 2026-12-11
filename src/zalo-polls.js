@@ -18,13 +18,16 @@ export function currentDateLabel(date = new Date()) {
 }
 
 export function extractProjectFromGroupName(groupName) {
-  const s = String(groupName || '').trim();
+  let s = String(groupName || '').trim();
   if (!s) return '';
   const m = s.match(/^(?:nội\s*bộ\s*đa|noi\s*bo\s*da|nb\s*đa|nb\s*da|đông\s*á|dong\s*a|đa|da|nhóm|nhom)\s*[_\-–:|]+\s*(.+)$/i);
-  if (m && m[1].trim()) return m[1].trim();
-  const dash = s.match(/^[^_\-–|]{2,20}\s*[_\-–|]\s*(.+)$/);
-  if (dash && dash[1].trim().length >= 3) return dash[1].trim();
-  return s;
+  if (m && m[1].trim()) s = m[1].trim();
+  else {
+    const dash = s.match(/^[^_\-–|]{2,20}\s*[_\-–|]\s*(.+)$/);
+    if (dash && dash[1].trim().length >= 3) s = dash[1].trim();
+  }
+  const trimmed = s.replace(/\s+(?:quyết\s*toán|quyet\s*toan|thanh\s*toán|thanh\s*toan|nghiệm\s*thu|nghiem\s*thu|bảo\s*hành|bao\s*hanh|phát\s*sinh|phat\s*sinh|công\s*nợ|cong\s*no|hồ\s*sơ|ho\s*so)(?:\s+\d{4})?$/i, '').trim();
+  return trimmed || s;
 }
 
 export function fillPollPlaceholders(text, vars = {}) {
