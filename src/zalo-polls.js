@@ -422,7 +422,24 @@ export async function pushWeeklyProgressToSheets({ urlOrId = '', spreadsheetId =
   }
   const rows = exportWeeklyProgressRows(projectName);
   if (rows.length <= 1) throw new Error('Chưa có dữ liệu bình chọn nào để đẩy lên Google Sheets');
-  const tab = String(sheetName || 'Tiến độ Zalo').trim().replace(/^'+|'+$/g, '') || 'Tiến độ Zalo';
+  let tab = String(sheetName || 'Tiến độ dự án').trim().replace(/^'+|'+$/g, '') || 'Tiến độ dự án';
+  try {
+    const info = await INT.composioExecute('GOOGLESHEETS_GET_SHEET_NAMES', { spreadsheet_id: sid });
+    const names = info?.data?.sheet_names || info?.data?.sheets || [];
+    if (Array.isArray(names) && names.length) {
+      const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').toLowerCase().trim();
+      const exact = names.find((n) => n === tab) || names.find((n) => norm(n) === norm(tab));
+      if (exact) {
+        tab = exact;
+      } else {
+        const fuzzy = names.find((n) => norm(n).includes('tien do') || norm(n).includes('zalo'));
+        if (fuzzy) tab = fuzzy;
+        else throw new Error(`Không tìm thấy tab "${tab}" trong file Google Sheets. Các tab hiện có: ${names.join(', ')}`);
+      }
+    }
+  } catch (e) {
+    if (e.message?.includes('Không tìm thấy tab')) throw e;
+  }
   return INT.sheetsProposeWrite({
     action: 'append',
     spreadsheetId: sid,
