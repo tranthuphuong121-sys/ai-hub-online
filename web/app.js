@@ -2833,7 +2833,7 @@ async function viewConnectors() {
     ${zp.login?.status === 'starting' ? '<div class="small muted">Đang tạo mã QR…</div>' : ''}
     <div class="row" style="margin-top:10px">
       ${['starting', 'waiting'].includes(zp.login?.status) ? '<button data-act="zpcancel">Huỷ</button>' : `<button class="primary" data-act="zplogin">${zp.loggedIn ? 'Đăng nhập lại (QR)' : 'Hiện mã QR'}</button>`}
-      ${zp.loggedIn ? `<a class="btn" href="#/connectors/zp">Cuộc chat gần đây</a><button data-act="zplogout">Đăng xuất</button>` : ''}
+      ${zp.loggedIn ? `<a class="btn" href="#/connectors/zp">Cuộc chat gần đây</a><a class="btn" href="#/connectors/zp">Bình chọn nhóm Zalo</a><button data-act="zplogout">Đăng xuất</button>` : ''}
     </div>
     ${zpThreads ? (zpThreads.error ? `<div class="small" style="color:var(--bad);margin-top:8px">Lỗi: ${esc(zpThreads.error)}</div>` : `<h3 style="margin-top:12px">Cuộc chat gần đây</h3>
       <form id="zpsend"><label>Gửi tới</label><select name="threadId" required>${zpThreads.map((t) => `<option value="${esc(t.id)}">${t.type === 1 ? '👥 ' : ''}${esc(t.name)}</option>`).join('')}</select>
