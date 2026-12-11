@@ -347,6 +347,44 @@ export async function syncAllActivePolls(fetcher = ZP.getPollDetail) {
   return { synced, errors };
 }
 
+export async function addOptionsToPoll(id, optionsInput) {
+  const row = get('SELECT * FROM zalo_polls WHERE id = ?', String(id || ''));
+  if (!row) throw new Error('Không tìm thấy bình chọn');
+  if (!row.poll_id) throw new Error('Bình chọn chưa đăng lên Zalo');
+  const existing = J(row.options_json, []);
+  const newOpts = normalizeOptions(optionsInput).filter((o) => !existing.includes(o));
+  if (!newOpts.length) throw new Error('Không có phương án mới nào khác phương án đã có');
+  await ZP.addPollOptionsNow(row.poll_id, newOpts);
+  const merged = [...existing, ...newOpts].slice(0, 30);
+  run('UPDATE zalo_polls SET options_json = ? WHERE id = ?', JSON.stringify(merged), row.id);
+  try { return await syncPollResult(row.id); } catch { return mapPoll(get('SELECT * FROM zalo_polls WHERE id = ?', row.id)); }
+}
+
+export async function recreatePollWithEdit(id, patch = {}) {
+  const src = mapPoll(get('SELECT * FROM zalo_polls WHERE id = ?', String(id || '')));
+  if (!src) throw new Error('Không tìm thấy bình chọn gốc');
+  if (patch.lockOld !== false && src.pollId && src.status === 'active') {
+    try { await ZP.lockPollNow(src.pollId); } catch {}
+    run("UPDATE zalo_polls SET status = 'locked' WHERE id = ?", src.id);
+  }
+  const question = String(patch.question ?? src.question).trim();
+  const options = patch.options !== undefined ? normalizeOptions(patch.options) : src.options;
+  const note = String(patch.note ?? src.note ?? '').trim();
+  return createPollRequest({
+    templateId: src.templateId || undefined,
+    projectName: src.projectName,
+    weekLabel: String(patch.weekLabel || src.weekLabel || currentWeekLabel()).trim(),
+    threadId: src.threadId,
+    groupName: src.groupName,
+    question,
+    options,
+    allowMultiChoices: patch.allowMultiChoices ?? src.allowMultiChoices,
+    isAnonymous: patch.isAnonymous ?? src.isAnonymous,
+    allowAddNewOption: src.allowAddNewOption,
+    note,
+  }, `Sửa & tạo lại bình chọn (${src.groupName || src.projectName})`);
+}
+
 export function listPolls({ projectName = '', weekLabel = '', limit = 60 } = {}) {
   const where = [];
   const args = [];

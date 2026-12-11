@@ -433,6 +433,18 @@ export async function getPollDetail(pollId) {
   return a.getPollDetail(Number(pollId) || String(pollId));
 }
 
+export async function addPollOptionsNow(pollId, options = []) {
+  const a = await ensureApi();
+  const opts = Array.isArray(options) ? options.map((x) => String(x).trim()).filter(Boolean) : [];
+  if (!opts.length) throw new Error('Cần ít nhất 1 phương án mới');
+  return a.addPollOptions({ pollId: Number(pollId) || pollId, options: opts });
+}
+
+export async function lockPollNow(pollId) {
+  const a = await ensureApi();
+  return a.lockPoll(Number(pollId) || pollId);
+}
+
 // ---------------------------------------------------------------- Trạng thái
 export function status() {
   const s = readSession();

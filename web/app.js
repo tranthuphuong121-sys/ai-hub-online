@@ -2878,7 +2878,7 @@ async function viewConnectors() {
           const tpls = zpollData?.templates || [];
           const cmpProjects = zpollData?.compare?.projects || [];
           const curWeek = zpollData?.currentWeek || '';
-          const statusLabel = { pending: 'Chờ duyệt', active: 'Đang mở', rejected: 'Đã từ chối' };
+          const statusLabel = { pending: 'Chờ duyệt', active: 'Đang mở', rejected: 'Đã từ chối', locked: 'Đã khóa' };
           return `<div style="margin-top:10px;display:grid;gap:12px">
             <form id="zppoll" class="card" style="box-shadow:none;margin:0;padding:12px">
               <div class="row spread" style="margin-bottom:6px;gap:8px;flex-wrap:wrap"><b>Tạo bình chọn mới / Lưu làm mẫu</b><button type="button" class="small" data-act="zppoll-preset-progress">📋 Nạp mẫu: Tiến độ dự án (4 nhóm I–IV)</button></div>
@@ -2993,9 +2993,10 @@ async function viewConnectors() {
                     <td class="small"><b>${w.totalVotes}</b>${delta}</td>
                     <td class="small">${optSummary || '—'}</td>
                     <td class="small">${esc(statusLabel[w.status] || w.status)}</td>
-                    <td class="small"><div class="row" style="gap:4px">
+                    <td class="small"><div class="row" style="gap:4px;flex-wrap:wrap">
                       <button type="button" class="small" data-act="zpoll-clone" data-id="${esc(w.id)}" title="Nhân bản bình chọn này sang tuần hiện tại">Nhân bản tuần mới</button>
-                      ${w.status === 'active' ? `<button type="button" class="small" data-act="zpoll-sync" data-id="${esc(w.id)}">Cập nhật</button>` : ''}
+                      <button type="button" class="small" data-act="zpoll-recreate" data-id="${esc(w.id)}" title="Sửa nội dung &amp; tạo lại bình chọn (Zalo không cho sửa chữ bình chọn đã đăng)">✎ Sửa &amp; tạo lại</button>
+                      ${w.status === 'active' ? `<button type="button" class="small" data-act="zpoll-add-opt" data-id="${esc(w.id)}" title="Thêm phương án mới vào bình chọn đang mở trên Zalo">+ Thêm phương án</button><button type="button" class="small" data-act="zpoll-sync" data-id="${esc(w.id)}">Cập nhật</button>` : ''}
                     </div></td>
                   </tr>`;
                 }).join('')}</table></div>
@@ -4204,6 +4205,25 @@ function bindCommon() {
       toast('Đã nạp mẫu 20 mức tiến độ dự án');
     }
     if (a === 'zpoll-clone') act(el, () => api('POST', `/api/zalo-polls/${id}/clone`, {}), (r) => `Đã nhân bản sang ${r.record?.weekLabel || 'tuần mới'} — vào Phê duyệt #${r.approvalId}`);
+    if (a === 'zpoll-add-opt') {
+      const opt = prompt('Nhập phương án mới cần thêm vào bình chọn đang mở trên Zalo (mỗi dòng hoặc cách nhau bằng dấu phẩy):');
+      if (opt && opt.trim()) {
+        const list = opt.split(/\r?\n|,/).map((s) => s.trim()).filter(Boolean);
+        act(el, () => api('POST', `/api/zalo-polls/${id}/add-options`, { options: list }), 'Đã thêm phương án mới vào bình chọn trên Zalo');
+      }
+    }
+    if (a === 'zpoll-recreate') {
+      const w = (window.LAST_ZPOLL_DATA?.polls || []).find((x) => x.id === id);
+      if (!w) return;
+      const q = prompt('Sửa câu hỏi bình chọn (Zalo không cho sửa trực tiếp bình chọn đã đăng — hệ thống sẽ khóa bình chọn cũ và tạo phiếu mới):', w.question || '');
+      if (q === null || !q.trim()) return;
+      const opts = prompt('Sửa danh sách phương án (ngăn cách bằng dấu | ):', (w.options || []).join(' | '));
+      if (opts === null) return;
+      const optList = opts.split('|').map((s) => s.trim()).filter(Boolean);
+      if (optList.length < 2) { toast('Cần ít nhất 2 phương án'); return; }
+      act(el, () => api('POST', `/api/zalo-polls/${id}/recreate`, { question: q.trim(), options: optList, lockOld: true }),
+        (r) => `Đã khóa bình chọn cũ & tạo phiếu mới #${r.approvalId} — vào Phê duyệt để đăng`);
+    }
     if (a === 'zpoll-sync') act(el, () => api('POST', `/api/zalo-polls/${id}/sync`, {}), 'Đã cập nhật kết quả bình chọn');
     if (a === 'zpoll-sync-all') act(el, () => api('POST', '/api/zalo-polls/sync-all', {}), (r) => `Đã cập nhật ${r.synced?.length || 0} bình chọn`);
     if (a === 'zpoll-push-sheets') {
