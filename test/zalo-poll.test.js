@@ -9,6 +9,7 @@ process.env.AIHUB_DATA = path.join(fixture, 'data');
 const { db, run, now } = await import('../src/db.js');
 const ZP = await import('../src/zalo-personal.js');
 const ZPOLL = await import('../src/zalo-polls.js');
+const SCHED = await import('../src/schedules.js');
 
 after(() => {
   db.close();
@@ -107,4 +108,20 @@ test('quản lý mẫu bình chọn, tự điền biến dự án/tuần và so 
 
   ZPOLL.deleteTemplate(tpl.id);
   assert.equal(ZPOLL.listTemplates().length, 0);
+
+  const sc = SCHED.createSchedule({
+    title: 'Bình chọn tiến độ tuần',
+    target: 'zalo_poll',
+    frequency: 'weekly',
+    days: [1],
+    time_hm: '08:00',
+    prompt: JSON.stringify({
+      question: 'Tiến độ {du_an} ({tuan})?',
+      options: ['Đạt', 'Chậm'],
+      items: [{ threadId: '200001', groupName: 'NỘI BỘ ĐA _ DINCO QUYẾT TOÁN' }],
+    }),
+  });
+  assert.equal(sc.target, 'zalo_poll');
+  assert.equal(sc.frequency, 'weekly');
+  SCHED.deleteSchedule(sc.id);
 });

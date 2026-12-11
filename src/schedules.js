@@ -1,7 +1,8 @@
 // Tác vụ định kỳ / Lịch hẹn (Schedules): tự động chạy công việc hàng ngày, hàng tuần, mỗi giờ hoặc theo ngày giờ hẹn.
-import { db, all, get, run, now, uid, audit, emit } from './db.js';
+import { db, all, get, J, run, now, uid, audit, emit } from './db.js';
 import * as CHAT from './chat.js';
 import * as O from './orchestrator.js';
+import * as ZPOLL from './zalo-polls.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS chat_threads (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS schedules (
@@ -26,7 +27,7 @@ CREATE TABLE IF NOT EXISTS schedules (
 )`);
 
 const VALID_FREQ = new Set(['daily', 'weekly', 'hourly', 'once']);
-const VALID_TARGET = new Set(['chat', 'project']);
+const VALID_TARGET = new Set(['chat', 'project', 'zalo_poll']);
 
 function parseHm(hm) {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm || '08:00').trim());
@@ -217,6 +218,12 @@ export async function runSchedule(id, manual = false) {
     if (s.target === 'project') {
       const p = await O.createProject({ title: `${s.title} (${new Date(ts).toLocaleDateString('vi-VN')})`, goal: s.prompt });
       note = `Đã tạo dự án ${p.id}`;
+    } else if (s.target === 'zalo_poll') {
+      const payload = J(s.prompt, {});
+      const r = await ZPOLL.runScheduledPollJob(payload);
+      note = r.autoSent
+        ? `Đã đăng thẳng ${r.created.length} bình chọn Zalo${r.errors.length ? ` (${r.errors.length} lỗi)` : ''}`
+        : `Đã tạo ${r.created.length} phiếu bình chọn chờ Phê duyệt${r.errors.length ? ` (${r.errors.length} lỗi)` : ''}`;
     } else {
       const channel = resolveScheduleChannel(s.title, s.id, s.channel);
       const threadId = channel.slice(7);

@@ -2921,6 +2921,39 @@ async function viewConnectors() {
             </details>
 
             <div class="card" style="box-shadow:none;margin:0;padding:12px">
+              <b>📅 Đặt lịch tự động gửi bình chọn hàng tuần</b>
+              <div class="small muted" style="margin:4px 0 8px">Dùng chính danh sách nhóm, câu hỏi &amp; phương án bạn đang chọn ở trên để tự chạy mỗi tuần (tự đổi sang tuần mới).</div>
+              <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+                <div><label>Thứ gửi hàng tuần</label><select id="zp-sched-day">
+                  <option value="1">Thứ Hai</option><option value="2">Thứ Ba</option><option value="3">Thứ Tư</option>
+                  <option value="4">Thứ Năm</option><option value="5">Thứ Sáu</option><option value="6">Thứ Bảy</option><option value="0">Chủ Nhật</option>
+                </select></div>
+                <div><label>Giờ gửi</label><input id="zp-sched-time" type="time" value="08:00"></div>
+              </div>
+              <label style="display:flex;gap:6px;align-items:center;margin:8px 0 6px"><input type="checkbox" id="zp-sched-autosend" style="width:auto"> Tự động đăng thẳng lên nhóm Zalo (không cần chờ Phê duyệt)</label>
+              <div class="row" style="gap:8px;margin-bottom:8px"><button type="button" class="primary small" data-act="zpoll-sched-create">Đặt lịch hàng tuần</button></div>
+              ${(() => {
+                const scheds = zpollData?.schedules || [];
+                const dayName = { 1: 'Thứ 2', 2: 'Thứ 3', 3: 'Thứ 4', 4: 'Thứ 5', 5: 'Thứ 6', 6: 'Thứ 7', 0: 'Chủ nhật' };
+                return scheds.length ? `<div style="display:grid;gap:6px">${scheds.map((sc) => {
+                  let pl = {};
+                  try { pl = JSON.parse(sc.prompt || '{}'); } catch {}
+                  const dTxt = (sc.days || []).map((d) => dayName[d] || d).join(', ');
+                  return `<div class="row spread" style="padding:6px 8px;border:1px solid var(--line);border-radius:8px;gap:8px;flex-wrap:wrap">
+                    <div class="small"><b>${esc(sc.title)}</b> · ${esc(dTxt)} lúc <b>${esc(sc.time_hm)}</b> · ${pl.items?.length || 0} nhóm · ${pl.autoSend ? '<span class="pill ok">Đăng thẳng</span>' : '<span class="pill warn">Qua Phê duyệt</span>'}
+                      <div class="muted">${sc.enabled ? (sc.next_run_at ? `Chạy kế tiếp: ${fmtTime(sc.next_run_at)}` : 'Đang bật') : 'Đang tạm tắt'}${sc.last_note ? ` · ${esc(sc.last_note)}` : ''}</div>
+                    </div>
+                    <div class="row" style="gap:4px;flex:none">
+                      <button type="button" class="small" data-act="zpoll-sched-run" data-id="${esc(sc.id)}">Chạy ngay</button>
+                      <button type="button" class="small" data-act="zpoll-sched-toggle" data-id="${esc(sc.id)}" data-enabled="${sc.enabled ? '1' : '0'}">${sc.enabled ? 'Tạm tắt' : 'Bật'}</button>
+                      <button type="button" class="small danger" data-act="zpoll-sched-del" data-id="${esc(sc.id)}">Xóa</button>
+                    </div>
+                  </div>`;
+                }).join('')}</div>` : '<div class="small muted">Chưa có lịch gửi bình chọn hàng tuần nào.</div>';
+              })()}
+            </div>
+
+            <div class="card" style="box-shadow:none;margin:0;padding:12px">
               <div class="row spread" style="margin-bottom:8px;gap:8px;flex-wrap:wrap"><b>Lịch sử &amp; So sánh tiến độ theo tuần</b><button type="button" class="small" data-act="zpoll-sync-all">Cập nhật kết quả từ Zalo</button></div>
               <div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">
                 <input id="zp-sheets-url" value="${esc(localStorage.getItem('aihub_zp_sheets_url') || '')}" placeholder="Dán link Google Sheets (https://docs.google.com/spreadsheets/d/...)" style="flex:2;min-width:220px">
@@ -4162,6 +4195,38 @@ function bindCommon() {
       act(el, () => api('POST', '/api/zalo-polls/push-sheets', { urlOrId, sheetName }),
         (r) => `Đã tạo phiếu ghi Google Sheets #${r.approvalId} — vào Phê duyệt để xem bảng & ghi lên file`);
     }
+    if (a === 'zpoll-sched-create') {
+      const selected = Array.from($('#zp-poll-thread-menu')?.querySelectorAll('[data-zp-pick="zp-poll-thread"]') || [])
+        .filter((row) => row.querySelector('input[type="checkbox"]')?.checked)
+        .map((row) => ({ threadId: row.dataset.val, groupName: row.dataset.label }));
+      const question = $('#zp-poll-q')?.value.trim() || '';
+      const options = String($('#zp-poll-opts')?.value || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      if (!selected.length) { toast('Hãy chọn ít nhất 1 nhóm Zalo ở form trên'); return; }
+      if (!question || options.length < 2) { toast('Hãy nhập câu hỏi và ít nhất 2 phương án ở form trên'); return; }
+      const day = Number($('#zp-sched-day')?.value ?? 1);
+      const timeHm = $('#zp-sched-time')?.value || '08:00';
+      const autoSend = Boolean($('#zp-sched-autosend')?.checked);
+      const payload = {
+        question,
+        options,
+        allowMultiChoices: Boolean($('#zp-poll-multi')?.checked),
+        isAnonymous: Boolean($('#zp-poll-anon')?.checked),
+        note: $('#zp-poll-note')?.value.trim() || '',
+        autoSend,
+        items: selected,
+      };
+      act(el, () => api('POST', '/api/schedules', {
+        title: `Bình chọn Zalo (${selected.length} nhóm)`,
+        target: 'zalo_poll',
+        frequency: 'weekly',
+        days: [day],
+        time_hm: timeHm,
+        prompt: JSON.stringify(payload),
+      }), 'Đã đặt lịch gửi bình chọn hàng tuần');
+    }
+    if (a === 'zpoll-sched-run') act(el, () => api('POST', `/api/schedules/${id}/run`, {}), 'Đã chạy lịch bình chọn');
+    if (a === 'zpoll-sched-toggle') act(el, () => api('PATCH', `/api/schedules/${id}`, { enabled: el.dataset.enabled !== '1' }), 'Đã cập nhật trạng thái lịch');
+    if (a === 'zpoll-sched-del') { if (confirm('Xóa lịch gửi bình chọn hàng tuần này?')) act(el, () => api('DELETE', `/api/schedules/${id}`), 'Đã xóa lịch'); }
     if (a === 'zowner') act(el, () => api('POST', '/api/connectors/zalo/owner', { chatId: id, owner: !!el.dataset.v }), 'Đã cập nhật');
     if (a === 'clink') act(el, async () => { const r = await api('POST', '/api/connectors/composio/link', { toolkit: id }); if (r.url) window.open(r.url, '_blank', 'noopener'); }, 'Đã mở trang đăng nhập Google của Composio — quay lại và tải lại trang sau khi xong', false);
     if (a === 'logout') { store.set('aihub_token', ''); location.reload(); }

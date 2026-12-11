@@ -235,6 +235,68 @@ export async function createBatchPolls(input = {}) {
   return { created, errors };
 }
 
+export async function runScheduledPollJob(payload = {}) {
+  const weekLabel = currentWeekLabel();
+  const tpl = payload.templateId ? mapTemplate(get('SELECT * FROM zalo_poll_templates WHERE id = ?', String(payload.templateId))) : null;
+  const rawQuestion = String(payload.question || tpl?.question || '').trim();
+  const rawOpts = payload.options?.length ? normalizeOptions(payload.options) : (tpl?.options || []);
+  const rawNote = String(payload.note ?? tpl?.note ?? '').trim();
+  const allowMultiChoices = payload.allowMultiChoices ?? tpl?.allowMultiChoices ?? false;
+  const isAnonymous = payload.isAnonymous ?? tpl?.isAnonymous ?? false;
+  const allowAddNewOption = payload.allowAddNewOption ?? tpl?.allowAddNewOption ?? false;
+  const items = Array.isArray(payload.items) ? payload.items : [];
+  if (!rawQuestion || rawOpts.length < 2 || !items.length) {
+    throw new Error('Lịch bình chọn Zalo thiếu câu hỏi, phương án hoặc danh sách nhóm');
+  }
+  if (!payload.autoSend) {
+    return createBatchPolls({
+      templateId: tpl?.id,
+      weekLabel,
+      question: rawQuestion,
+      options: rawOpts,
+      allowMultiChoices,
+      isAnonymous,
+      allowAddNewOption,
+      note: rawNote,
+      items,
+    });
+  }
+  const created = [];
+  const errors = [];
+  for (const item of items.slice(0, 30)) {
+    const group = String(item.groupName || item.group || '').trim();
+    const threadId = String(item.threadId || '').trim();
+    const projectName = String(item.projectName || extractProjectFromGroupName(group) || group).trim();
+    const vars = { projectName, weekLabel, groupName: group };
+    const question = fillPollPlaceholders(rawQuestion, vars);
+    const options = rawOpts.map((o) => fillPollPlaceholders(o, vars)).filter(Boolean);
+    const note = fillPollPlaceholders(item.note ?? rawNote, vars);
+    try {
+      const poll = await ZP.createPollNow({
+        threadId,
+        question,
+        options,
+        allowMultiChoices,
+        isAnonymous,
+        allowAddNewOption,
+        note,
+      });
+      const id = uid('zp_');
+      const pollId = String(poll?.poll_id || poll?.id || '').trim();
+      const norm = normalizePollDetail(poll, options);
+      run(`INSERT INTO zalo_polls (id, template_id, project_name, week_label, thread_id, group_name, question, options_json, allow_multi, is_anonymous, allow_add_option, note, poll_id, status, result_json, total_votes, last_synced_at, created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      id, tpl?.id || null, projectName, weekLabel, threadId, group, question, JSON.stringify(options),
+      Boolean(allowMultiChoices), Boolean(isAnonymous), Boolean(allowAddNewOption), note,
+      pollId, 'active', JSON.stringify(norm), norm.totalVotes, now(), now());
+      created.push(mapPoll(get('SELECT * FROM zalo_polls WHERE id = ?', id)));
+    } catch (e) {
+      errors.push({ threadId, groupName: group, error: e.message });
+    }
+  }
+  return { created, errors, autoSent: true };
+}
+
 // ---------------------------------------------------------------- Kết quả & so sánh tiến độ theo tuần
 export function normalizePollDetail(detail, fallbackOptions = []) {
   const rawOpts = Array.isArray(detail?.options) ? detail.options : [];
