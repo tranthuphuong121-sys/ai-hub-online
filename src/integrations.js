@@ -325,6 +325,39 @@ export function calendarCreateEvent({ summary, start, end, description = '', loc
   );
 }
 
+// Tải bản sao lưu AI Hub (.json — không chứa bí mật) lên Google Drive thông qua Composio đã kết nối.
+export async function driveUploadBackupFile({ filename, content, folderName = 'AI-Hub-Backups' }) {
+  const accs = await composioAccounts();
+  if (!accs.some((a) => a.toolkit === 'googledrive' && a.status === 'ACTIVE')) {
+    throw new Error('Google Drive chưa được kết nối trong Composio (vào Kết nối → Composio → Google Drive để liên kết)');
+  }
+  const safeFolder = String(folderName || 'AI-Hub-Backups').replace(/['\\]/g, '').trim() || 'AI-Hub-Backups';
+  let folderId = '';
+  try {
+    const found = await composioExecuteNow('GOOGLEDRIVE_FIND_FILE', {
+      q: `name = '${safeFolder}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+      pageSize: 5,
+    });
+    const list = found?.files || found?.data?.files || [];
+    if (Array.isArray(list) && list[0]?.id) folderId = list[0].id;
+  } catch {}
+  if (!folderId) {
+    try {
+      const created = await composioExecuteNow('GOOGLEDRIVE_CREATE_FOLDER', { folder_name: safeFolder });
+      folderId = created?.id || created?.data?.id || '';
+    } catch {}
+  }
+  const args = {
+    file_name: filename,
+    text_content: content,
+    mime_type: 'application/json',
+    ...(folderId ? { parent_id: folderId } : {}),
+  };
+  const uploaded = await composioExecuteNow('GOOGLEDRIVE_CREATE_FILE_FROM_TEXT', args);
+  const fileId = uploaded?.id || uploaded?.data?.id || uploaded?.file?.id || '';
+  return { ok: true, file: filename, fileId, folderName: safeFolder, folderId };
+}
+
 export function sheetsProposeWrite({ action = 'append', spreadsheetId, range, values, summary = '' }) {
   const sid = String(spreadsheetId || '').trim();
   const rng = String(range || '').trim();

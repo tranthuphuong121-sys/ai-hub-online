@@ -292,8 +292,10 @@ const routes = [
   }],
   ['DELETE', /^\/api\/templates\/([\w-]+)$/, (req, m) => { run('DELETE FROM prompt_templates WHERE id = ?', m[1]); return { ok: true }; }],
   ['POST', /^\/api\/connectors\/calendar\/create$/, (req, m, body) => INT.calendarCreateEvent(body || {})],
-  ['GET', /^\/api\/system\/backup$/, (req, m, body, url) => (url.searchParams.get('download') === '1' ? BACKUP.exportBackup() : { backups: BACKUP.listLocalBackups() })],
+  ['GET', /^\/api\/system\/backup$/, (req, m, body, url) => (url.searchParams.get('download') === '1' ? BACKUP.exportBackup() : { backups: BACKUP.listLocalBackups(), drive: BACKUP.getDriveBackupStatus() })],
   ['POST', /^\/api\/system\/backup$/, (req) => { CW.localOnly(req); return BACKUP.saveLocalBackup(undefined, 'manual'); }],
+  ['PUT', /^\/api\/system\/backup\/drive$/, (req, m, body) => { CW.localOnly(req); return BACKUP.setDriveBackupConfig(body || {}); }],
+  ['POST', /^\/api\/system\/backup\/drive$/, (req) => { CW.localOnly(req); return BACKUP.backupToGoogleDrive(INT.driveUploadBackupFile); }],
   ['POST', /^\/api\/system\/backup\/restore$/, (req, m, body) => { CW.localOnly(req); return BACKUP.importBackup(body); }],
   ['POST', /^\/api\/chat-upload$/, (req, m, body) => {
     const name = String(body?.filename || '').trim();
@@ -665,4 +667,5 @@ server.listen(PORT, HOST, () => {
   SCHED.start();
   TOOLS.startWatchers();
   QUOTA.startQuotaMonitor(R.listAgents);
+  BACKUP.startDriveBackupScheduler(INT.driveUploadBackupFile);
 });

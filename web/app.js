@@ -3249,13 +3249,22 @@ function renderStartupCard(st) {
 
 function renderBackupCard(bk) {
   const list = bk?.backups || [];
+  const dr = bk?.drive || { enabled: true, folderName: 'AI-Hub-Backups' };
   return `<div class="card" id="sys-backup"><div class="row spread"><h2 style="margin:0">Sao lưu &amp; Khôi phục dữ liệu</h2><span class="pill ok">Tự sao lưu mỗi ngày</span></div>
-    <p class="small muted">Sao lưu toàn bộ hội thoại, lịch hẹn, ghi nhớ, mẫu lệnh và dự án (tự loại bỏ API key/token bí mật). Bản tự động lưu tại <span class="mono">data/backups/</span> (giữ 14 ngày gần nhất).</p>
-    <div class="row" style="margin:10px 0">
-      <button type="button" class="primary" data-act="sys-backup-dl">Tải bản sao lưu (.json)</button>
+    <p class="small muted">Sao lưu toàn bộ hội thoại, lịch hẹn, ghi nhớ, mẫu lệnh và dự án (tự loại bỏ API key/token bí mật). Bản tự động lưu tại <span class="mono">data/backups/</span> (giữ 14 ngày gần nhất) và tự đồng bộ lên <b>Google Drive</b>.</p>
+    <div class="row" style="margin:10px 0;gap:6px;flex-wrap:wrap">
+      <button type="button" class="primary" data-act="sys-backup-drive-now">Sao lưu lên Google Drive ngay</button>
+      <button type="button" data-act="sys-backup-dl">Tải bản sao lưu (.json)</button>
       <button type="button" data-act="sys-backup-now">Sao lưu vào máy ngay</button>
       <button type="button" data-act="sys-backup-restore">Khôi phục từ tệp (.json)</button>
       <input type="file" id="backup-restore-file" accept=".json" hidden>
+    </div>
+    <div style="margin:8px 0;padding:8px 10px;border-radius:10px;background:var(--panel2)">
+      <label class="row" style="gap:8px;margin:0;cursor:pointer">
+        <input type="checkbox" style="width:auto" data-act="sys-backup-drive-toggle" ${dr.enabled ? 'checked' : ''}>
+        <span><b>Tự động sao lưu mỗi ngày lên Google Drive</b> (thư mục <span class="mono">${esc(dr.folderName || 'AI-Hub-Backups')}</span>)</span>
+      </label>
+      <div class="small muted" style="margin-top:4px">${dr.lastUploadAt ? `Lần đồng bộ Drive gần nhất: <b>${fmtTime(dr.lastUploadAt)}</b> (<span class="mono">${esc(dr.lastFile || '')}</span>)` : 'Chưa có bản đẩy lên Google Drive hôm nay — bấm "Sao lưu lên Google Drive ngay" hoặc chờ lịch tự động.'}${dr.lastError ? `<div style="color:var(--bad);margin-top:2px">Lỗi gần nhất: ${esc(dr.lastError)}</div>` : ''}</div>
     </div>
     ${list.length ? `<div class="small muted">Bản sao lưu trên máy gần nhất: ${list.slice(0, 4).map((b) => `<span class="mono">${esc(b.name)}</span> (${Math.max(1, Math.round(b.size / 1024))} KB)`).join(' · ')}</div>` : ''}
   </div>`;
@@ -3501,6 +3510,8 @@ function bindCommon() {
     }, null, false);
     if (a === 'sys-backup-dl') downloadHubBackup();
     if (a === 'sys-backup-now') act(el, () => api('POST', '/api/system/backup', {}), (r) => `Đã lưu bản sao lưu ${r.file}`);
+    if (a === 'sys-backup-drive-now') act(el, () => api('POST', '/api/system/backup/drive', {}), (r) => `Đã sao lưu ${r.file} lên Google Drive (${r.folderName})!`);
+    if (a === 'sys-backup-drive-toggle') act(el, () => api('PUT', '/api/system/backup/drive', { enabled: el.checked }), el.checked ? 'Đã bật tự động sao lưu Google Drive mỗi ngày' : 'Đã tắt tự động sao lưu Google Drive');
     if (a === 'sys-backup-restore') {
       const inp = $('#backup-restore-file');
       if (inp) {

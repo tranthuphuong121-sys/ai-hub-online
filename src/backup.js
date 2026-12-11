@@ -65,6 +65,74 @@ export function ensureDailyBackup(dir = BACKUPS_DIR) {
   }
 }
 
+const DRIVE_CFG_KEY = 'backup_drive_config';
+const DRIVE_DEF = { enabled: true, folderName: 'AI-Hub-Backups', lastUploadAt: 0, lastDate: '', lastFile: '', lastFileId: '', lastError: '' };
+
+export function getDriveBackupStatus() {
+  const row = get('SELECT value FROM settings WHERE key = ?', DRIVE_CFG_KEY);
+  let saved = {};
+  try { saved = row ? JSON.parse(row.value) : {}; } catch {}
+  return { ...DRIVE_DEF, ...saved };
+}
+
+export function setDriveBackupConfig(patch = {}) {
+  const cur = getDriveBackupStatus();
+  const next = {
+    ...cur,
+    enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : cur.enabled,
+    folderName: patch.folderName !== undefined ? (String(patch.folderName).trim().slice(0, 80) || 'AI-Hub-Backups') : cur.folderName,
+  };
+  run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', DRIVE_CFG_KEY, JSON.stringify(next));
+  audit(null, null, 'user', 'system.backup.drive_config', { enabled: next.enabled, folderName: next.folderName });
+  return next;
+}
+
+function todayStamp() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export async function backupToGoogleDrive(uploadFn) {
+  if (typeof uploadFn !== 'function') throw new Error('Thiếu hàm tải tệp lên Google Drive');
+  const cur = getDriveBackupStatus();
+  const stamp = todayStamp();
+  const filename = `aihub-backup-${stamp}.json`;
+  const payload = exportBackup();
+  const content = JSON.stringify(payload);
+  try {
+    const res = await uploadFn({ filename, content, folderName: cur.folderName });
+    const next = {
+      ...cur,
+      lastUploadAt: now(),
+      lastDate: stamp,
+      lastFile: res?.file || filename,
+      lastFileId: res?.fileId || '',
+      lastError: '',
+    };
+    run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', DRIVE_CFG_KEY, JSON.stringify(next));
+    audit(null, null, 'system', 'system.backup.drive', { file: next.lastFile, fileId: next.lastFileId, size: Buffer.byteLength(content) });
+    return { ok: true, ...next, size: Buffer.byteLength(content) };
+  } catch (e) {
+    const next = { ...cur, lastError: String(e.message || e).slice(0, 300) };
+    run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', DRIVE_CFG_KEY, JSON.stringify(next));
+    throw e;
+  }
+}
+
+let driveTimer = null;
+export function startDriveBackupScheduler(uploadFn) {
+  if (driveTimer) return;
+  const check = () => {
+    const st = getDriveBackupStatus();
+    if (!st.enabled) return;
+    if (st.lastDate === todayStamp()) return;
+    backupToGoogleDrive(uploadFn).catch(() => {});
+  };
+  setTimeout(check, 25000).unref?.();
+  driveTimer = setInterval(check, 6 * 3600000);
+  driveTimer.unref?.();
+}
+
 export function importBackup(payload) {
   if (!payload || payload.format !== 'aihub-backup-v1' || !payload.data) {
     throw new Error('Tệp sao lưu không đúng định dạng AI Hub (aihub-backup-v1).');
