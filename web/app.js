@@ -2892,6 +2892,7 @@ async function viewConnectors() {
               <label>Các phương án (mỗi dòng 1 phương án, ít nhất 2 dòng)</label><textarea name="options" id="zp-poll-opts" rows="3" required placeholder="Đạt tiến độ&#10;Chậm nhẹ (1-2 ngày)&#10;Cần hỗ trợ gấp"></textarea>
               <div class="row" style="gap:14px;margin:6px 0;flex-wrap:wrap">
                 <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="allowMultiChoices" id="zp-poll-multi" style="width:auto"> Cho chọn nhiều phương án</label>
+                <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="allowAddNewOption" id="zp-poll-addopt" checked style="width:auto"> Cho thành viên thêm phương án</label>
                 <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="isAnonymous" id="zp-poll-anon" style="width:auto"> Bình chọn ẩn danh</label>
               </div>
               <label>Tin nhắn nhắc kèm theo (tùy chọn)</label><input name="note" id="zp-poll-note" maxlength="1000" placeholder="vd: Mời anh em kỹ sư vào bình chọn {tuan}">
@@ -3234,6 +3235,7 @@ function connectorsAfter() {
       question: f.get('question'),
       options: opts,
       allowMultiChoices: f.get('allowMultiChoices') === 'on',
+      allowAddNewOption: f.get('allowAddNewOption') === 'on',
       isAnonymous: f.get('isAnonymous') === 'on',
       note: f.get('note'),
     };
@@ -4170,6 +4172,7 @@ function bindCommon() {
           question: $('#zp-poll-q')?.value || '',
           options: $('#zp-poll-opts')?.value || '',
           allowMultiChoices: Boolean($('#zp-poll-multi')?.checked),
+          allowAddNewOption: Boolean($('#zp-poll-addopt')?.checked),
           isAnonymous: Boolean($('#zp-poll-anon')?.checked),
           note: $('#zp-poll-note')?.value || '',
         }), 'Đã lưu mẫu bình chọn');
@@ -4190,6 +4193,7 @@ function bindCommon() {
         if ($('#zp-poll-q')) $('#zp-poll-q').value = t.question || '';
         if ($('#zp-poll-opts')) $('#zp-poll-opts').value = (t.options || []).join('\n');
         if ($('#zp-poll-multi')) $('#zp-poll-multi').checked = Boolean(t.allowMultiChoices);
+        if ($('#zp-poll-addopt')) $('#zp-poll-addopt').checked = Boolean(t.allowAddNewOption);
         if ($('#zp-poll-anon')) $('#zp-poll-anon').checked = Boolean(t.isAnonymous);
         if ($('#zp-poll-note')) $('#zp-poll-note').value = t.note || '';
         if ($('#zp-poll-tplname')) $('#zp-poll-tplname').value = t.name || '';
@@ -4225,6 +4229,7 @@ function bindCommon() {
         $('#zp-poll-opts').rows = 10;
       }
       if ($('#zp-poll-multi')) $('#zp-poll-multi').checked = true;
+      if ($('#zp-poll-addopt')) $('#zp-poll-addopt').checked = true;
       if ($('#zp-poll-note')) $('#zp-poll-note').value = 'Mời các anh em kỹ sư cập nhật tiến độ {du_an} trên bình chọn này nhé.';
       if ($('#zp-poll-tplname') && !$('#zp-poll-tplname').value) $('#zp-poll-tplname').value = 'Tiến độ dự án (20 mức)';
       toast('Đã nạp mẫu 20 mức tiến độ dự án');
@@ -4293,6 +4298,7 @@ function bindCommon() {
         question,
         options,
         allowMultiChoices: Boolean($('#zp-poll-multi')?.checked),
+        allowAddNewOption: Boolean($('#zp-poll-addopt')?.checked),
         isAnonymous: Boolean($('#zp-poll-anon')?.checked),
         note: $('#zp-poll-note')?.value.trim() || '',
         autoSend,
