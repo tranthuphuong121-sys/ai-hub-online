@@ -45,6 +45,11 @@ function setTask(id, fields) { update('tasks', id, fields); emit('task', { taskI
 function setProject(id, fields) { update('projects', id, fields); emit('project', { projectId: id }); }
 
 // ---------- Agent Communication Bus ----------
+const SEVERITY_LABEL = { critical: 'Nghiêm trọng', major: 'Quan trọng', minor: 'Nhẹ' };
+const REPORT_STATUS_LABEL = { done: 'Hoàn thành', need_help: 'Cần hỗ trợ', reassign: 'Đề nghị chuyển việc', blocked: 'Đang bị chặn' };
+const severityLabel = (s) => SEVERITY_LABEL[s] || s || 'Ghi chú';
+const reportStatusLabel = (s) => REPORT_STATUS_LABEL[s] || s || 'Báo cáo';
+
 export function message(projectId, taskId, from, to, type, content) {
   run('INSERT INTO messages (project_id, task_id, from_agent, to_agent, type, content, created_at) VALUES (?,?,?,?,?,?,?)',
     projectId, taskId, from, to, type, typeof content === 'string' ? content : JSON.stringify(content), now());
@@ -321,14 +326,14 @@ async function planProject(projectId) {
     if (lp.agent.id !== leader.id) setProject(projectId, { leader_id: lp.agent.id });
     plan = P.extractJson(lp.res.text);
     if (!plan?.tasks?.length) throw new Blocked(`Kế hoạch không hợp lệ (không có danh sách nhiệm vụ JSON). Phản hồi: ${lp.res.text.slice(0, 500)}`);
-    message(projectId, null, lp.agent.id, 'all', 'plan', `${plan.summary || ''}\n${plan.tasks.map((t) => `• ${t.key}: ${t.title}`).join('\n')}`);
+    message(projectId, null, lp.agent.id, 'all', 'plan', `${plan.summary || ''}\n${plan.tasks.map((t, idx) => `• Bước ${idx + 1}: ${t.title}`).join('\n')}`);
     if (!supervisor || attempt === 1) break;
     const rv = await invokeWithFailover({ project, role: 'plan_review', preferred: supervisor.id, exclude: [lp.agent.id], weights: { logic: 3, architecture: 2, testing: 2 }, allowManual: false,
       buildPrompt: () => P.planReviewPrompt({ goal: project.goal, plan }), cwd });
     if (!rv.agent) break;
     const verdict = P.extractJson(rv.res.text) || { verdict: 'accept', issues: [] };
     const blocking = (verdict.issues || []).filter((i) => ['critical', 'major'].includes(i.severity));
-    message(projectId, null, rv.agent.id, lp.agent.id, 'critique', `${verdict.verdict === 'reject' ? 'Yêu cầu sửa kế hoạch' : 'Chấp thuận kế hoạch'}: ${verdict.summary || ''}\n${(verdict.issues || []).map((i) => `- [${i.severity}] ${i.title}: ${i.description}`).join('\n')}`);
+    message(projectId, null, rv.agent.id, lp.agent.id, 'critique', `${verdict.verdict === 'reject' ? 'Yêu cầu sửa kế hoạch' : 'Chấp thuận kế hoạch'}: ${verdict.summary || ''}\n${(verdict.issues || []).map((i) => `- [${severityLabel(i.severity)}] ${i.title}: ${i.description}`).join('\n')}`);
     if (verdict.verdict !== 'reject' || !blocking.length) break;
     critique = blocking.map((i) => `- [${i.severity}] ${i.title}: ${i.description} (căn cứ: ${i.evidence || ''})`).join('\n');
   }
@@ -384,7 +389,7 @@ function createTask(project, t) {
   t.time_limit_min || null, executor?.id || null, reviewer?.id || null, 'queued', `task/${t.key.replace(/[^\w.-]/g, '_')}-${id.slice(-4)}`, now(), now());
   if (t.executorId) setTask(id, { pinned_executor: 1 });
   message(project.id, id, project.leader_id || 'orchestrator', executor?.id, 'assign',
-    `Giao nhiệm vụ ${t.key}: ${t.title}. Thực hiện: ${executor?.name || '(chưa có AI khả dụng)'}; kiểm tra độc lập: ${reviewer?.name || '(chưa có — người dùng kiểm tra)'}.`);
+    `Giao nhiệm vụ "${t.title}". Thực hiện: ${executor?.name || '(chưa có AI khả dụng)'}; kiểm tra độc lập: ${reviewer?.name || '(chưa có — người dùng kiểm tra)'}.`);
   emit('task', { taskId: id });
   return id;
 }
@@ -475,7 +480,7 @@ async function runTask(taskId) {
         ? { agent: executorBeforeRetry, report: { status: 'done', summary: task.result.summary || 'Nghiệm thu bản đã có trong worktree', files: task.result.files || [] } }
         : await executeWithFailover(project, task, wt, fix);
       task = alive(taskId);
-      message(project.id, taskId, executor.id, task.reviewer_id, 'report', `[${report.status}] ${report.summary || ''}`);
+      message(project.id, taskId, executor.id, task.reviewer_id, 'report', `${reportStatusLabel(report.status)}: ${report.summary || ''}`);
 
       // 2) Yêu cầu giữa các AI (hỗ trợ, giải thích, tài liệu, phê duyệt).
       await handleRequests(project, task, executor, report, wt);
@@ -528,7 +533,7 @@ async function runTask(taskId) {
         }
         run("UPDATE bugs SET status = 'fixed', fixed_by = ?, updated_at = ? WHERE task_id = ? AND status = 'open'", executor.id, now(), taskId);
         setTask(taskId, { status: 'done', finished_at: now(), result: { ...loadTask(taskId).result, firstPass, rounds: round, summary: report.summary, files: report.files } });
-        message(project.id, taskId, review.reviewerId || 'user', executor.id, 'accept', `Nghiệm thu ${task.key}: ${review.summary || 'đạt'}`);
+        message(project.id, taskId, review.reviewerId || 'user', executor.id, 'accept', `Nghiệm thu "${task.title}": ${review.summary || 'đạt'}`);
         learn(executor.id, task.skills, firstPass ? 100 : Math.max(40, 100 - 20 * round), firstPass ? 'đạt nghiệm thu lần đầu' : `đạt sau ${round} vòng sửa`, project.id, taskId);
         if (lastReviewerFoundBlocking) learn(lastReviewerFoundBlocking, { testing: 3, logic: 2, accuracy: 2 }, 90, 'phát hiện lỗi thật, đã được sửa', project.id, taskId);
         else if (review.reviewerId) learn(review.reviewerId, { testing: 1, accuracy: 1 }, 70, 'nghiệm thu đúng, kiểm thử đạt', project.id, taskId);
@@ -549,7 +554,7 @@ async function runTask(taskId) {
         throw new Blocked(`Vượt giới hạn ${s.maxFixRounds} vòng sửa lỗi. Vấn đề còn lại: ${problems.map((p) => p.title).join('; ')}`);
       }
       fix = { round: round + 1, reviewer: name(review.reviewerId), issues: problems, tests, conflicts: markers };
-      message(project.id, taskId, review.reviewerId || 'orchestrator', executor.id, 'fix_request', problems.map((p) => `- [${p.severity}] ${p.title}: ${p.description}`).join('\n'));
+      message(project.id, taskId, review.reviewerId || 'orchestrator', executor.id, 'fix_request', problems.map((p) => `- [${severityLabel(p.severity)}] ${p.title}: ${p.description}`).join('\n'));
     }
   } catch (e) {
     const t = loadTask(taskId);
@@ -577,7 +582,7 @@ async function executeWithFailover(project, task, wt, fix) {
         || pickExecutorFor(project, task.skills, tried);
       if (!agent) throw new Blocked('Không còn AI khả dụng để thực hiện nhiệm vụ (mất kết nối, hết hạn mức hoặc ngoài ngân sách).');
       setTask(task.id, { executor_id: agent.id });
-      message(project.id, task.id, 'orchestrator', agent.id, 'assign', `Chuyển nhiệm vụ ${task.key} cho ${agent.name}.`);
+      message(project.id, task.id, 'orchestrator', agent.id, 'assign', `Chuyển nhiệm vụ "${task.title}" cho ${agent.name}.`);
     }
     const snapshot = agent.kind === 'api' ? (await W.snapshotFiles(wt)).text : null;
     const prompt = P.executePrompt({ task, mem: memoryText(project), kind: agent.kind, snapshot, fix });
@@ -818,7 +823,7 @@ export function reassignTask(taskId, { executorId, reviewerId }) {
   if (reviewerId !== undefined) { f.reviewer_id = reviewerId || null; f.pinned_reviewer = reviewerId ? 1 : 0; }
   if (f.executor_id && f.executor_id === (f.reviewer_id ?? t.reviewer_id)) throw new Error('AI thực hiện và AI kiểm tra phải khác nhau');
   setTask(taskId, f);
-  message(t.project_id, taskId, 'user', executorId || reviewerId, 'assign', `Người dùng đổi phụ trách: thực hiện=${name(f.executor_id ?? t.executor_id)}, kiểm tra=${name(f.reviewer_id ?? t.reviewer_id)}`);
+  message(t.project_id, taskId, 'user', executorId || reviewerId, 'assign', `Người dùng đổi phụ trách: thực hiện ${name(f.executor_id ?? t.executor_id)}, kiểm tra ${name(f.reviewer_id ?? t.reviewer_id)}`);
   audit(t.project_id, taskId, 'user', 'task.reassign', f);
 }
 export function setProjectState(projectId, action) {

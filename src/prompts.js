@@ -17,6 +17,7 @@ export function extractJson(text) {
 }
 
 const memoryBlock = (mem) => (mem ? `\n## Bộ nhớ dự án (bắt buộc đọc)\n${mem}\n` : '');
+const PLAIN_VIETNAMESE_RULE = 'Viết phần mô tả/tóm tắt cho người dùng bằng tiếng Việt tự nhiên, dễ hiểu; hạn chế tối đa mã viết tắt (T1, P1...), tên biến, tên hàm, mã lỗi hay thuật ngữ kỹ thuật nội bộ nếu không thật sự cần.';
 
 export function analysisPrompt(goal, mem) {
   return `Bạn là chuyên viên phân tích trong một đội AI phần mềm. Phân tích mục tiêu sau của người dùng.
@@ -49,6 +50,7 @@ Yêu cầu:
 - Nhiệm vụ độc lập không phụ thuộc nhau để chạy song song.
 - Mỗi nhiệm vụ có tiêu chí nghiệm thu kiểm chứng được và, nếu có thể, lệnh kiểm thử (chạy trong thư mục gốc dự án).
 - Nhiệm vụ đầu tiên nên tạo khung dự án và lệnh kiểm thử nếu dự án là phần mềm.
+- ${PLAIN_VIETNAMESE_RULE} (tiêu đề và mục tiêu nhiệm vụ ghi rõ nội dung, không đặt mã kiểu "T1:" vào tiêu đề).
 
 Trả về DUY NHẤT một khối \`\`\`json:
 {"summary": "...", "decisions": ["quyết định kỹ thuật ..."], "projectTestCommand": "lệnh kiểm thử toàn dự án hoặc rỗng",
@@ -87,7 +89,8 @@ const REPORT_SPEC = `Kết thúc câu trả lời bằng một khối \`\`\`json
 - "need_help": phần việc vượt năng lực — nêu rõ trong requests (type "help").
 - "reassign": đề nghị chuyển nhiệm vụ cho AI khác, nêu lý do.
 - "approval": hành động cần người dùng phê duyệt (triển khai production, xóa dữ liệu, cấp quyền, phát sinh chi phí).
-- Trung thực: không báo "done" nếu chưa thực sự hoàn thành.`;
+- Trung thực: không báo "done" nếu chưa thực sự hoàn thành.
+- Trong "summary": ${PLAIN_VIETNAMESE_RULE}`;
 
 export function executePrompt({ task, mem, kind, snapshot, fix }) {
   const fixBlock = fix ? `
@@ -142,6 +145,7 @@ ${tests ? `Lệnh: ${tests.command}\nExit code: ${tests.exitCode} (${tests.passe
 Đánh giá theo tiêu chí nghiệm thu: logic, lỗi, bảo mật, phá vỡ chức năng hiện có, thiếu kiểm thử.
 - "critical"/"major": lỗi làm không đạt tiêu chí hoặc gây hỏng. "minor": góp ý không chặn nghiệm thu.
 - Mỗi vấn đề phải có căn cứ cụ thể (tệp, dòng, kết quả chạy).
+- Trong "summary" và mô tả lỗi: ${PLAIN_VIETNAMESE_RULE}
 Trả về DUY NHẤT khối \`\`\`json:
 {"verdict": "accept|reject", "issues": [{"severity": "critical|major|minor", "title": "...", "description": "...", "evidence": "..."}], "summary": "..."}`;
 }

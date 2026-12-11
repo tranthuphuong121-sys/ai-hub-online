@@ -2191,7 +2191,7 @@ function projOverview(d) {
     <div class="kpi"><span>Phiên bản hiện tại</span><b class="mono">${esc(d.log[0]?.hash || '—')}</b></div></div>
   ${pend.length || hos.length ? `<div class="card" style="border-color:var(--warn);margin-top:14px"><h2>Cần bạn xử lý</h2>${pend.map(approvalItem).join('')}${hos.map(handoffItem).join('')}</div>` : ''}
   <div class="grid" style="margin-top:14px">
-    <div class="card"><h2>Đang làm</h2>${working.map((t) => `<div style="margin-bottom:8px"><b>${esc(t.key)}</b> ${esc(t.title)} ${pill(t.status)}<div class="who">${t.status === 'reviewing' ? `Kiểm tra: ${who(t.reviewer_id)}` : `Thực hiện: ${who(t.executor_id)}`}${t.round ? ` · vòng sửa ${t.round}` : ''}</div></div>`).join('') || '<div class="muted">Không có AI nào đang làm.</div>'}</div>
+    <div class="card"><h2>Đang làm</h2>${working.map((t) => `<div style="margin-bottom:8px"><b>${esc(t.title)}</b> ${pill(t.status)}<div class="who">${t.status === 'reviewing' ? `Kiểm tra: ${who(t.reviewer_id)}` : `Thực hiện: ${who(t.executor_id)}`}${t.round ? ` · vòng sửa ${t.round}` : ''}</div></div>`).join('') || '<div class="muted">Không có AI nào đang làm.</div>'}</div>
     <div class="card"><h2>Mục tiêu</h2><div style="white-space:pre-wrap">${esc(p.goal)}</div>
       ${a.summary ? `<h3 style="margin-top:12px">Phân tích</h3><div class="small">${esc(a.summary)}</div><div class="small muted">Loại: ${esc(a.projectType || '')} · Độ phức tạp: ${esc(a.complexity || '')}</div>` : ''}
       <div class="small muted" style="margin-top:8px">Cấp ${p.level} · Lệnh kiểm thử: <span class="mono">${esc(p.test_command || '(không)')}</span><br>Thư mục: <span class="mono">${esc(p.workspace)}</span></div></div>
@@ -2201,7 +2201,7 @@ function projOverview(d) {
 
 const COLS = [['Chờ', ['queued', 'waiting_approval']], ['Đang thực hiện', ['running', 'fixing', 'waiting_manual']], ['Kiểm thử & kiểm tra', ['testing', 'reviewing']], ['Hoàn thành', ['done']], ['Bị chặn / hủy', ['blocked', 'cancelled']]];
 const taskCard = (t, withProject) => `<div class="task" data-act="task" data-id="${t.id}" data-pid="${t.project_id}">
-  ${withProject ? `<div class="proj">${esc(t.project_title)}</div>` : ''}<div class="row spread"><span class="mono">${esc(t.key)}</span>${pill(t.status)}</div><div class="t">${esc(t.title)}</div>
+  ${withProject ? `<div class="proj">${esc(t.project_title)}</div>` : ''}<div class="row spread"><span class="small muted">Nhiệm vụ</span>${pill(t.status)}</div><div class="t">${esc(t.title)}</div>
   <div class="who">Thực hiện: ${who(t.executor_id)}${t.pinned_executor ? ` <span title="Ghim bởi người dùng">${icon('pin')}</span>` : ''}</div><div class="who">Kiểm tra: ${who(t.reviewer_id)}</div>
   ${t.round ? `<div class="who">Vòng sửa: ${t.round}</div>` : ''}${t.note ? `<div class="small" style="color:var(--bad);margin-top:4px">${esc(t.note.slice(0, 160))}</div>` : ''}</div>`;
 const kanbanHtml = (tasks, withProject) => `<div class="kanban">${COLS.map(([title, sts]) => {
@@ -2238,20 +2238,50 @@ function taskDialog(t, d) {
     ${active ? '<p class="small muted">Đổi phân công áp dụng cho lượt kế tiếp (lượt đang chạy không bị ngắt).</p>' : ''}`;
 }
 
+const PROJ_MSG_LABEL = {
+  analysis: 'Phân tích',
+  team: 'Phân vai',
+  plan: 'Lập kế hoạch',
+  critique: 'Phản biện kế hoạch',
+  assign: 'Giao việc',
+  report: 'Báo cáo',
+  accept: 'Nghiệm thu đạt',
+  fix_request: 'Yêu cầu sửa',
+  final_review: 'Nghiệm thu cuối',
+  escalate: 'Cần bạn xử lý',
+  ruling: 'Trọng tài',
+  reassign_request: 'Đề nghị chuyển việc',
+  system: 'Hệ thống',
+};
+const PROJ_SEV_LABEL = { critical: 'Nghiêm trọng', major: 'Quan trọng', minor: 'Nhẹ' };
+const projMsgLabel = (type) => {
+  if (PROJ_MSG_LABEL[type]) return PROJ_MSG_LABEL[type];
+  if (String(type || '').startsWith('request_')) return 'Yêu cầu hỗ trợ';
+  if (String(type || '').startsWith('reply_')) return 'Phản hồi hỗ trợ';
+  return type || 'Ghi chú';
+};
+const projTaskTitle = (tasks, taskId, fallback = '') => {
+  const t = (tasks || []).find((x) => x.id === taskId);
+  return t ? (t.title || t.key || fallback) : fallback;
+};
+
 function projChat(d) {
   return `<div class="card"><p class="small muted">Nội dung trao đổi thật giữa các AI qua bộ điều phối (giao việc, báo cáo, yêu cầu sửa, phản biện, phân xử). Không hiển thị suy nghĩ nội bộ.</p>
-  <div class="msgs">${d.messages.map((m) => `<div class="msg t-${esc(m.type)}"><div class="h">${who(m.from_agent)}${m.to_agent ? ` → ${esc(agentName(m.to_agent))}` : ''} · <span class="pill">${esc(m.type)}</span>${m.task_id ? ` · ${esc(d.tasks.find((t) => t.id === m.task_id)?.key || '')}` : ''} · ${fmtTime(m.created_at)}</div><div class="b">${esc(m.content)}</div></div>`).join('') || '<div class="empty">Chưa có trao đổi.</div>'}</div></div>`;
+  <div class="msgs">${d.messages.map((m) => {
+    const taskName = m.task_id ? projTaskTitle(d.tasks, m.task_id) : '';
+    return `<div class="msg t-${esc(m.type)}"><div class="h">${who(m.from_agent)}${m.to_agent ? ` → ${esc(agentName(m.to_agent))}` : ''} · <span class="pill">${esc(projMsgLabel(m.type))}</span>${taskName ? ` · ${esc(taskName)}` : ''} · ${fmtTime(m.created_at)}</div><div class="b">${esc(m.content)}</div></div>`;
+  }).join('') || '<div class="empty">Chưa có trao đổi.</div>'}</div></div>`;
 }
 function projBugs(d) {
   return `<div class="card tablewrap"><table><tr><th>#</th><th>Mức độ</th><th>Lỗi</th><th>Nhiệm vụ</th><th>Phát hiện</th><th>Gây ra</th><th>Trạng thái</th></tr>
-  ${d.bugs.map((b) => `<tr><td>${b.id}</td><td><span class="pill ${b.severity === 'critical' ? 'bad' : 'warn'}">${esc(b.severity)}</span></td><td><b>${esc(b.title)}</b><div class="small muted" style="white-space:pre-wrap">${esc(b.description).slice(0, 600)}</div></td>
-    <td class="mono">${esc(d.tasks.find((t) => t.id === b.task_id)?.key || 'cuối')}</td><td>${esc(agentName(b.found_by))}</td><td>${esc(agentName(b.caused_by))}</td><td>${pill(b.status)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Chưa phát hiện lỗi.</td></tr>'}</table></div>`;
+  ${d.bugs.map((b) => `<tr><td>${b.id}</td><td><span class="pill ${b.severity === 'critical' ? 'bad' : 'warn'}">${esc(PROJ_SEV_LABEL[b.severity] || b.severity)}</span></td><td><b>${esc(b.title)}</b><div class="small muted" style="white-space:pre-wrap">${esc(b.description).slice(0, 600)}</div></td>
+    <td>${esc(projTaskTitle(d.tasks, b.task_id, 'Nghiệm thu cuối'))}</td><td>${esc(agentName(b.found_by))}</td><td>${esc(agentName(b.caused_by))}</td><td>${pill(b.status)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Chưa phát hiện lỗi.</td></tr>'}</table></div>`;
 }
 function projReviews(d) {
   return `<div class="grid" style="grid-template-columns:1fr">
-  <div class="card"><h2>Kết quả phản biện / kiểm tra độc lập</h2>${d.reviews.map((r) => `<div class="msg ${r.verdict === 'accept' ? 't-accept' : 't-fix_request'}"><div class="h">${who(r.reviewer_id)} · ${esc(d.tasks.find((t) => t.id === r.task_id)?.key || 'Dự án')} · vòng ${r.round} · ${pill(r.verdict === 'accept' ? 'approved' : 'rejected')} · ${fmtTime(r.created_at)}</div>
-    <div class="b">${esc(r.summary)}</div>${r.issues.map((i) => `<div class="small">• [${esc(i.severity)}] <b>${esc(i.title)}</b>: ${esc(i.description)}</div>`).join('')}</div>`).join('') || '<div class="muted">Chưa có.</div>'}</div>
-  <div class="card"><h2>Kết quả kiểm thử tự động</h2>${d.tests.map((t) => `<details><summary>${t.passed ? pill('done', 'ĐẠT') : pill('blocked', 'KHÔNG ĐẠT')} <span class="mono">${esc(t.command)}</span> · ${esc(d.tasks.find((x) => x.id === t.task_id)?.key || 'toàn dự án')} · exit ${t.exit_code} · ${fmtTime(t.created_at)}</summary><pre>${esc(t.output)}</pre></details>`).join('') || '<div class="muted">Chưa chạy kiểm thử (dự án chưa có lệnh kiểm thử).</div>'}</div>
+  <div class="card"><h2>Kết quả phản biện / kiểm tra độc lập</h2>${d.reviews.map((r) => `<div class="msg ${r.verdict === 'accept' ? 't-accept' : 't-fix_request'}"><div class="h">${who(r.reviewer_id)} · ${esc(projTaskTitle(d.tasks, r.task_id, 'Dự án'))} · vòng ${r.round} · ${pill(r.verdict === 'accept' ? 'approved' : 'rejected')} · ${fmtTime(r.created_at)}</div>
+    <div class="b">${esc(r.summary)}</div>${r.issues.map((i) => `<div class="small">• [${esc(PROJ_SEV_LABEL[i.severity] || i.severity)}] <b>${esc(i.title)}</b>: ${esc(i.description)}</div>`).join('')}</div>`).join('') || '<div class="muted">Chưa có.</div>'}</div>
+  <div class="card"><h2>Kết quả kiểm thử tự động</h2>${d.tests.map((t) => `<details><summary>${t.passed ? pill('done', 'ĐẠT') : pill('blocked', 'KHÔNG ĐẠT')} <span class="mono">${esc(t.command)}</span> · ${esc(projTaskTitle(d.tasks, t.task_id, 'toàn dự án'))} · exit ${t.exit_code} · ${fmtTime(t.created_at)}</summary><pre>${esc(t.output)}</pre></details>`).join('') || '<div class="muted">Chưa chạy kiểm thử (dự án chưa có lệnh kiểm thử).</div>'}</div>
   <div class="card tablewrap"><h2>Lượt gọi AI</h2><table><tr><th>Thời gian</th><th>AI</th><th>Vai trò</th><th>Kết quả</th><th>Token vào/ra</th><th>Chi phí</th><th>Thời lượng</th></tr>
     ${d.runs.map((r) => `<tr><td class="small">${fmtTime(r.started_at)}</td><td>${esc(agentName(r.agent_id))}</td><td>${esc(r.role)}</td><td>${r.ok ? pill('done', 'OK') : `<span class="pill bad" title="${esc(r.error)}">Lỗi</span>`}</td><td class="mono">${r.input_tokens ?? '—'} / ${r.output_tokens ?? '—'}</td><td>${r.cost_usd == null ? '—' : `$${r.cost_usd.toFixed(3)}`}</td><td>${r.duration_ms ? `${(r.duration_ms / 1000).toFixed(0)}s` : '—'}</td></tr>`).join('')}</table></div></div>`;
 }
