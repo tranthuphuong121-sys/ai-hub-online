@@ -39,15 +39,14 @@ export function workspace(id) {
   return row;
 }
 
-export async function pickWorkspace() {
+export async function pickFolderDialog(description = 'AI Hub - Chọn thư mục trên máy') {
   if (process.platform !== 'win32') throw new Error('Hãy nhập đường dẫn tuyệt đối trên máy chạy Hub');
-  // Hộp chọn thư mục không có cửa sổ cha thì bị mở NẰM SAU trình duyệt (người dùng không thấy, hết giờ → lỗi).
-  // Gắn vào một form ẩn luôn-trên-cùng để hộp thoại nổi lên trước mọi cửa sổ.
+  const safeDesc = String(description || 'AI Hub - Chọn thư mục').replace(/"/g, '');
   const script = [
     'Add-Type -AssemblyName System.Windows.Forms',
     '$o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; WindowState = "Minimized" }',
     '$o.Show(); $o.Activate()',
-    '$d = New-Object System.Windows.Forms.FolderBrowserDialog -Property @{ Description = "AI Hub - Chọn thư mục để kết nối với Chat"; ShowNewFolderButton = $false }',
+    `$d = New-Object System.Windows.Forms.FolderBrowserDialog -Property @{ Description = "${safeDesc}"; ShowNewFolderButton = $true }`,
     'if ($d.ShowDialog($o) -eq "OK") { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($d.SelectedPath)) }',
     '$o.Close()',
   ].join('; ');
@@ -55,10 +54,15 @@ export async function pickWorkspace() {
   try {
     ({ stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-STA', '-NonInteractive', '-Command', script], { timeout: 600000, windowsHide: true }));
   } catch (e) {
-    if (e.killed || e.signal) throw new Error('Hết 10 phút chờ chọn thư mục. Bấm lại "Kết nối thư mục" hoặc dùng "Nhập đường dẫn".');
-    throw new Error(`Không mở được hộp chọn thư mục: ${(e.stderr || e.message || '').trim().slice(0, 300)} — hãy dùng "Nhập đường dẫn".`);
+    if (e.killed || e.signal) throw new Error('Hết 10 phút chờ chọn thư mục. Hãy bấm lại hoặc dán đường dẫn trực tiếp.');
+    throw new Error(`Không mở được hộp chọn thư mục: ${(e.stderr || e.message || '').trim().slice(0, 300)} — hãy dán đường dẫn trực tiếp.`);
   }
-  return stdout.trim() ? registerWorkspace(Buffer.from(stdout.trim(), 'base64').toString('utf8')) : { cancelled: true };
+  return stdout.trim() ? { path: Buffer.from(stdout.trim(), 'base64').toString('utf8') } : { cancelled: true };
+}
+
+export async function pickWorkspace() {
+  const res = await pickFolderDialog('AI Hub - Chọn thư mục để kết nối với Chat');
+  return res.path ? registerWorkspace(res.path) : { cancelled: true };
 }
 
 export function openWorkspace(id) {

@@ -12,13 +12,33 @@ export async function git(cwd, args, opts = {}) {
   return r;
 }
 
-export async function initWorkspace(projectId, { title, goal, input }) {
-  const dir = path.join(WORKSPACES_DIR, projectId);
+export async function initWorkspace(projectId, { title, goal, input, customDir = '' }) {
+  let dir = path.join(WORKSPACES_DIR, projectId);
+  const isCustom = Boolean(String(customDir || '').trim());
+  if (isCustom) {
+    const raw = String(customDir).trim();
+    if (!path.isAbsolute(raw)) throw new Error('Đường dẫn thư mục dự án phải là đường dẫn tuyệt đối (vd: D:\\DuAn\\TenDuAn)');
+    if (process.platform === 'win32' && !/^[a-z]:[\\/]/i.test(raw)) throw new Error('Chọn thư mục trên ổ đĩa cục bộ của máy');
+    if (!fs.existsSync(raw)) throw new Error(`Không tìm thấy thư mục: ${raw}`);
+    const real = fs.realpathSync.native(raw);
+    if (!fs.statSync(real).isDirectory()) throw new Error('Đường dẫn đã chọn phải là một thư mục');
+    dir = real;
+  }
   fs.mkdirSync(path.join(dir, '.aihub'), { recursive: true });
-  await git(dir, ['init', '-b', 'main']);
-  await git(dir, ['config', 'user.name', 'AI Hub Orchestrator']);
-  await git(dir, ['config', 'user.email', 'orchestrator@aihub.local']);
-  fs.writeFileSync(path.join(dir, '.gitignore'), ['__pycache__/', '*.pyc', 'node_modules/', '.venv/', 'venv/', 'dist/', 'build/', '.pytest_cache/', '.env', ''].join('\n'));
+  const hasGit = fs.existsSync(path.join(dir, '.git'));
+  if (!hasGit) {
+    await git(dir, ['init', '-b', 'main']);
+    await git(dir, ['config', 'user.name', 'AI Hub Orchestrator']);
+    await git(dir, ['config', 'user.email', 'orchestrator@aihub.local']);
+    if (!fs.existsSync(path.join(dir, '.gitignore'))) {
+      fs.writeFileSync(path.join(dir, '.gitignore'), ['__pycache__/', '*.pyc', 'node_modules/', '.venv/', 'venv/', 'dist/', 'build/', '.pytest_cache/', '.env', ''].join('\n'));
+    }
+  } else {
+    const nm = await git(dir, ['config', 'user.name'], { allowFail: true });
+    if (!nm.stdout.trim()) await git(dir, ['config', 'user.name', 'AI Hub Orchestrator']);
+    const em = await git(dir, ['config', 'user.email'], { allowFail: true });
+    if (!em.stdout.trim()) await git(dir, ['config', 'user.email', 'orchestrator@aihub.local']);
+  }
   fs.writeFileSync(path.join(dir, '.aihub', 'REQUIREMENTS.md'), `# ${title}\n\n## Mục tiêu đã thống nhất\n\n${goal}\n`);
   if (input) fs.writeFileSync(path.join(dir, '.aihub', 'INPUT.md'), input);
   fs.writeFileSync(path.join(dir, '.aihub', 'RULES.md'), [
@@ -29,8 +49,16 @@ export async function initWorkspace(projectId, { title, goal, input }) {
     '- Không ghi đè hoặc xóa công việc của AI khác ngoài phạm vi nhiệm vụ.',
     '- Không tuyên bố hoàn thành khi chưa có kết quả thực tế.', '',
   ].join('\n'));
-  await git(dir, ['add', '-A']);
-  await git(dir, ['commit', '-m', 'Khởi tạo dự án']);
+  const hasHead = (await git(dir, ['rev-parse', '--verify', 'HEAD'], { allowFail: true })).code === 0;
+  if (!hasHead) {
+    await git(dir, ['add', '-A']);
+    const st = await git(dir, ['status', '--porcelain']);
+    if (st.stdout.trim()) await git(dir, ['commit', '-m', 'Khởi tạo dự án']);
+  } else {
+    await git(dir, ['add', '.aihub']);
+    const st = await git(dir, ['diff', '--cached', '--name-only']);
+    if (st.stdout.trim()) await git(dir, ['commit', '-m', 'AI Hub: Khởi tạo yêu cầu dự án']);
+  }
   return dir;
 }
 
@@ -58,7 +86,7 @@ export async function createWorktree(workspace, projectId, taskId, branch) {
   if (fs.existsSync(wt)) return wt;
   fs.mkdirSync(path.dirname(wt), { recursive: true });
   const exists = (await git(workspace, ['rev-parse', '--verify', '--quiet', branch], { allowFail: true })).code === 0;
-  await git(workspace, exists ? ['worktree', 'add', wt, branch] : ['worktree', 'add', '-b', branch, wt, 'main']);
+  await git(workspace, exists ? ['worktree', 'add', wt, branch] : ['worktree', 'add', '-b', branch, wt, 'HEAD']);
   return wt;
 }
 

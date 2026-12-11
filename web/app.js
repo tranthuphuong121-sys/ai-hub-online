@@ -2075,6 +2075,13 @@ async function viewProjects() {
         <div><label>Ngân sách API (USD, 0 = không dùng API)</label><input name="api" type="number" min="0" step="0.5" value="0"></div>
         <div><label>Tối đa lượt gọi AI</label><input name="runs" type="number" min="1" value="80"></div>
       </div>
+      <div style="margin-top:10px">
+        <label>Thư mục dự án trên máy (tùy chọn — chọn đích danh thư mục sẵn có, để trống sẽ tạo thư mục riêng trong AI Hub)</label>
+        <div class="row" style="gap:8px;flex-wrap:nowrap">
+          <input name="workspaceDir" id="newp-dir" placeholder="Ví dụ: D:\DuAn\WebBanHang" style="flex:1">
+          <button type="button" data-act="pick-proj-dir">Chọn thư mục trên máy…</button>
+        </div>
+      </div>
       <div class="row" style="margin-top:12px"><button class="primary">Giao cho đội AI</button><button type="button" data-act="android-check">Kiểm tra môi trường Android</button>
         <button type="button" data-act="android-prepare">Chuẩn bị môi trường Android</button></div>
       <div id="android-check-result" class="small muted" aria-live="polite"></div>
@@ -2083,6 +2090,7 @@ async function viewProjects() {
     const total = Object.values(p.counts).reduce((a, b) => a + b, 0); const done = p.counts.done || 0;
     return `<div class="card"><div class="row spread"><a href="#/project/${p.id}" style="color:inherit;font-weight:700">${esc(p.title)}</a><span class="row" style="gap:6px">${pill(p.status)}<button type="button" class="danger small" data-act="del-proj" data-id="${p.id}" title="Xóa dự án">Xóa</button></span></div>
       <div class="who" style="margin:6px 0">Trưởng nhóm: ${who(p.leader_id)} · Giám sát: ${who(p.supervisor_id)}</div>
+      ${p.workspace && !/[\\/]data[\\/]workspaces[\\/]/i.test(p.workspace) ? `<div class="small muted mono" style="margin-bottom:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(p.workspace)}">📁 ${esc(p.workspace)}</div>` : ''}
       <div class="progress"><div style="width:${total ? (done / total) * 100 : 0}%"></div></div>
       <div class="row spread small muted" style="margin-top:6px"><span>${done}/${total} nhiệm vụ · cấp ${p.level} · ${p.usage.runs} lượt AI</span><span class="row" style="gap:6px">${p.pendingApprovals ? `<span class="pill warn">${p.pendingApprovals} chờ duyệt</span>` : ''}<a href="#/project/${p.id}">Mở →</a></span></div></div>`;
   }).join('') || '<div class="empty">Chưa có dự án.</div>'}</div>`;
@@ -3460,7 +3468,7 @@ function bindCommon() {
         showAndroidCheck(result);
         if (!result.ready && !confirm('Máy chưa sẵn sàng build Android. Bạn muốn giao cho AI viết mã trước và kiểm thử sau?')) return;
       }
-      const p = await api('POST', '/api/projects', { goal: f.get('goal'), title: f.get('title'), level: Number(f.get('level')), testCommand: f.get('testCommand'), budget: { maxApiCostUsd: Number(f.get('api')) || 0, maxAgentRuns: Number(f.get('runs')) || 80 } });
+      const p = await api('POST', '/api/projects', { goal: f.get('goal'), title: f.get('title'), level: Number(f.get('level')), testCommand: f.get('testCommand'), workspaceDir: String(f.get('workspaceDir') || '').trim(), budget: { maxApiCostUsd: Number(f.get('api')) || 0, maxAgentRuns: Number(f.get('runs')) || 80 } });
       toast('Đã giao việc — đội AI đang phân tích mục tiêu');
       location.hash = `#/project/${p.id}`;
     }, null, false);
@@ -3624,6 +3632,10 @@ function bindCommon() {
       act(el, () => api('POST', `/api/tasks/${id}/retry`, { reviewOnly: true }).then(() => el.closest('dialog').close()), 'Đã xếp hàng nghiệm thu đầu ra');
     }
     if (a === 'android-check') act(el, async () => showAndroidCheck(await api('GET', '/api/system/android-build')), null, false);
+    if (a === 'pick-proj-dir') act(el, async () => {
+      const r = await api('POST', '/api/projects/pick-folder', {});
+      if (r?.path) { const inp = $('#newp-dir'); if (inp) inp.value = r.path; toast(`Đã chọn thư mục: ${r.path}`); }
+    }, null, false);
     if (a === 'android-prepare') act(el, async () => {
       $('#android-check-result').textContent = 'Đang chuẩn bị JDK. Có thể mất vài phút…';
       try { showAndroidCheck(await api('POST', '/api/system/android-build/prepare', {})); }

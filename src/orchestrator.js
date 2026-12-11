@@ -256,10 +256,10 @@ async function syncMemoryFiles(project) {
 }
 
 // ---------- Khởi tạo dự án: phân tích -> bầu trưởng nhóm & giám sát -> lập kế hoạch -> phản biện ----------
-export async function createProject({ title, goal, level, testCommand, budget, chatOrder }) {
+export async function createProject({ title, goal, level, testCommand, budget, chatOrder, workspaceDir }) {
   const s = getSettings();
   const id = uid('p_');
-  const workspace = await W.initWorkspace(id, { title, goal, input: chatOrder?.input });
+  const workspace = await W.initWorkspace(id, { title, goal, input: chatOrder?.input, customDir: workspaceDir });
   run(`INSERT INTO projects (id, title, goal, level, status, test_command, workspace, budget, created_at, updated_at, started_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?)`, id, title, goal, Number(level || s.defaultLevel), 'planning', testCommand || '', workspace,
   JSON.stringify({ ...s.defaultBudget, ...(budget || {}) }), now(), now(), now());

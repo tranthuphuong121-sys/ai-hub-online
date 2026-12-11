@@ -229,7 +229,7 @@ const routes = [
   ['PUT', /^\/api\/agents\/([\w-]+)\/scores$/, (req, m, body) => { R.setScores(m[1], body.scores || {}); return agentView(R.getAgent(m[1])); }],
 
   ['DELETE', /^\/api\/projects\/([\w-]+)$/, (req, m) => O.deleteProject(m[1])],
-  ['GET', /^\/api\/projects$/, () => all('SELECT id, title, status, level, leader_id, supervisor_id, created_at, updated_at FROM projects ORDER BY created_at DESC').map((p) => ({
+  ['GET', /^\/api\/projects$/, () => all('SELECT id, title, status, level, workspace, leader_id, supervisor_id, created_at, updated_at FROM projects ORDER BY created_at DESC').map((p) => ({
     ...p, counts: Object.fromEntries(all('SELECT status, COUNT(*) n FROM tasks WHERE project_id = ? GROUP BY status', p.id).map((r) => [r.status, r.n])),
     pendingApprovals: get("SELECT COUNT(*) n FROM approvals WHERE project_id = ? AND status = 'pending'", p.id).n,
     openBugs: get("SELECT COUNT(*) n FROM bugs WHERE project_id = ? AND status = 'open'", p.id).n,
@@ -363,9 +363,12 @@ const routes = [
   }],
   ['GET', /^\/api\/workspace-grants$/, (req) => { CW.localOnly(req); return CW.listGrants(); }],
   ['DELETE', /^\/api\/workspace-grants\/(\d+)$/, (req, m) => { CW.localOnly(req); return CW.revokeGrant(Number(m[1])); }],
+  ['POST', /^\/api\/projects\/pick-folder$/, (req) => { CW.localOnly(req); return CW.pickFolderDialog('AI Hub - Chọn thư mục dự án trên máy'); }],
   ['POST', /^\/api\/projects$/, async (req, m, body) => {
     if (!body.goal?.trim()) throw new Error('Cần nhập mục tiêu');
-    return O.createProject({ title: body.title?.trim() || body.goal.trim().slice(0, 60), goal: body.goal.trim(), level: body.level, testCommand: body.testCommand, budget: body.budget });
+    const workspaceDir = String(body.workspaceDir || '').trim();
+    if (workspaceDir) CW.localOnly(req);
+    return O.createProject({ title: body.title?.trim() || body.goal.trim().slice(0, 60), goal: body.goal.trim(), level: body.level, testCommand: body.testCommand, budget: body.budget, workspaceDir });
   }],
   ['GET', /^\/api\/projects\/([\w-]+)$/, (req, m) => projectDetail(m[1])],
   ['POST', /^\/api\/projects\/([\w-]+)\/(pause|resume|cancel)$/, (req, m) => { O.setProjectState(m[1], m[2]); return { ok: true }; }],
