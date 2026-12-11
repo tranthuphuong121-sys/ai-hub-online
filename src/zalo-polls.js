@@ -1,0 +1,307 @@
+// Quản lý mẫu bình chọn nhóm Zalo, nhân bản theo tuần, tự điền biến dự án/tuần, tạo hàng loạt và so sánh kết quả theo tuần.
+import { all, get, J, now, run, uid } from './db.js';
+import * as ZP from './zalo-personal.js';
+
+export function currentWeekLabel(date = new Date()) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return `Tuần ${String(weekNo).padStart(2, '0')}/${d.getUTCFullYear()}`;
+}
+
+export function currentDateLabel(date = new Date()) {
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  return `${dd}/${mm}/${date.getFullYear()}`;
+}
+
+export function fillPollPlaceholders(text, vars = {}) {
+  const week = String(vars.weekLabel || currentWeekLabel()).trim();
+  const project = String(vars.projectName || '').trim();
+  const group = String(vars.groupName || '').trim();
+  const dateStr = String(vars.dateLabel || currentDateLabel()).trim();
+  return String(text || '')
+    .replace(/\{du_an\}/gi, project)
+    .replace(/\{tuan\}/gi, week)
+    .replace(/\{ngay\}/gi, dateStr)
+    .replace(/\{nhom\}/gi, group)
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function normalizeOptions(options) {
+  const raw = Array.isArray(options)
+    ? options
+    : String(options || '').split(/\r?\n/).map((s) => s.replace(/^[-•*\d.)\s]+/, '').trim());
+  return [...new Set(raw.map((s) => String(s || '').trim()).filter(Boolean))].slice(0, 10);
+}
+
+const mapTemplate = (r) => r && ({
+  id: r.id,
+  name: r.name,
+  threadId: r.thread_id || '',
+  groupName: r.group_name || '',
+  question: r.question,
+  options: J(r.options_json, []),
+  allowMultiChoices: Boolean(r.allow_multi),
+  isAnonymous: Boolean(r.is_anonymous),
+  allowAddNewOption: Boolean(r.allow_add_option),
+  note: r.note || '',
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+const mapPoll = (r) => r && ({
+  id: r.id,
+  templateId: r.template_id || null,
+  projectName: r.project_name || '',
+  weekLabel: r.week_label,
+  threadId: r.thread_id,
+  groupName: r.group_name || '',
+  question: r.question,
+  options: J(r.options_json, []),
+  allowMultiChoices: Boolean(r.allow_multi),
+  isAnonymous: Boolean(r.is_anonymous),
+  allowAddNewOption: Boolean(r.allow_add_option),
+  note: r.note || '',
+  approvalId: r.approval_id,
+  pollId: r.poll_id || '',
+  status: r.status,
+  result: J(r.result_json, null),
+  totalVotes: Number(r.total_votes || 0),
+  lastSyncedAt: r.last_synced_at || null,
+  createdAt: r.created_at,
+});
+
+// ---------------------------------------------------------------- Mẫu bình chọn
+export function listTemplates() {
+  return all('SELECT * FROM zalo_poll_templates ORDER BY updated_at DESC').map(mapTemplate);
+}
+
+export function saveTemplate(input = {}) {
+  const name = String(input.name || '').trim();
+  const question = String(input.question || '').trim();
+  const options = normalizeOptions(input.options);
+  if (!name) throw new Error('Cần tên mẫu bình chọn');
+  if (!question) throw new Error('Cần câu hỏi bình chọn');
+  if (options.length < 2) throw new Error('Cần ít nhất 2 phương án');
+  const id = String(input.id || '').trim() || uid('zpt_');
+  const ts = now();
+  const existing = get('SELECT id, created_at FROM zalo_poll_templates WHERE id = ?', id);
+  if (existing) {
+    run(`UPDATE zalo_poll_templates SET name=?, thread_id=?, group_name=?, question=?, options_json=?, allow_multi=?, is_anonymous=?, allow_add_option=?, note=?, updated_at=? WHERE id=?`,
+      name, String(input.threadId || ''), String(input.groupName || ''), question, JSON.stringify(options),
+      Boolean(input.allowMultiChoices), Boolean(input.isAnonymous), Boolean(input.allowAddNewOption), String(input.note || '').trim(), ts, id);
+  } else {
+    run(`INSERT INTO zalo_poll_templates (id, name, thread_id, group_name, question, options_json, allow_multi, is_anonymous, allow_add_option, note, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    id, name, String(input.threadId || ''), String(input.groupName || ''), question, JSON.stringify(options),
+    Boolean(input.allowMultiChoices), Boolean(input.isAnonymous), Boolean(input.allowAddNewOption), String(input.note || '').trim(), ts, ts);
+  }
+  return mapTemplate(get('SELECT * FROM zalo_poll_templates WHERE id = ?', id));
+}
+
+export function deleteTemplate(id) {
+  run('DELETE FROM zalo_poll_templates WHERE id = ?', String(id || ''));
+  return { deleted: true };
+}
+
+// ---------------------------------------------------------------- Tạo bình chọn & ghi lịch sử
+export async function createPollRequest(input = {}, reason = 'Tạo bình chọn nhóm Zalo') {
+  const tpl = input.templateId ? mapTemplate(get('SELECT * FROM zalo_poll_templates WHERE id = ?', String(input.templateId))) : null;
+  const projectName = String(input.projectName ?? '').trim();
+  const weekLabel = String(input.weekLabel || currentWeekLabel()).trim();
+  const threadId = String(input.threadId || tpl?.threadId || '').trim();
+  const group = String(input.group || input.groupName || tpl?.groupName || '').trim();
+  const rawQuestion = String(input.question || tpl?.question || '').trim();
+  const rawOpts = input.options?.length ? normalizeOptions(input.options) : (tpl?.options || []);
+  const rawNote = String(input.note ?? tpl?.note ?? '').trim();
+
+  const vars = { projectName, weekLabel, groupName: group };
+  const question = fillPollPlaceholders(rawQuestion, vars);
+  const options = rawOpts.map((o) => fillPollPlaceholders(o, vars)).filter(Boolean);
+  const note = fillPollPlaceholders(rawNote, vars);
+
+  const allowMultiChoices = input.allowMultiChoices ?? tpl?.allowMultiChoices ?? false;
+  const isAnonymous = input.isAnonymous ?? tpl?.isAnonymous ?? false;
+  const allowAddNewOption = input.allowAddNewOption ?? tpl?.allowAddNewOption ?? false;
+
+  const reqRes = await ZP.requestCreatePoll({
+    threadId,
+    group,
+    question,
+    options,
+    allowMultiChoices,
+    isAnonymous,
+    allowAddNewOption,
+    note,
+  }, reason);
+
+  const id = uid('zp_');
+  run(`INSERT INTO zalo_polls (id, template_id, project_name, week_label, thread_id, group_name, question, options_json, allow_multi, is_anonymous, allow_add_option, note, approval_id, status, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  id, tpl?.id || null, projectName, weekLabel, reqRes.args.threadId, reqRes.args.groupName, reqRes.args.question,
+  JSON.stringify(reqRes.args.options), Boolean(allowMultiChoices), Boolean(isAnonymous), Boolean(allowAddNewOption),
+  reqRes.args.note, reqRes.approvalId, 'pending', now());
+
+  return { ...reqRes, record: mapPoll(get('SELECT * FROM zalo_polls WHERE id = ?', id)) };
+}
+
+export async function clonePoll(sourceId, overrides = {}) {
+  const src = mapPoll(get('SELECT * FROM zalo_polls WHERE id = ?', String(sourceId || '')));
+  if (!src) throw new Error('Không tìm thấy bình chọn gốc để nhân bản');
+  const projectName = String(overrides.projectName ?? src.projectName ?? '').trim();
+  const weekLabel = String(overrides.weekLabel || currentWeekLabel()).trim();
+  let question = src.question;
+  let note = src.note || '';
+  if (src.templateId) {
+    const tpl = mapTemplate(get('SELECT * FROM zalo_poll_templates WHERE id = ?', src.templateId));
+    if (tpl) {
+      question = tpl.question;
+      note = tpl.note || '';
+    }
+  } else {
+    if (src.weekLabel && weekLabel !== src.weekLabel) {
+      question = question.split(src.weekLabel).join(weekLabel);
+      note = note.split(src.weekLabel).join(weekLabel);
+    }
+    if (src.projectName && projectName && projectName !== src.projectName) {
+      question = question.split(src.projectName).join(projectName);
+      note = note.split(src.projectName).join(projectName);
+    }
+  }
+  return createPollRequest({
+    templateId: src.templateId || undefined,
+    projectName,
+    weekLabel,
+    threadId: overrides.threadId || src.threadId,
+    groupName: overrides.groupName || src.groupName,
+    question,
+    options: src.options,
+    allowMultiChoices: src.allowMultiChoices,
+    isAnonymous: src.isAnonymous,
+    allowAddNewOption: src.allowAddNewOption,
+    note: overrides.note ?? note,
+  }, `Nhân bản bình chọn (${weekLabel})`);
+}
+
+export async function createBatchPolls(input = {}) {
+  const items = Array.isArray(input.items) ? input.items : [];
+  if (!items.length) throw new Error('Cần ít nhất 1 dự án để tạo hàng loạt');
+  const created = [];
+  const errors = [];
+  for (const item of items.slice(0, 30)) {
+    try {
+      const r = await createPollRequest({
+        templateId: input.templateId || item.templateId,
+        projectName: item.projectName,
+        weekLabel: input.weekLabel || item.weekLabel || currentWeekLabel(),
+        threadId: item.threadId,
+        group: item.group || item.groupName,
+        question: input.question,
+        options: input.options,
+        allowMultiChoices: input.allowMultiChoices,
+        isAnonymous: input.isAnonymous,
+        allowAddNewOption: input.allowAddNewOption,
+        note: item.note ?? input.note,
+      }, `Tạo bình chọn hàng loạt (${item.projectName || item.groupName || 'Dự án'})`);
+      created.push(r.record);
+    } catch (e) {
+      errors.push({ projectName: item.projectName || '', group: item.group || item.threadId || '', error: e.message });
+    }
+  }
+  return { created, errors };
+}
+
+// ---------------------------------------------------------------- Kết quả & so sánh tiến độ theo tuần
+export function normalizePollDetail(detail, fallbackOptions = []) {
+  const rawOpts = Array.isArray(detail?.options) ? detail.options : [];
+  const options = rawOpts.length
+    ? rawOpts.map((o) => {
+      const voters = Array.isArray(o.voters) ? o.voters.map((v) => String(v?.dName || v?.displayName || v?.name || v?.id || v)).filter(Boolean) : [];
+      const votes = Number(o.votes ?? o.vote_count ?? voters.length ?? 0);
+      return { content: String(o.content || o.text || ''), votes, voters };
+    })
+    : (fallbackOptions || []).map((c) => ({ content: String(c), votes: 0, voters: [] }));
+  const totalVotes = options.reduce((s, o) => s + o.votes, 0);
+  return { options, totalVotes, closed: Boolean(detail?.is_closed ?? detail?.closed) };
+}
+
+export function onPollApprovalDecided(approvalId, status, pollDetail = null) {
+  const row = get('SELECT * FROM zalo_polls WHERE approval_id = ?', Number(approvalId));
+  if (!row) return null;
+  if (status !== 'approved') {
+    run("UPDATE zalo_polls SET status = 'rejected' WHERE id = ?", row.id);
+    return mapPoll(get('SELECT * FROM zalo_polls WHERE id = ?', row.id));
+  }
+  const pollId = String(pollDetail?.poll_id || pollDetail?.id || '').trim();
+  const norm = normalizePollDetail(pollDetail, J(row.options_json, []));
+  run(`UPDATE zalo_polls SET status = 'active', poll_id = ?, result_json = ?, total_votes = ?, last_synced_at = ? WHERE id = ?`,
+    pollId, JSON.stringify(norm), norm.totalVotes, now(), row.id);
+  return mapPoll(get('SELECT * FROM zalo_polls WHERE id = ?', row.id));
+}
+
+export async function syncPollResult(id, fetcher = ZP.getPollDetail) {
+  const row = get('SELECT * FROM zalo_polls WHERE id = ?', String(id || ''));
+  if (!row) throw new Error('Không tìm thấy bình chọn');
+  if (!row.poll_id) throw new Error('Bình chọn chưa được đăng lên Zalo (chưa có mã bình chọn)');
+  const detail = await fetcher(row.poll_id);
+  const norm = normalizePollDetail(detail, J(row.options_json, []));
+  run('UPDATE zalo_polls SET result_json = ?, total_votes = ?, last_synced_at = ? WHERE id = ?',
+    JSON.stringify(norm), norm.totalVotes, now(), row.id);
+  return mapPoll(get('SELECT * FROM zalo_polls WHERE id = ?', row.id));
+}
+
+export async function syncAllActivePolls(fetcher = ZP.getPollDetail) {
+  const rows = all("SELECT id FROM zalo_polls WHERE status = 'active' AND poll_id IS NOT NULL AND poll_id != '' ORDER BY created_at DESC LIMIT 20");
+  const synced = [];
+  const errors = [];
+  for (const r of rows) {
+    try { synced.push(await syncPollResult(r.id, fetcher)); }
+    catch (e) { errors.push({ id: r.id, error: e.message }); }
+  }
+  return { synced, errors };
+}
+
+export function listPolls({ projectName = '', weekLabel = '', limit = 60 } = {}) {
+  const where = [];
+  const args = [];
+  if (projectName) { where.push('project_name = ?'); args.push(projectName); }
+  if (weekLabel) { where.push('week_label = ?'); args.push(weekLabel); }
+  const sql = `SELECT * FROM zalo_polls ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC LIMIT ?`;
+  return all(sql, ...args, Number(limit) || 60).map(mapPoll);
+}
+
+export function compareWeeklyProgress(projectName = '') {
+  const rows = listPolls({ projectName, limit: 200 });
+  const byProj = new Map();
+  for (const p of rows) {
+    const key = p.projectName || p.groupName || 'Chung';
+    if (!byProj.has(key)) byProj.set(key, []);
+    byProj.get(key).push(p);
+  }
+  const projects = [];
+  for (const [name, items] of byProj.entries()) {
+    const ordered = [...items].sort((a, b) => a.createdAt - b.createdAt);
+    const weeks = ordered.map((p, idx) => {
+      const prev = idx > 0 ? ordered[idx - 1] : null;
+      const topOption = (p.result?.options || []).slice().sort((a, b) => b.votes - a.votes)[0] || null;
+      return {
+        id: p.id,
+        weekLabel: p.weekLabel,
+        groupName: p.groupName,
+        question: p.question,
+        status: p.status,
+        totalVotes: p.totalVotes,
+        deltaVotes: prev ? p.totalVotes - prev.totalVotes : null,
+        topOption: topOption ? `${topOption.content} (${topOption.votes})` : '',
+        options: p.result?.options || p.options.map((c) => ({ content: c, votes: 0, voters: [] })),
+        lastSyncedAt: p.lastSyncedAt,
+      };
+    });
+    projects.push({ projectName: name, weeks });
+  }
+  return { currentWeek: currentWeekLabel(), projects };
+}

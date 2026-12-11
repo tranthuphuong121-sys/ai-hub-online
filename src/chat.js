@@ -14,6 +14,7 @@ import { createProject, onHandoffResolved, requestApproval } from './orchestrato
 import { workspace, readContext, readSnapshot, snapshotContext, replaceText } from './chat-workspace.js';
 import { classify, pickTopics, primaryTopic, topicsOf, isTopic } from './chat-topics.js';
 import * as ZP from './zalo-personal.js';
+import * as ZPOLL from './zalo-polls.js';
 import * as INT from './integrations.js';
 import * as QUOTA from './quota.js';
 import * as WEB from './web-search.js';
@@ -346,7 +347,7 @@ Sau đó trả lời ngắn bằng tiếng Việt mô tả ảnh đã tạo; kh�
       const pollNotes = [];
       for (const p of pollRes.proposals.slice(0, 3)) {
         try {
-          const r = await ZP.requestCreatePoll(p, 'AI đề xuất bình chọn Zalo');
+          const r = await ZPOLL.createPollRequest(p, 'AI đề xuất bình chọn Zalo');
           if (r?.approvalId) zaloPollApprovalIds.push(r.approvalId);
         } catch (err) {
           pollNotes.push(`Không tạo được đề xuất bình chọn Zalo: ${err.message}`);

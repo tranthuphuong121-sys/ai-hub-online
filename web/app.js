@@ -2768,7 +2768,13 @@ async function viewConnectors() {
   ]);
   const tg = ex.telegram || {}, wh = ex.webhook || {}, folders = ex.folders || [], oll = ex.ollama || {}, rem = ex.remote || {};
   const z = s.zalo, c = s.composio, g = s.github || { level: 'approve', repos: [] };
-  const zpThreads = zp.loggedIn && route[1] === 'zp' ? await api('GET', '/api/connectors/zalo-personal/threads').catch((e) => ({ error: e.message })) : null;
+  const [zpThreads, zpollData] = zp.loggedIn && route[1] === 'zp'
+    ? await Promise.all([
+      api('GET', '/api/connectors/zalo-personal/threads').catch((e) => ({ error: e.message })),
+      api('GET', '/api/zalo-polls').catch(() => ({ currentWeek: '', templates: [], polls: [], compare: { projects: [] } })),
+    ])
+    : [null, null];
+  window.LAST_ZPOLL_DATA = zpollData;
   const zchat = route[1] || '';
   const zmsgs = zchat ? await api('GET', `/api/chat/${encodeURIComponent(`zalo:${zchat}`)}`) : [];
   const log = await api('GET', '/api/chat/connectors');
@@ -2833,18 +2839,83 @@ async function viewConnectors() {
       <form id="zpsend"><label>Gửi tới</label><select name="threadId" required>${zpThreads.map((t) => `<option value="${esc(t.id)}">${t.type === 1 ? '👥 ' : ''}${esc(t.name)}</option>`).join('')}</select>
       <label>Nội dung</label><textarea name="text" maxlength="2000" required placeholder="Tối đa 2000 ký tự — sẽ tạo yêu cầu phê duyệt"></textarea>
       <div class="row" style="margin-top:8px"><button class="primary">Tạo yêu cầu gửi</button></div></form>
-      <details style="margin-top:10px"><summary><b>Tạo bình chọn trong nhóm Zalo</b> (luôn cần phê duyệt)</summary>
-        <form id="zppoll" style="margin-top:8px">
-          <label>Nhóm Zalo</label><select name="threadId" required>${zpThreads.filter((t) => t.type === 1).map((t) => `<option value="${esc(t.id)}">👥 ${esc(t.name)}</option>`).join('') || '<option value="">(Chưa có nhóm nào)</option>'}</select>
-          <label>Câu hỏi bình chọn</label><input name="question" maxlength="500" required placeholder="vd: Phương án thi công hôm nay?">
-          <label>Các phương án (mỗi dòng 1 phương án, ít nhất 2 dòng)</label><textarea name="options" rows="3" required placeholder="Phương án 1&#10;Phương án 2"></textarea>
-          <div class="row" style="gap:14px;margin:6px 0;flex-wrap:wrap">
-            <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="allowMultiChoices" style="width:auto"> Cho chọn nhiều phương án</label>
-            <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="isAnonymous" style="width:auto"> Bình chọn ẩn danh</label>
-          </div>
-          <label>Tin nhắn nhắc kèm theo (tùy chọn)</label><input name="note" maxlength="1000" placeholder="vd: Mời các anh em kỹ sư vào bình chọn giúp nhé">
-          <div class="row" style="margin-top:8px"><button class="primary">Tạo yêu cầu bình chọn</button></div>
-        </form>
+      <details style="margin-top:10px" open><summary><b>Quản lý bình chọn nhóm Zalo (Mẫu, Nhân bản, Hàng loạt, So sánh tuần)</b></summary>
+        ${(() => {
+          const groups = zpThreads.filter((t) => t.type === 1);
+          const groupOpts = groups.map((t) => `<option value="${esc(t.id)}">👥 ${esc(t.name)}</option>`).join('') || '<option value="">(Chưa có nhóm nào)</option>';
+          const tpls = zpollData?.templates || [];
+          const cmpProjects = zpollData?.compare?.projects || [];
+          const curWeek = zpollData?.currentWeek || '';
+          const statusLabel = { pending: 'Chờ duyệt', active: 'Đang mở', rejected: 'Đã từ chối' };
+          return `<div style="margin-top:10px;display:grid;gap:12px">
+            <form id="zppoll" class="card" style="box-shadow:none;margin:0;padding:12px">
+              <div class="row spread" style="margin-bottom:6px"><b>Tạo bình chọn mới / Lưu làm mẫu</b><span class="small muted">Hỗ trợ biến: <span class="mono">{du_an}</span>, <span class="mono">{tuan}</span>, <span class="mono">{ngay}</span>, <span class="mono">{nhom}</span></span></div>
+              <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+                <div><label>Nhóm Zalo</label><select name="threadId" id="zp-poll-thread" required>${groupOpts}</select></div>
+                <div><label>Tuần báo cáo</label><input name="weekLabel" id="zp-poll-week" value="${esc(curWeek)}" placeholder="vd: Tuần 50/2026"></div>
+              </div>
+              <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+                <div><label>Tên dự án (tùy chọn)</label><input name="projectName" id="zp-poll-proj" placeholder="vd: SLP Tiến Du"></div>
+                <div><label>Tên mẫu (nếu muốn lưu dùng lại)</label><input name="templateName" id="zp-poll-tplname" placeholder="vd: Báo cáo tiến độ tuần"></div>
+              </div>
+              <label>Câu hỏi bình chọn</label><input name="question" id="zp-poll-q" maxlength="500" required placeholder="vd: Tiến độ {du_an} - {tuan} hiện đang ở mức nào?">
+              <label>Các phương án (mỗi dòng 1 phương án, ít nhất 2 dòng)</label><textarea name="options" id="zp-poll-opts" rows="3" required placeholder="Đạt tiến độ&#10;Chậm nhẹ (1-2 ngày)&#10;Cần hỗ trợ gấp"></textarea>
+              <div class="row" style="gap:14px;margin:6px 0;flex-wrap:wrap">
+                <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="allowMultiChoices" id="zp-poll-multi" style="width:auto"> Cho chọn nhiều phương án</label>
+                <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="isAnonymous" id="zp-poll-anon" style="width:auto"> Bình chọn ẩn danh</label>
+              </div>
+              <label>Tin nhắn nhắc kèm theo (tùy chọn)</label><input name="note" id="zp-poll-note" maxlength="1000" placeholder="vd: Mời anh em kỹ sư dự án {du_an} bình chọn {tuan}">
+              <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">
+                <button class="primary">Tạo yêu cầu bình chọn</button>
+                <button type="button" data-act="zptpl-save">Lưu thành mẫu dùng nhiều lần</button>
+              </div>
+            </form>
+
+            ${tpls.length ? `<div class="card" style="box-shadow:none;margin:0;padding:12px">
+              <b>Mẫu bình chọn đã lưu (${tpls.length})</b>
+              <div style="margin-top:6px;display:grid;gap:6px">${tpls.map((t) => `<div class="row spread" style="padding:6px 8px;border:1px solid var(--line);border-radius:8px;gap:8px">
+                <div class="small"><b>${esc(t.name)}</b>${t.groupName ? ` · <span class="muted">${esc(t.groupName)}</span>` : ''}<div class="muted">${esc(t.question)} (${t.options.length} phương án)</div></div>
+                <div class="row" style="gap:6px;flex:none"><button type="button" class="small" data-act="zptpl-use" data-id="${esc(t.id)}">Dùng mẫu</button><button type="button" class="small danger" data-act="zptpl-del" data-id="${esc(t.id)}">Xóa</button></div>
+              </div>`).join('')}</div>
+            </div>` : ''}
+
+            <details class="card" style="box-shadow:none;margin:0;padding:12px"><summary><b>Tạo hàng loạt cho nhiều dự án</b></summary>
+              <form id="zppoll-batch" style="margin-top:8px">
+                <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+                  <div><label>Chọn mẫu bình chọn</label><select name="templateId" required>${tpls.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('') || '<option value="">(Hãy lưu ít nhất 1 mẫu ở trên)</option>'}</select></div>
+                  <div><label>Tuần áp dụng</label><input name="weekLabel" value="${esc(curWeek)}" required></div>
+                </div>
+                <label>Danh sách dự án &amp; nhóm Zalo (mỗi dòng: <span class="mono">Tên dự án | Tên nhóm Zalo</span>)</label>
+                <textarea name="items" rows="4" required placeholder="SLP Tiến Du | Nhóm Kỹ sư Tiến Du&#10;Mascot Gia Lai | Nhóm Kỹ sư MGL"></textarea>
+                <div class="row" style="margin-top:8px"><button class="primary" ${tpls.length ? '' : 'disabled'}>Tạo hàng loạt phiếu Phê duyệt</button></div>
+              </form>
+            </details>
+
+            <div class="card" style="box-shadow:none;margin:0;padding:12px">
+              <div class="row spread" style="margin-bottom:8px"><b>Lịch sử &amp; So sánh tiến độ theo tuần</b><button type="button" class="small" data-act="zpoll-sync-all">Cập nhật kết quả từ Zalo</button></div>
+              ${cmpProjects.length ? cmpProjects.map((pr) => `<div style="margin-bottom:12px">
+                <div class="small" style="font-weight:600;margin-bottom:4px">Dự án: ${esc(pr.projectName)}</div>
+                <div class="tablewrap"><table><tr><th>Tuần</th><th>Nhóm</th><th>Câu hỏi</th><th>Tổng phiếu</th><th>Kết quả từng phương án</th><th>Trạng thái</th><th>Thao tác</th></tr>
+                ${pr.weeks.map((w) => {
+                  const delta = w.deltaVotes == null ? '' : (w.deltaVotes > 0 ? ` <span style="color:var(--ok)">(+${w.deltaVotes})</span>` : (w.deltaVotes < 0 ? ` <span style="color:var(--bad)">(${w.deltaVotes})</span>` : ' (0)'));
+                  const optSummary = (w.options || []).map((o) => `${esc(o.content)}: <b>${o.votes}</b>`).join(' · ');
+                  return `<tr>
+                    <td class="small"><b>${esc(w.weekLabel)}</b></td>
+                    <td class="small">${esc(w.groupName)}</td>
+                    <td class="small">${esc(w.question)}</td>
+                    <td class="small"><b>${w.totalVotes}</b>${delta}</td>
+                    <td class="small">${optSummary || '—'}</td>
+                    <td class="small">${esc(statusLabel[w.status] || w.status)}</td>
+                    <td class="small"><div class="row" style="gap:4px">
+                      <button type="button" class="small" data-act="zpoll-clone" data-id="${esc(w.id)}" title="Nhân bản bình chọn này sang tuần hiện tại">Nhân bản tuần mới</button>
+                      ${w.status === 'active' ? `<button type="button" class="small" data-act="zpoll-sync" data-id="${esc(w.id)}">Cập nhật</button>` : ''}
+                    </div></td>
+                  </tr>`;
+                }).join('')}</table></div>
+              </div>`).join('') : '<div class="small muted">Chưa có bình chọn nào được tạo.</div>'}
+            </div>
+          </div>`;
+        })()}
       </details>`) : ''}
   </div>
 
@@ -2957,14 +3028,27 @@ function connectorsAfter() {
     (r) => (r.sent ? 'Đã gửi' : `Đã tạo yêu cầu phê duyệt #${r.approvalId}`)));
   sub('#zpsend', (f, b) => act(b, () => api('POST', '/api/connectors/zalo-personal/send', { threadId: f.get('threadId'), text: f.get('text') }),
     (r) => `Đã tạo yêu cầu phê duyệt #${r.approvalId} — vào Phê duyệt để gửi`));
-  sub('#zppoll', (f, b) => act(b, () => api('POST', '/api/connectors/zalo-personal/poll', {
+  sub('#zppoll', (f, b) => act(b, () => api('POST', '/api/zalo-polls', {
     threadId: f.get('threadId'),
+    projectName: f.get('projectName'),
+    weekLabel: f.get('weekLabel'),
     question: f.get('question'),
     options: String(f.get('options') || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
     allowMultiChoices: f.get('allowMultiChoices') === 'on',
     isAnonymous: f.get('isAnonymous') === 'on',
     note: f.get('note'),
   }), (r) => `Đã tạo yêu cầu bình chọn #${r.approvalId} cho nhóm ${r.groupName} — vào Phê duyệt để đăng`));
+  sub('#zppoll-batch', (f, b) => {
+    const items = String(f.get('items') || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
+      const [projectName, group] = line.split('|').map((s) => s.trim());
+      return { projectName, group };
+    });
+    return act(b, () => api('POST', '/api/zalo-polls/batch', {
+      templateId: f.get('templateId'),
+      weekLabel: f.get('weekLabel'),
+      items,
+    }), (r) => `Đã tạo ${r.created.length} phiếu bình chọn${r.errors.length ? ` (${r.errors.length} dòng lỗi)` : ''} — vào Phê duyệt để đăng`);
+  });
   sub('#gsend', (f, b) => act(b, () => api('POST', '/api/connectors/gmail/send', { to: f.get('to'), subject: f.get('subject'), body: f.get('body') }),
     (r) => `Đã tạo yêu cầu phê duyệt #${r.approvalId} — vào Phê duyệt để gửi`));
   sub('#gfetch', (f, b) => act(b, async () => {
@@ -3848,6 +3932,40 @@ function bindCommon() {
     if (a === 'zplogin') act(el, () => api('POST', '/api/connectors/zalo-personal/login'), 'Đang tạo mã QR…');
     if (a === 'zpcancel') act(el, () => api('DELETE', '/api/connectors/zalo-personal/login'), 'Đã huỷ');
     if (a === 'zplogout') { if (confirm('Đăng xuất Zalo cá nhân khỏi AI Hub?')) act(el, () => api('POST', '/api/connectors/zalo-personal/logout'), 'Đã đăng xuất'); }
+    if (a === 'zptpl-save') {
+      const sel = $('#zp-poll-thread');
+      const groupName = sel?.selectedOptions?.[0]?.textContent?.replace(/^👥\s*/, '').trim() || '';
+      const name = $('#zp-poll-tplname')?.value.trim() || prompt('Đặt tên cho mẫu bình chọn này:', $('#zp-poll-q')?.value.trim().slice(0, 40) || '');
+      if (name) {
+        act(el, () => api('POST', '/api/zalo-polls/templates', {
+          name,
+          threadId: sel?.value || '',
+          groupName,
+          question: $('#zp-poll-q')?.value || '',
+          options: $('#zp-poll-opts')?.value || '',
+          allowMultiChoices: Boolean($('#zp-poll-multi')?.checked),
+          isAnonymous: Boolean($('#zp-poll-anon')?.checked),
+          note: $('#zp-poll-note')?.value || '',
+        }), 'Đã lưu mẫu bình chọn');
+      }
+    }
+    if (a === 'zptpl-use') {
+      const t = (window.LAST_ZPOLL_DATA?.templates || []).find((x) => x.id === id);
+      if (t) {
+        if (t.threadId && $('#zp-poll-thread')) $('#zp-poll-thread').value = t.threadId;
+        if ($('#zp-poll-q')) $('#zp-poll-q').value = t.question || '';
+        if ($('#zp-poll-opts')) $('#zp-poll-opts').value = (t.options || []).join('\n');
+        if ($('#zp-poll-multi')) $('#zp-poll-multi').checked = Boolean(t.allowMultiChoices);
+        if ($('#zp-poll-anon')) $('#zp-poll-anon').checked = Boolean(t.isAnonymous);
+        if ($('#zp-poll-note')) $('#zp-poll-note').value = t.note || '';
+        if ($('#zp-poll-tplname')) $('#zp-poll-tplname').value = t.name || '';
+        toast(`Đã nạp mẫu "${t.name}"`);
+      }
+    }
+    if (a === 'zptpl-del') { if (confirm('Xóa mẫu bình chọn này?')) act(el, () => api('DELETE', `/api/zalo-polls/templates/${id}`), 'Đã xóa mẫu'); }
+    if (a === 'zpoll-clone') act(el, () => api('POST', `/api/zalo-polls/${id}/clone`, {}), (r) => `Đã nhân bản sang ${r.record?.weekLabel || 'tuần mới'} — vào Phê duyệt #${r.approvalId}`);
+    if (a === 'zpoll-sync') act(el, () => api('POST', `/api/zalo-polls/${id}/sync`, {}), 'Đã cập nhật kết quả bình chọn');
+    if (a === 'zpoll-sync-all') act(el, () => api('POST', '/api/zalo-polls/sync-all', {}), (r) => `Đã cập nhật ${r.synced?.length || 0} bình chọn`);
     if (a === 'zowner') act(el, () => api('POST', '/api/connectors/zalo/owner', { chatId: id, owner: !!el.dataset.v }), 'Đã cập nhật');
     if (a === 'clink') act(el, async () => { const r = await api('POST', '/api/connectors/composio/link', { toolkit: id }); if (r.url) window.open(r.url, '_blank', 'noopener'); }, 'Đã mở trang đăng nhập Google của Composio — quay lại và tải lại trang sau khi xong', false);
     if (a === 'logout') { store.set('aihub_token', ''); location.reload(); }

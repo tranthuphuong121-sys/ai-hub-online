@@ -83,6 +83,43 @@ CREATE TABLE IF NOT EXISTS prompt_templates (
   content TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS zalo_poll_templates (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  thread_id TEXT,
+  group_name TEXT,
+  question TEXT NOT NULL,
+  options_json TEXT NOT NULL,
+  allow_multi INTEGER DEFAULT 0,
+  is_anonymous INTEGER DEFAULT 0,
+  allow_add_option INTEGER DEFAULT 0,
+  note TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS zalo_polls (
+  id TEXT PRIMARY KEY,
+  template_id TEXT,
+  project_name TEXT,
+  week_label TEXT NOT NULL,
+  thread_id TEXT NOT NULL,
+  group_name TEXT,
+  question TEXT NOT NULL,
+  options_json TEXT NOT NULL,
+  allow_multi INTEGER DEFAULT 0,
+  is_anonymous INTEGER DEFAULT 0,
+  allow_add_option INTEGER DEFAULT 0,
+  note TEXT,
+  approval_id INTEGER,
+  poll_id TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  result_json TEXT,
+  total_votes INTEGER DEFAULT 0,
+  last_synced_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_zalo_polls_proj ON zalo_polls(project_name, created_at);
+CREATE INDEX IF NOT EXISTS ix_zalo_polls_app ON zalo_polls(approval_id);
 `);
 
 export const now = () => Date.now();

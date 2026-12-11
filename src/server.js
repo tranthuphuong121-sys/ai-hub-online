@@ -18,6 +18,7 @@ import { stats as chatStats, listTopicDefs, addCustomTopic, deleteCustomTopic, s
 import { snapshot as officeSnapshot } from './office.js';
 import * as INT from './integrations.js';
 import * as ZP from './zalo-personal.js';
+import * as ZPOLL from './zalo-polls.js';
 import * as SK from './skills.js';
 import * as SCHED from './schedules.js';
 import * as STARTUP from './startup.js';
@@ -482,7 +483,21 @@ const routes = [
   ['POST', /^\/api\/connectors\/zalo-personal\/logout$/, () => ZP.logout()],
   ['GET', /^\/api\/connectors\/zalo-personal\/threads$/, (req, m, body, url) => ZP.threads(url.searchParams.get('refresh') === '1')],
   ['POST', /^\/api\/connectors\/zalo-personal\/send$/, (req, m, body) => ZP.requestSend(String(body.threadId || ''), body.text, 'Người dùng gửi Zalo')],
-  ['POST', /^\/api\/connectors\/zalo-personal\/poll$/, (req, m, body) => ZP.requestCreatePoll(body || {}, 'Người dùng tạo bình chọn Zalo')],
+  ['POST', /^\/api\/connectors\/zalo-personal\/poll$/, (req, m, body) => ZPOLL.createPollRequest(body || {}, 'Người dùng tạo bình chọn Zalo')],
+  ['GET', /^\/api\/zalo-polls\/templates$/, () => ZPOLL.listTemplates()],
+  ['POST', /^\/api\/zalo-polls\/templates$/, (req, m, body) => ZPOLL.saveTemplate(body || {})],
+  ['DELETE', /^\/api\/zalo-polls\/templates\/([^/]+)$/, (req, m) => ZPOLL.deleteTemplate(m[1])],
+  ['GET', /^\/api\/zalo-polls$/, (req, m, body, url) => ({
+    currentWeek: ZPOLL.currentWeekLabel(),
+    templates: ZPOLL.listTemplates(),
+    polls: ZPOLL.listPolls({ projectName: url.searchParams.get('project') || '', weekLabel: url.searchParams.get('week') || '' }),
+    compare: ZPOLL.compareWeeklyProgress(url.searchParams.get('project') || ''),
+  })],
+  ['POST', /^\/api\/zalo-polls$/, (req, m, body) => ZPOLL.createPollRequest(body || {}, 'Tạo bình chọn nhóm Zalo')],
+  ['POST', /^\/api\/zalo-polls\/batch$/, (req, m, body) => ZPOLL.createBatchPolls(body || {})],
+  ['POST', /^\/api\/zalo-polls\/sync-all$/, () => ZPOLL.syncAllActivePolls()],
+  ['POST', /^\/api\/zalo-polls\/([^/]+)\/clone$/, (req, m, body) => ZPOLL.clonePoll(m[1], body || {})],
+  ['POST', /^\/api\/zalo-polls\/([^/]+)\/sync$/, (req, m) => ZPOLL.syncPollResult(m[1])],
   ['POST', /^\/api\/connectors\/composio\/link$/, (req, m, body) => INT.composioLink(String(body.toolkit || ''))],
   ['POST', /^\/api\/connectors\/composio\/execute$/, (req, m, body) => INT.composioExecute(String(body.slug || ''), body.args || {}, body.summary)],
   ['POST', /^\/api\/connectors\/gmail\/send$/, (req, m, body) => INT.gmailSend(body)],

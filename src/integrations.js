@@ -11,6 +11,7 @@ import { db, all, get, run, now, J, audit, emit, events, getSettings, saveSettin
 import * as O from './orchestrator.js';
 import * as CHAT from './chat.js';
 import * as ZP from './zalo-personal.js';
+import * as ZPOLL from './zalo-polls.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS zalo_contacts (
   chat_id TEXT PRIMARY KEY, name TEXT, chat_type TEXT, last_text TEXT, last_at INTEGER)`);
@@ -697,7 +698,11 @@ O.onApproval(async (phase, a) => {
   if (phase === 'requested' && a.kind !== 'connector' && config('zalo').notifyApprovals) notifyOwners(`[AI Hub] Cần phê duyệt: ${a.title}`);
   if (phase !== 'decided' || a.kind !== 'connector') return;
   const d = J(a.detail, {});
-  if (a.status !== 'approved') { CHAT.post('connectors', 'system', `Đã từ chối: ${d.summary || a.title}`); return; }
+  if (a.status !== 'approved') {
+    if (d.connector === 'zalo-personal' && d.action === 'createPoll') ZPOLL.onPollApprovalDecided(a.id, 'rejected');
+    CHAT.post('connectors', 'system', `Đã từ chối: ${d.summary || a.title}`);
+    return;
+  }
   try {
     if (d.connector === 'zalo' && d.action === 'sendMessage') {
       if (!['approve', 'auto_owner'].includes(config('zalo').level) ||
@@ -706,7 +711,10 @@ O.onApproval(async (phase, a) => {
       await zaloSendNow(d.args.chat_id, d.args.text);
     }
     else if (d.connector === 'zalo-personal' && d.action === 'sendMessage') await ZP.sendNow(d.args);
-    else if (d.connector === 'zalo-personal' && d.action === 'createPoll') await ZP.createPollNow(d.args);
+    else if (d.connector === 'zalo-personal' && d.action === 'createPoll') {
+      const poll = await ZP.createPollNow(d.args);
+      ZPOLL.onPollApprovalDecided(a.id, 'approved', poll);
+    }
     else if (d.connector === 'composio') await composioExecuteNow(d.action, d.args);
     else if (d.connector === 'github' && d.action === 'createIssue') {
       if (config('github').level !== 'approve') throw new Error('Quyền GitHub đã thay đổi');
