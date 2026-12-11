@@ -2776,6 +2776,17 @@ async function viewConnectors() {
     : [null, null];
   window.LAST_ZPOLL_DATA = zpollData;
   const zchat = route[1] || '';
+  const zpPickerHtml = (id, items, placeholder) => {
+    const list = items || [];
+    const first = list[0];
+    return `<div class="zp-picker" data-zp-picker="${esc(id)}" style="position:relative">
+      <input type="text" id="${esc(id)}-search" autocomplete="off" value="${esc(first ? first.name : '')}" placeholder="${esc(placeholder)}">
+      <input type="hidden" name="threadId" id="${esc(id)}" value="${esc(first ? first.id : '')}" required>
+      <div class="card" id="${esc(id)}-menu" hidden style="position:absolute;left:0;right:0;top:100%;z-index:40;max-height:240px;overflow:auto;margin-top:4px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.18)">
+        ${list.map((t) => `<button type="button" class="ghost small" data-zp-pick="${esc(id)}" data-val="${esc(t.id)}" data-label="${esc(t.name)}" style="width:100%;justify-content:flex-start;text-align:left;padding:6px 8px;border-radius:6px">${t.type === 1 ? '👥 ' : '👤 '}${esc(t.name)}</button>`).join('') || '<div class="small muted" style="padding:6px 8px">Không có dữ liệu</div>'}
+      </div>
+    </div>`;
+  };
   const zmsgs = zchat ? await api('GET', `/api/chat/${encodeURIComponent(`zalo:${zchat}`)}`) : [];
   const log = await api('GET', '/api/chat/connectors');
   const lv = (name, cur, levels) => `<select name="level">${levels.map((l) => `<option value="${l}" ${cur === l ? 'selected' : ''}>${LEVEL_TEXT[l]}</option>`).join('')}</select>`;
@@ -2836,13 +2847,12 @@ async function viewConnectors() {
       ${zp.loggedIn ? `<a class="btn" href="#/connectors/zp">Cuộc chat gần đây</a><a class="btn" href="#/connectors/zp">Bình chọn nhóm Zalo</a><button data-act="zplogout">Đăng xuất</button>` : ''}
     </div>
     ${zpThreads ? (zpThreads.error ? `<div class="small" style="color:var(--bad);margin-top:8px">Lỗi: ${esc(zpThreads.error)}</div>` : `<h3 style="margin-top:12px">Cuộc chat gần đây</h3>
-      <form id="zpsend"><label>Gửi tới</label><select name="threadId" required>${zpThreads.map((t) => `<option value="${esc(t.id)}">${t.type === 1 ? '👥 ' : ''}${esc(t.name)}</option>`).join('')}</select>
+      <form id="zpsend"><label>Gửi tới (gõ tên để tìm và chọn)</label>${zpPickerHtml('zp-send-thread', zpThreads, 'Gõ tên nhóm hoặc người nhận để lọc…')}
       <label>Nội dung</label><textarea name="text" maxlength="2000" required placeholder="Tối đa 2000 ký tự — sẽ tạo yêu cầu phê duyệt"></textarea>
       <div class="row" style="margin-top:8px"><button class="primary">Tạo yêu cầu gửi</button></div></form>
       <details style="margin-top:10px" open><summary><b>Quản lý bình chọn nhóm Zalo (Mẫu, Nhân bản, Hàng loạt, So sánh tuần)</b></summary>
         ${(() => {
           const groups = zpThreads.filter((t) => t.type === 1);
-          const groupOpts = groups.map((t) => `<option value="${esc(t.id)}">👥 ${esc(t.name)}</option>`).join('') || '<option value="">(Chưa có nhóm nào)</option>';
           const tpls = zpollData?.templates || [];
           const cmpProjects = zpollData?.compare?.projects || [];
           const curWeek = zpollData?.currentWeek || '';
@@ -2851,7 +2861,7 @@ async function viewConnectors() {
             <form id="zppoll" class="card" style="box-shadow:none;margin:0;padding:12px">
               <div class="row spread" style="margin-bottom:6px"><b>Tạo bình chọn mới / Lưu làm mẫu</b><span class="small muted">Hỗ trợ biến: <span class="mono">{du_an}</span>, <span class="mono">{tuan}</span>, <span class="mono">{ngay}</span>, <span class="mono">{nhom}</span></span></div>
               <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
-                <div><label>Nhóm Zalo</label><select name="threadId" id="zp-poll-thread" required>${groupOpts}</select></div>
+                <div><label>Nhóm Zalo (gõ để tìm và chọn)</label>${zpPickerHtml('zp-poll-thread', groups, 'Gõ tên nhóm Zalo…')}</div>
                 <div><label>Tuần báo cáo</label><input name="weekLabel" id="zp-poll-week" value="${esc(curWeek)}" placeholder="vd: Tuần 50/2026"></div>
               </div>
               <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
@@ -3026,18 +3036,56 @@ function connectorsAfter() {
   });
   sub('#zsend', (f, b) => act(b, () => api('POST', '/api/connectors/zalo/send', { chatId: route[1], text: f.get('text') }),
     (r) => (r.sent ? 'Đã gửi' : `Đã tạo yêu cầu phê duyệt #${r.approvalId}`)));
-  sub('#zpsend', (f, b) => act(b, () => api('POST', '/api/connectors/zalo-personal/send', { threadId: f.get('threadId'), text: f.get('text') }),
-    (r) => `Đã tạo yêu cầu phê duyệt #${r.approvalId} — vào Phê duyệt để gửi`));
-  sub('#zppoll', (f, b) => act(b, () => api('POST', '/api/zalo-polls', {
-    threadId: f.get('threadId'),
-    projectName: f.get('projectName'),
-    weekLabel: f.get('weekLabel'),
-    question: f.get('question'),
-    options: String(f.get('options') || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
-    allowMultiChoices: f.get('allowMultiChoices') === 'on',
-    isAnonymous: f.get('isAnonymous') === 'on',
-    note: f.get('note'),
-  }), (r) => `Đã tạo yêu cầu bình chọn #${r.approvalId} cho nhóm ${r.groupName} — vào Phê duyệt để đăng`));
+  const normPicker = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+  $$('[data-zp-picker]').forEach((wrap) => {
+    const pid = wrap.dataset.zpPicker;
+    const inp = $(`#${pid}-search`);
+    const hid = $(`#${pid}`);
+    const menu = $(`#${pid}-menu`);
+    if (!inp || !hid || !menu) return;
+    const filterMenu = (showAll = false) => {
+      const terms = showAll ? [] : normPicker(inp.value).split(/\s+/).filter(Boolean);
+      menu.querySelectorAll(`[data-zp-pick="${pid}"]`).forEach((btn) => {
+        const txt = normPicker(btn.dataset.label);
+        btn.hidden = terms.length > 0 && !terms.every((t) => txt.includes(t));
+      });
+      menu.hidden = false;
+    };
+    inp.addEventListener('focus', () => { inp.select(); filterMenu(true); });
+    inp.addEventListener('input', () => {
+      hid.value = '';
+      filterMenu(false);
+    });
+    menu.addEventListener('click', (ev) => {
+      const btn = ev.target.closest(`[data-zp-pick="${pid}"]`);
+      if (!btn) return;
+      hid.value = btn.dataset.val || '';
+      inp.value = btn.dataset.label || '';
+      menu.hidden = true;
+    });
+    document.addEventListener('click', (ev) => {
+      if (!wrap.contains(ev.target)) menu.hidden = true;
+    });
+  });
+
+  sub('#zpsend', (f, b) => {
+    if (!f.get('threadId')) { toast('Vui lòng chọn nhóm hoặc người nhận từ danh sách'); return; }
+    act(b, () => api('POST', '/api/connectors/zalo-personal/send', { threadId: f.get('threadId'), text: f.get('text') }),
+      (r) => `Đã tạo yêu cầu phê duyệt #${r.approvalId} — vào Phê duyệt để gửi`);
+  });
+  sub('#zppoll', (f, b) => {
+    if (!f.get('threadId')) { toast('Vui lòng chọn nhóm Zalo từ danh sách'); return; }
+    act(b, () => api('POST', '/api/zalo-polls', {
+      threadId: f.get('threadId'),
+      projectName: f.get('projectName'),
+      weekLabel: f.get('weekLabel'),
+      question: f.get('question'),
+      options: String(f.get('options') || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
+      allowMultiChoices: f.get('allowMultiChoices') === 'on',
+      isAnonymous: f.get('isAnonymous') === 'on',
+      note: f.get('note'),
+    }), (r) => `Đã tạo yêu cầu bình chọn #${r.approvalId} cho nhóm ${r.groupName} — vào Phê duyệt để đăng`);
+  });
   sub('#zppoll-batch', (f, b) => {
     const items = String(f.get('items') || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
       const [projectName, group] = line.split('|').map((s) => s.trim());
@@ -3933,13 +3981,14 @@ function bindCommon() {
     if (a === 'zpcancel') act(el, () => api('DELETE', '/api/connectors/zalo-personal/login'), 'Đã huỷ');
     if (a === 'zplogout') { if (confirm('Đăng xuất Zalo cá nhân khỏi AI Hub?')) act(el, () => api('POST', '/api/connectors/zalo-personal/logout'), 'Đã đăng xuất'); }
     if (a === 'zptpl-save') {
-      const sel = $('#zp-poll-thread');
-      const groupName = sel?.selectedOptions?.[0]?.textContent?.replace(/^👥\s*/, '').trim() || '';
+      const hid = $('#zp-poll-thread');
+      const inp = $('#zp-poll-thread-search');
+      const groupName = inp?.value.trim() || '';
       const name = $('#zp-poll-tplname')?.value.trim() || prompt('Đặt tên cho mẫu bình chọn này:', $('#zp-poll-q')?.value.trim().slice(0, 40) || '');
       if (name) {
         act(el, () => api('POST', '/api/zalo-polls/templates', {
           name,
-          threadId: sel?.value || '',
+          threadId: hid?.value || '',
           groupName,
           question: $('#zp-poll-q')?.value || '',
           options: $('#zp-poll-opts')?.value || '',
@@ -3953,6 +4002,7 @@ function bindCommon() {
       const t = (window.LAST_ZPOLL_DATA?.templates || []).find((x) => x.id === id);
       if (t) {
         if (t.threadId && $('#zp-poll-thread')) $('#zp-poll-thread').value = t.threadId;
+        if (t.groupName && $('#zp-poll-thread-search')) $('#zp-poll-thread-search').value = t.groupName;
         if ($('#zp-poll-q')) $('#zp-poll-q').value = t.question || '';
         if ($('#zp-poll-opts')) $('#zp-poll-opts').value = (t.options || []).join('\n');
         if ($('#zp-poll-multi')) $('#zp-poll-multi').checked = Boolean(t.allowMultiChoices);
