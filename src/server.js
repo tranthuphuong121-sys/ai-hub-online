@@ -255,6 +255,11 @@ const routes = [
   ['POST', /^\/api\/memories$/, (req, m, body) => MEM.add(body.content, { origin: 'user', status: 'active', sourceChannel: body.sourceChannel || null, sourceMessageId: Number(body.sourceMessageId) || null })],
   ['PATCH', /^\/api\/memories\/(\d+)$/, (req, m, body) => MEM.update(Number(m[1]), { content: body.content, status: body.status })],
   ['DELETE', /^\/api\/memories\/(\d+)$/, (req, m) => MEM.remove(Number(m[1]))],
+  ['POST', /^\/api\/memories\/clear-pending$/, () => {
+    const list = MEM.list({ status: 'pending' });
+    for (const x of list) MEM.remove(x.id);
+    return { ok: true, count: list.length };
+  }],
   ['PUT', /^\/api\/memory-mode$/, (req, m, body) => { if (!MEM.MODES.includes(body.mode)) throw new Error('Chế độ ghi nhớ không hợp lệ'); saveSettings({ memoryMode: body.mode }); audit(null, null, 'user', 'memory.mode', { mode: body.mode }); return { mode: MEM.mode() }; }],
   ['GET', /^\/api\/chat$/, () => CHAT.channels()],
   ['POST', /^\/api\/chat\/([\w:-]+)\/(\d+)\/work-order$/, (req, m, body) => {
@@ -474,6 +479,20 @@ const routes = [
     audit(a.project_id || null, a.task_id || null, 'user', 'approval.edit', { id, rows: nextValues.length, range: nextRange });
     emit('approval', { id });
     return { ok: true, id };
+  }],
+  ['POST', /^\/api\/approvals\/bulk-reject$/, (req, m, body) => {
+    const ids = body?.all
+      ? all("SELECT id, kind FROM approvals WHERE status = 'pending'")
+      : (Array.isArray(body?.ids) ? body.ids : []).map((id) => get('SELECT id, kind FROM approvals WHERE id = ? AND status = ?', Number(id), 'pending')).filter(Boolean);
+    if (!ids.length) return { ok: true, count: 0 };
+    if (ids.some((a) => ['workspace_read', 'workspace_edit'].includes(a.kind))) CW.localOnly(req);
+    const note = String(body?.note || 'Xóa hàng loạt').trim();
+    let count = 0;
+    for (const a of ids) {
+      O.decideApproval(a.id, 'rejected', note);
+      count += 1;
+    }
+    return { ok: true, count };
   }],
   ['POST', /^\/api\/approvals\/(\d+)$/, (req, m, body) => {
     const a = get('SELECT kind FROM approvals WHERE id = ?', Number(m[1]));

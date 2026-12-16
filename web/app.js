@@ -1258,13 +1258,13 @@ async function viewMemory() {
         ${x.status === 'active' ? `<button class="small" data-mem="${x.id}" data-mem-set="disabled" title="Giữ lại nhưng AI không dùng">Tắt</button>` : ''}
         ${x.status === 'disabled' ? `<button class="small" data-mem="${x.id}" data-mem-set="active">Bật lại</button>` : ''}
         <button class="small" data-mem-edit="${x.id}">Sửa</button><button class="small danger" data-mem-del="${x.id}">Xóa</button></div></div>`;
-  const section = (title, list, hint) => list.length ? `<div class="card"><h2>${title} <span class="small muted">(${list.length})</span></h2>${hint ? `<p class="small muted">${hint}</p>` : ''}<div class="memlist">${list.map(row).join('')}</div></div>` : '';
+  const section = (title, list, hint, extraBtn = '') => list.length ? `<div class="card"><div class="row spread" style="gap:8px;flex-wrap:wrap"><h2 style="margin:0">${title} <span class="small muted">(${list.length})</span></h2>${extraBtn}</div>${hint ? `<p class="small muted">${hint}</p>` : ''}<div class="memlist">${list.map(row).join('')}</div></div>` : '';
   return `<h1>Ghi nhớ</h1><p class="sub">Những điều cả đội AI nhớ qua các cuộc trò chuyện — đưa vào Chat và Hội đồng AI ở mọi lượt sau. Không lưu mật khẩu, API key hay số tài khoản.</p>
   <div class="card"><h2>Cách ghi nhớ</h2><div class="memmodes">${MEM_MODES.map(([k, t, d]) => `<label class="memmode ${st.mode === k ? 'on' : ''}"><input type="radio" name="memmode" value="${k}" ${st.mode === k ? 'checked' : ''}><b>${t}</b><span class="small muted">${d}</span></label>`).join('')}</div>
     <p class="small muted" style="margin-top:8px">Trong Chat, nói “hãy nhớ …”, “từ nay …” hoặc bấm <b>Ghi nhớ</b> dưới một tin để lưu ngay.</p></div>
   <div class="card"><h2>Thêm ghi nhớ</h2><form id="memadd" class="row" style="gap:8px;flex-wrap:nowrap"><input name="content" maxlength="300" required placeholder="Vd: Báo cáo gửi tôi luôn viết tiếng Việt, có bảng tổng hợp ở đầu"><button class="primary">Lưu</button></form>
     <input type="search" id="memq" value="${esc(q)}" placeholder="Tìm trong ghi nhớ…" style="margin-top:10px"></div>
-  ${section('AI đề xuất — chờ bạn chọn', group('pending'), 'Chọn Nhớ để cả đội dùng từ lượt sau, hoặc Bỏ qua.')}
+  ${section('AI đề xuất — chờ bạn chọn', group('pending'), 'Chọn Nhớ để cả đội dùng từ lượt sau, hoặc Bỏ qua.', `<button type="button" class="small danger" data-act="mem-clear-pending">Xóa tất cả đề xuất (${group('pending').length})</button>`)}
   ${section('Đang ghi nhớ', group('active'), `Đang đưa ${group('active').length} điều vào lời nhắc của AI (tối đa 30 điều mới nhất).`)}
   ${section('Đã tắt', group('disabled'), 'Giữ lại để xem, AI không dùng.')}
   ${items.length ? '' : `<div class="card empty">${q ? 'Không tìm thấy ghi nhớ.' : 'Chưa có ghi nhớ nào. Trò chuyện trong Chat — AI sẽ đề xuất điều đáng nhớ, hoặc bạn tự thêm ở trên.'}</div>`}`;
@@ -2435,7 +2435,14 @@ function handoffItem(h) {
   <label>Kết quả từ AI</label><textarea data-resp="${h.id}"></textarea><div class="row" style="margin-top:8px"><button class="primary" data-act="handoff" data-id="${h.id}">Gửi kết quả</button><button data-act="handoff-withdraw" data-id="${h.id}" title="Rút phiếu; hệ thống tự giao cho AI đang kết nối (Claude/ChatGPT…)">Giao cho AI khác</button></div></div>`;
 }
 const viewInbox = ({ ap, ho }) => `<h1>Phê duyệt & bàn giao</h1><p class="sub">Mốc quan trọng, hành động rủi ro, gửi ra ngoài (email/Zalo) và việc của AI bán tự động. Không có gì được tự động duyệt thay bạn.</p>
-  ${ap.map(approvalItem).join('')}${ho.map(handoffItem).join('')}${ap.length + ho.length ? '' : '<div class="card empty">Không có việc nào chờ bạn.</div>'}`;
+  ${ap.length ? `<div class="card" style="padding:10px 12px;margin-bottom:10px"><div class="row spread" style="gap:8px;flex-wrap:wrap">
+    <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer"><input type="checkbox" id="inbox-pick-all" style="width:auto"> <b>Chọn tất cả (${ap.length})</b></label>
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      <button type="button" class="small" data-act="inbox-bulk-reject">Xóa đã chọn</button>
+      <button type="button" class="small danger" data-act="inbox-clear-all">Xóa tất cả (${ap.length})</button>
+    </div>
+  </div></div>` : ''}
+  ${ap.map((a) => `<div class="row" style="align-items:flex-start;gap:8px"><input type="checkbox" class="inbox-pick" value="${a.id}" style="width:auto;margin-top:16px;flex:none"><div style="flex:1;min-width:0">${approvalItem(a)}</div></div>`).join('')}${ho.map(handoffItem).join('')}${ap.length + ho.length ? '' : '<div class="card empty">Không có việc nào chờ bạn.</div>'}`;
 
 // ---------- Kanban tổng ----------
 async function viewKanban() {
@@ -4095,6 +4102,17 @@ function bindCommon() {
     }, null, false);
     if (a === 'canceltask') { if (!confirm('Hủy nhiệm vụ này?')) return; act(el, () => api('POST', `/api/tasks/${id}/cancel`).then(() => el.closest('dialog').close())); }
     if (a === 'approve' || a === 'reject') act(el, () => api('POST', `/api/approvals/${id}`, { decision: a, note: $(`[data-note="${id}"]`)?.value || '' }), a === 'approve' ? 'Đã phê duyệt' : 'Đã từ chối');
+    if (a === 'inbox-bulk-reject') {
+      const ids = Array.from(document.querySelectorAll('.inbox-pick:checked')).map((cb) => Number(cb.value)).filter(Boolean);
+      if (!ids.length) { toast('Hãy tick chọn ít nhất 1 đề xuất cần xóa'); return; }
+      if (confirm(`Xóa ${ids.length} đề xuất đã chọn?`)) act(el, () => api('POST', '/api/approvals/bulk-reject', { ids }), (r) => `Đã xóa ${r.count} đề xuất`);
+    }
+    if (a === 'inbox-clear-all') {
+      if (confirm('Xóa toàn bộ các đề xuất đang chờ?')) act(el, () => api('POST', '/api/approvals/bulk-reject', { all: true }), (r) => `Đã xóa ${r.count} đề xuất`);
+    }
+    if (a === 'mem-clear-pending') {
+      if (confirm('Xóa toàn bộ các đề xuất ghi nhớ đang chờ?')) act(el, () => api('POST', '/api/memories/clear-pending', {}), (r) => `Đã xóa ${r.count} đề xuất ghi nhớ`);
+    }
     if (a === 'zpe-open') {
       $(`[data-zpoll-view="${id}"]`).hidden = true;
       $(`[data-zpoll-editor="${id}"]`).hidden = false;
@@ -4351,6 +4369,11 @@ function bindCommon() {
     if (a === 'clink') act(el, async () => { const r = await api('POST', '/api/connectors/composio/link', { toolkit: id }); if (r.url) window.open(r.url, '_blank', 'noopener'); }, 'Đã mở trang đăng nhập Google của Composio — quay lại và tải lại trang sau khi xong', false);
     if (a === 'logout') { store.set('aihub_token', ''); location.reload(); }
   };
+  document.addEventListener('change', (e) => {
+    if (e.target?.id === 'inbox-pick-all') {
+      document.querySelectorAll('.inbox-pick').forEach((cb) => { cb.checked = e.target.checked; });
+    }
+  });
 }
 
 applyTheme();
