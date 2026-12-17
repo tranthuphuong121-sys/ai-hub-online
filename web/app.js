@@ -2787,7 +2787,7 @@ async function viewConnectors() {
     api('GET', '/api/connectors/zalo-personal').catch((e) => ({ error: e.message, accounts: [], login: {} })),
     api('GET', '/api/connectors/extras').catch(() => ({ telegram: {}, webhook: {}, folders: [], ollama: {}, remote: {} })),
   ]);
-  const tg = ex.telegram || {}, wh = ex.webhook || {}, folders = ex.folders || [], oll = ex.ollama || {}, rem = ex.remote || {};
+  const tg = ex.telegram || {}, wh = ex.webhook || {}, folders = ex.folders || [], oll = ex.ollama || {}, rem = ex.remote || {}, dsh = ex.dailySheets || {};
   const z = s.zalo, c = s.composio, g = s.github || { level: 'approve', repos: [] };
   const [zpThreads, zpollData] = zp.loggedIn && route[1] === 'zp'
     ? await Promise.all([
@@ -3076,6 +3076,48 @@ async function viewConnectors() {
     ${(tg.contacts || []).length ? `<div class="small" style="margin-top:8px"><b>Người vừa nhắn bot:</b> ${tg.contacts.map((ct) => `<button type="button" class="small" data-act="tg-owner" data-id="${esc(ct.chatId)}">Đặt ${esc(ct.name)} (${esc(ct.chatId)}) làm Chủ</button>`).join(' ')}</div>` : ''}
   </div>
 
+  <div class="card leafy"><div class="row spread"><h2 style="margin:0">Đẩy tin nhắn hàng ngày lên Google Sheets</h2><span class="pill ${(dsh.schedules || []).some((x) => x.enabled) ? 'ok' : 'info'}">${(dsh.schedules || []).some((x) => x.enabled) ? 'Đang bật tự động' : 'Thủ công / Chưa hẹn'}</span></div>
+    <p class="small muted">Tự động gom tin nhắn trong ngày (Zalo cá nhân &amp; Chat AI Hub), tự tạo tab mới (hoặc file mới) theo ngày trên Google Drive và ghi thẳng vào giờ hẹn hàng ngày.</p>
+    <form id="dshform">
+      <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+        <div><label>Nguồn tin nhắn</label><select name="sources">
+          <option value="zalo,chat">Cả hai (Zalo cá nhân &amp; Chat AI Hub)</option>
+          <option value="zalo">Chỉ Zalo cá nhân</option>
+          <option value="chat">Chỉ Chat AI Hub</option>
+        </select></div>
+        <div><label>Cách lưu trên Google Drive</label><select name="mode">
+          <option value="tab_per_day">Mỗi ngày 1 tab mới (DD-MM-YYYY)</option>
+          <option value="file_per_day">Mỗi ngày 1 file Google Sheets mới</option>
+        </select></div>
+      </div>
+      <label>Link hoặc mã Google Sheets có sẵn (để trống nếu muốn tự tạo file mới trên Drive)</label>
+      <input name="urlOrId" id="dsh-url" value="${esc(dsh.defaultSpreadsheetUrl || localStorage.getItem('aihub_dsh_url') || '')}" placeholder="https://docs.google.com/spreadsheets/d/... (có thể để trống)">
+      <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+        <div><label>Tên file (nếu tự tạo mới)</label><input name="fileTitle" value="AI Hub - Nhật ký tin nhắn"></div>
+        <div><label>Giờ tự động ghi hàng ngày</label><input name="time_hm" type="time" value="18:00"></div>
+      </div>
+      <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">
+        <button class="primary">Đặt lịch tự động hàng ngày</button>
+        <button type="button" data-act="dsh-run-now">Đẩy ngay tin nhắn hôm nay</button>
+      </div>
+    </form>
+    ${(dsh.schedules || []).length ? `<div style="margin-top:10px;display:grid;gap:6px">${dsh.schedules.map((sc) => {
+      let pl = {};
+      try { pl = JSON.parse(sc.prompt || '{}'); } catch {}
+      return `<div class="row spread" style="padding:6px 8px;border:1px solid var(--line);border-radius:8px;gap:8px;flex-wrap:wrap">
+        <div class="small"><b>${esc(sc.title)}</b> · Hàng ngày lúc <b>${esc(sc.time_hm)}</b> · ${pl.mode === 'file_per_day' ? 'File mới mỗi ngày' : 'Tab mới mỗi ngày'}
+          <div class="muted">${sc.enabled ? (sc.next_run_at ? `Chạy kế tiếp: ${fmtTime(sc.next_run_at)}` : 'Đang bật') : 'Đang tạm tắt'}${sc.last_note ? ` · ${esc(sc.last_note)}` : ''}</div>
+        </div>
+        <div class="row" style="gap:4px;flex:none">
+          <button type="button" class="small" data-act="zpoll-sched-run" data-id="${esc(sc.id)}">Chạy ngay</button>
+          <button type="button" class="small" data-act="zpoll-sched-toggle" data-id="${esc(sc.id)}" data-enabled="${sc.enabled ? '1' : '0'}">${sc.enabled ? 'Tạm tắt' : 'Bật'}</button>
+          <button type="button" class="small danger" data-act="zpoll-sched-del" data-id="${esc(sc.id)}">Xóa</button>
+        </div>
+      </div>`;
+    }).join('')}</div>` : ''}
+    ${(dsh.recent || []).length ? `<div class="small muted" style="margin-top:8px">Gần nhất: ${dsh.recent.slice(0, 3).map((r) => `<a href="https://docs.google.com/spreadsheets/d/${esc(r.spreadsheetId)}" target="_blank" rel="noopener">${esc(r.tabName)} (${r.totalRows} dòng)</a>`).join(' · ')}</div>` : ''}
+  </div>
+
   <div class="card"><div class="row spread"><h2 style="margin:0">Webhook phần mềm nội bộ</h2><span class="pill ok">Sẵn sàng</span></div>
     <p class="small muted">Cho phép phần mềm nội bộ (Đông Á Hồ sơ, ERP, n8n, Make…) bắn thông báo thẳng vào AI Hub để đội AI tự xử lý và báo về Telegram.</p>
     <div class="small"><b>URL nhận (POST):</b> <span class="mono">${esc(wh.url || '')}</span></div>
@@ -3141,6 +3183,21 @@ function connectorsAfter() {
     const body = { config: { enabled: true, ownerChatId: String(f.get('ownerChatId') || '').trim(), notifySchedules: !!f.get('notifySchedules'), notifyApprovals: !!f.get('notifyApprovals') } };
     if (f.get('secret')) body.secret = f.get('secret');
     act(b, () => api('PUT', '/api/connectors/telegram', body), 'Đã lưu & kết nối lại Telegram Bot');
+  });
+  sub('#dshform', (f, b) => {
+    const urlOrId = String(f.get('urlOrId') || '').trim();
+    if (urlOrId) localStorage.setItem('aihub_dsh_url', urlOrId);
+    const sources = String(f.get('sources') || 'zalo,chat').split(',').filter(Boolean);
+    const mode = String(f.get('mode') || 'tab_per_day');
+    const fileTitle = String(f.get('fileTitle') || 'AI Hub - Nhật ký tin nhắn').trim();
+    const timeHm = String(f.get('time_hm') || '18:00');
+    act(b, () => api('POST', '/api/schedules', {
+      title: `Đẩy tin nhắn lên Google Sheets (${sources.join(' + ')})`,
+      target: 'daily_messages_sheets',
+      frequency: 'daily',
+      time_hm: timeHm,
+      prompt: JSON.stringify({ urlOrId, mode, sources, fileTitle }),
+    }), 'Đã đặt lịch tự động đẩy tin nhắn hàng ngày lên Google Sheets');
   });
   sub('#fldform', (f, b) => act(b, () => api('POST', '/api/connectors/local-folders', { label: f.get('label'), folderPath: f.get('folderPath') }), 'Đã thêm thư mục Excel Windows'));
   sub('#cform', (f, b) => {
@@ -4361,6 +4418,19 @@ function bindCommon() {
         time_hm: $(`#zp-se-time-${id}`)?.value || '08:00',
         prompt: JSON.stringify(nextPayload),
       }), 'Đã cập nhật lịch bình chọn Zalo');
+    }
+    if (a === 'dsh-run-now') {
+      const f = $('#dshform');
+      if (!f) return;
+      const fd = new FormData(f);
+      const urlOrId = String(fd.get('urlOrId') || '').trim();
+      if (urlOrId) localStorage.setItem('aihub_dsh_url', urlOrId);
+      act(el, () => api('POST', '/api/daily-sheets/run', {
+        urlOrId,
+        mode: String(fd.get('mode') || 'tab_per_day'),
+        sources: String(fd.get('sources') || 'zalo,chat').split(',').filter(Boolean),
+        fileTitle: String(fd.get('fileTitle') || 'AI Hub - Nhật ký tin nhắn').trim(),
+      }), (r) => (r.skipped ? r.message : `Đã ghi ${r.count} tin nhắn vào tab "${r.tabName}" trên Google Sheets`));
     }
     if (a === 'zpoll-sched-run') act(el, () => api('POST', `/api/schedules/${id}/run`, {}), 'Đã chạy lịch bình chọn');
     if (a === 'zpoll-sched-toggle') act(el, () => api('PATCH', `/api/schedules/${id}`, { enabled: el.dataset.enabled !== '1' }), 'Đã cập nhật trạng thái lịch');

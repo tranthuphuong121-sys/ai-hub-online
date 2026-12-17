@@ -19,6 +19,7 @@ import { snapshot as officeSnapshot } from './office.js';
 import * as INT from './integrations.js';
 import * as ZP from './zalo-personal.js';
 import * as ZPOLL from './zalo-polls.js';
+import * as DAILY_SHEETS from './daily-sheets.js';
 import * as SK from './skills.js';
 import * as SCHED from './schedules.js';
 import * as STARTUP from './startup.js';
@@ -538,6 +539,11 @@ const routes = [
   ['POST', /^\/api\/zalo-polls\/([^/]+)\/sync$/, (req, m) => ZPOLL.syncPollResult(m[1])],
   ['POST', /^\/api\/zalo-polls\/([^/]+)\/add-options$/, (req, m, body) => ZPOLL.addOptionsToPoll(m[1], body?.options)],
   ['POST', /^\/api\/zalo-polls\/([^/]+)\/recreate$/, (req, m, body) => ZPOLL.recreatePollWithEdit(m[1], body || {})],
+  ['GET', /^\/api\/daily-sheets$/, () => ({
+    ...DAILY_SHEETS.dailySheetsStatus(),
+    schedules: SCHED.listSchedules().filter((s) => s.target === 'daily_messages_sheets'),
+  })],
+  ['POST', /^\/api\/daily-sheets\/run$/, (req, m, body) => DAILY_SHEETS.pushDailyMessagesToSheets(body || {})],
   ['POST', /^\/api\/connectors\/composio\/link$/, (req, m, body) => INT.composioLink(String(body.toolkit || ''))],
   ['POST', /^\/api\/connectors\/composio\/execute$/, (req, m, body) => INT.composioExecute(String(body.slug || ''), body.args || {}, body.summary)],
   ['POST', /^\/api\/connectors\/gmail\/send$/, (req, m, body) => INT.gmailSend(body)],
@@ -549,6 +555,10 @@ const routes = [
     folders: FW.scanAllFolders(),
     ollama: await OLLAMA.ollamaStatus(),
     remote: await REMOTE.remoteStatus(),
+    dailySheets: {
+      ...DAILY_SHEETS.dailySheetsStatus(),
+      schedules: SCHED.listSchedules().filter((s) => s.target === 'daily_messages_sheets'),
+    },
   })],
   ['PUT', /^\/api\/connectors\/telegram$/, (req, m, body) => TG.saveConfig(body || {})],
   ['POST', /^\/api\/connectors\/telegram\/test$/, async () => {

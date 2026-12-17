@@ -3,6 +3,7 @@ import { db, all, get, J, run, now, uid, audit, emit } from './db.js';
 import * as CHAT from './chat.js';
 import * as O from './orchestrator.js';
 import * as ZPOLL from './zalo-polls.js';
+import * as DAILY_SHEETS from './daily-sheets.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS chat_threads (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS schedules (
@@ -27,7 +28,7 @@ CREATE TABLE IF NOT EXISTS schedules (
 )`);
 
 const VALID_FREQ = new Set(['daily', 'weekly', 'hourly', 'once']);
-const VALID_TARGET = new Set(['chat', 'project', 'zalo_poll', 'zalo_sheets_weekly']);
+const VALID_TARGET = new Set(['chat', 'project', 'zalo_poll', 'zalo_sheets_weekly', 'daily_messages_sheets']);
 
 function parseHm(hm) {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm || '08:00').trim());
@@ -230,6 +231,12 @@ export async function runSchedule(id, manual = false) {
       note = r.autoWritten
         ? `Đã ghi thẳng ${r.rows} dòng tiến độ lên Google Sheets`
         : `Đã tạo phiếu ghi ${r.rows} dòng tiến độ lên Google Sheets (#${r.approvalId})`;
+    } else if (s.target === 'daily_messages_sheets') {
+      const payload = J(s.prompt, {});
+      const r = await DAILY_SHEETS.pushDailyMessagesToSheets(payload);
+      note = r.skipped
+        ? r.message
+        : `Đã ghi ${r.count} tin nhắn vào tab "${r.tabName}" (${r.spreadsheetId})`;
     } else {
       const channel = resolveScheduleChannel(s.title, s.id, s.channel);
       const threadId = channel.slice(7);
