@@ -541,6 +541,10 @@ function setupCard() {
 const officeHtml = async () => `${setupCard()}
   <section id="office-space"><div class="office-top"><div><h1>Văn phòng AI</h1><p class="sub" id="ophase" style="margin:0">Đang tải…</p></div>
     <div class="office-tools">
+      <div class="tabs" style="margin:0">
+        <a href="#" id="o-mode-cartoon" class="${OFF.prefs.viewMode !== 'board' ? 'on' : ''}">Hoạt hình 2D</a>
+        <a href="#" id="o-mode-board" class="${OFF.prefs.viewMode === 'board' ? 'on' : ''}">Bảng quản trị</a>
+      </div>
       <label class="small office-art-label">Phong cách <select id="o-art">${OFFICE_ART.map(([id, label]) => `<option value="${id}" ${OFF.prefs.style === id ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
       <label class="small" style="margin:0">Thời tiết <select id="o-weather">${[['sun', 'Nắng'], ['cloud', 'Mây'], ['rain', 'Mưa']].map(([k, t]) => `<option value="${k}" ${OFF.prefs.weather === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="small" style="margin:0">Ánh sáng <select id="o-light">${[['auto', 'Theo giờ'], ['day', 'Luôn sáng']].map(([k, t]) => `<option value="${k}" ${(OFF.prefs.light || 'auto') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -548,7 +552,8 @@ const officeHtml = async () => `${setupCard()}
       <label class="small" style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="o-effects" style="width:auto" ${OFF.prefs.effects ? 'checked' : ''}> Hiệu ứng</label>
       <button id="o-full">Toàn màn hình</button><button id="o-minus" aria-label="Thu nhỏ">−</button><button id="o-plus" aria-label="Phóng to">+</button><button id="o-fit">Vừa màn hình</button>
     </div></div>
-  <div class="office-layout"><div id="scene-scroll" tabindex="0" aria-label="Sơ đồ văn phòng"><div class="scene" id="scene"></div></div>
+  <div id="office-board" ${OFF.prefs.viewMode === 'board' ? '' : 'hidden'}></div>
+  <div class="office-layout" id="office-cartoon-wrap" ${OFF.prefs.viewMode === 'board' ? 'hidden' : ''}><div id="scene-scroll" tabindex="0" aria-label="Sơ đồ văn phòng"><div class="scene" id="scene"></div></div>
     <div class="side">
       <div class="card detail" id="odetail" hidden></div>
       <div class="card"><h2>Đội AI</h2><div id="roster"></div></div>
@@ -596,6 +601,19 @@ function officeAfter() {
     onMessage: (m) => { OFF.sel = { type: 'msg', m }; drawSide(); },
   });
   Office.setPrefs(OFF.prefs);
+  const applyOfficeMode = (mode) => {
+    OFF.prefs.viewMode = mode === 'board' ? 'board' : 'cartoon';
+    store.set('aihub_office', OFF.prefs);
+    $('#o-mode-cartoon')?.classList.toggle('on', OFF.prefs.viewMode !== 'board');
+    $('#o-mode-board')?.classList.toggle('on', OFF.prefs.viewMode === 'board');
+    const cw = $('#office-cartoon-wrap'), bw = $('#office-board');
+    if (cw) cw.hidden = OFF.prefs.viewMode === 'board';
+    if (bw) bw.hidden = OFF.prefs.viewMode !== 'board';
+    if (OFF.prefs.viewMode === 'board') drawOfficeBoard();
+    else Office.relayout();
+  };
+  $('#o-mode-cartoon')?.addEventListener('click', (e) => { e.preventDefault(); applyOfficeMode('cartoon'); });
+  $('#o-mode-board')?.addEventListener('click', (e) => { e.preventDefault(); applyOfficeMode('board'); });
   $('#o-art').onchange = (event) => {
     OFF.prefs.style = event.target.value;
     store.set('aihub_office', OFF.prefs);
@@ -621,6 +639,61 @@ async function officeLive() {
   const present = s.agents.filter((a) => a.room).length;
   $('#ophase').textContent = `${Office.phase()} · ${present} AI có mặt · ${working.length} đang làm việc thật${s.pending.approvals + s.pending.handoffs ? ` · ${s.pending.approvals + s.pending.handoffs} việc chờ bạn` : ''}`;
   drawSide();
+  if (OFF.prefs.viewMode === 'board') drawOfficeBoard();
+}
+
+function drawOfficeBoard() {
+  const s = OFF.snap, el = $('#office-board');
+  if (!s || !el) return;
+  const st = s.stats || {};
+  const depts = s.departments || [];
+  const runs = s.ceoRuns || [];
+  const execs = s.toolExecutions || [];
+  const tasks = s.activeTasks || [];
+  const tests = s.quality?.tests || [];
+
+  el.innerHTML = `
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-bottom:14px">
+      <div class="card" style="padding:10px"><div class="small muted">Đang làm việc</div><div style="font-size:20px;font-weight:700">${st.workingAgents ?? 0}/${st.presentAgents ?? 0} AI</div></div>
+      <div class="card" style="padding:10px"><div class="small muted">Dự án hoạt động</div><div style="font-size:20px;font-weight:700">${st.activeProjects ?? 0}</div></div>
+      <div class="card" style="padding:10px"><div class="small muted">Nhiệm vụ</div><div style="font-size:15px;font-weight:700">${st.doneTasks ?? 0} xong · ${st.pendingTasks ?? 0} chờ · ${st.failedTasks ?? 0} lỗi</div></div>
+      <div class="card" style="padding:10px"><div class="small muted">Chờ phê duyệt / Lỗi</div><div style="font-size:15px;font-weight:700">${s.pending?.approvals ?? 0} duyệt · ${s.quality?.openBugs ?? 0} bug</div></div>
+      <div class="card" style="padding:10px"><div class="small muted">Tổng chi phí API</div><div style="font-size:20px;font-weight:700">$${Number(st.totalCostUsd || 0).toFixed(4)}</div></div>
+    </div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px">
+      <div class="card">
+        <h2 style="margin-top:0">Phòng ban chuyên môn (${depts.length})</h2>
+        ${depts.map((d) => `<div style="padding:6px 0;border-bottom:1px dashed var(--line)">
+          <b>${esc(d.name)}</b> <span class="pill">${(d.roles || []).filter((r) => r.enabled).length} vai trò</span>
+          <div class="small muted">${(d.roles || []).filter((r) => r.enabled).map((r) => esc(r.name)).join(' · ')}</div>
+        </div>`).join('') || '<div class="small muted">Chưa có phòng ban.</div>'}
+      </div>
+      <div class="card">
+        <h2 style="margin-top:0">Điều phối Mây CEO (${runs.length})</h2>
+        ${runs.map((r) => `<div style="padding:6px 0;border-bottom:1px dashed var(--line)">
+          <div class="row spread"><b>${esc(r.goal.slice(0, 60))}${r.goal.length > 60 ? '…' : ''}</b><span class="pill ${r.status === 'done' ? 'ok' : r.status === 'partial' ? 'err' : ''}">${esc(r.status)}</span></div>
+          <div class="small muted">Tiến độ thật: ${r.doneSteps}/${r.totalSteps} bước · ${esc(r.complexity)} · ${fmtTime(r.updated_at)}</div>
+        </div>`).join('') || '<div class="small muted">Chưa có phiên Mây CEO nào.</div>'}
+      </div>
+      <div class="card">
+        <h2 style="margin-top:0">Nhiệm vụ đang xử lý (${tasks.length})</h2>
+        ${tasks.slice(0, 8).map((t) => `<div style="padding:6px 0;border-bottom:1px dashed var(--line)">
+          <div class="row spread"><span class="mono">${esc(t.key)}</span><span class="pill">${esc(t.status)}</span></div>
+          <div class="small">${esc(t.title)}</div>
+          <div class="small muted">${esc(t.project)}${t.executor_id ? ` · ${esc(agentName(t.executor_id))}` : ''}</div>
+        </div>`).join('') || '<div class="small muted">Không có nhiệm vụ đang mở.</div>'}
+      </div>
+      <div class="card">
+        <h2 style="margin-top:0">Kiểm thử &amp; Công cụ gần đây</h2>
+        ${tests.slice(0, 4).map((t) => `<div class="small" style="padding:4px 0;border-bottom:1px dashed var(--line)">
+          <span class="pill ${t.passed ? 'ok' : 'err'}">${t.passed ? 'ĐẠT' : 'LỖI'}</span> <span class="mono">${esc(t.command)}</span>
+        </div>`).join('')}
+        ${execs.slice(0, 5).map((ex) => `<div class="small" style="padding:4px 0;border-bottom:1px dashed var(--line)">
+          <span class="pill ${ex.status === 'ok' ? 'ok' : 'err'}">${esc(ex.status)}</span> <span class="mono">${esc(ex.tool_id)}</span> · ${ex.duration_ms}ms
+        </div>`).join('')}
+        ${!tests.length && !execs.length ? '<div class="small muted">Chưa có lượt kiểm thử hoặc chạy công cụ nào.</div>' : ''}
+      </div>
+    </div>`;
 }
 
 function drawSide() {

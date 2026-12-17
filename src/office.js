@@ -3,6 +3,7 @@ import { all, get, J, now } from './db.js';
 import { listAgents, isUsable } from './registry.js';
 import * as LIVE from './live.js';
 import { lastMessages } from './chat.js';
+import * as DEPT from './departments.js';
 
 export const ROOMS = {
   director: 'Phòng giám đốc', meeting: 'Phòng họp', debate: 'Phòng tranh luận', coding: 'Phòng lập trình', creative: 'Phòng sáng tạo',
@@ -82,5 +83,22 @@ export function snapshot() {
     lessons: all("SELECT title, content, created_at FROM memory WHERE kind IN ('lesson','decision') ORDER BY id DESC LIMIT 10"),
     activeTasks: all(`SELECT t.key, t.title, t.status, t.executor_id, t.reviewer_id, t.skills, p.id projectId, p.title project FROM tasks t JOIN projects p ON p.id = t.project_id
       WHERE t.status NOT IN ('done','cancelled') ORDER BY t.updated_at DESC LIMIT 30`).map((x) => ({ ...x, skills: J(x.skills, {}) })),
+    departments: DEPT.listDepartments(),
+    ceoRuns: all('SELECT id, goal, complexity, status, created_at, updated_at FROM ceo_runs ORDER BY updated_at DESC LIMIT 8').map((r) => {
+      const ckpts = all('SELECT status FROM task_checkpoints WHERE run_id = ?', r.id);
+      const doneSteps = ckpts.filter((c) => c.status === 'done').length;
+      return { ...r, totalSteps: ckpts.length, doneSteps };
+    }),
+    toolExecutions: all('SELECT id, tool_id, category, agent_id, status, duration_ms, error, created_at FROM tool_executions ORDER BY created_at DESC LIMIT 10'),
+    stats: {
+      workingAgents: agents.filter((a) => a.state === 'working').length,
+      presentAgents: agents.filter((a) => a.room).length,
+      totalAgents: agents.length,
+      activeProjects: get("SELECT COUNT(*) n FROM projects WHERE status NOT IN ('cancelled','completed')").n,
+      doneTasks: get("SELECT COUNT(*) n FROM tasks WHERE status = 'done'").n,
+      pendingTasks: get("SELECT COUNT(*) n FROM tasks WHERE status NOT IN ('done','cancelled','failed')").n,
+      failedTasks: get("SELECT COUNT(*) n FROM tasks WHERE status = 'failed'").n,
+      totalCostUsd: Number((get('SELECT COALESCE(SUM(cost_usd), 0) c FROM runs').c || 0).toFixed(4)),
+    },
   };
 }

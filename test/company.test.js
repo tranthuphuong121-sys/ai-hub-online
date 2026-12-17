@@ -13,6 +13,7 @@ const SK = await import('../src/skills.js');
 const ROUTER = await import('../src/model-router.js');
 const CEO = await import('../src/ceo.js');
 const TOOL_REG = await import('../src/tool-registry.js');
+const OFFICE = await import('../src/office.js');
 
 after(() => {
   db.close();
@@ -174,4 +175,17 @@ test('Giai đoạn 3: Tool Registry thực thi 6 nhóm công cụ an toàn và g
   // 5. Nhật ký tool_executions đã được ghi nhận
   const logs = TOOL_REG.listToolExecutions(20);
   assert.ok(logs.length >= 8);
+});
+
+test('Giai đoạn 4: Văn phòng AI snapshot cung cấp KPI, phòng ban, phiên Mây CEO và công cụ thật', () => {
+  const snap = OFFICE.snapshot();
+  assert.ok(Array.isArray(snap.departments) && snap.departments.length >= 5);
+  assert.ok(Array.isArray(snap.ceoRuns) && snap.ceoRuns.length >= 1);
+  assert.ok(Array.isArray(snap.toolExecutions) && snap.toolExecutions.length >= 1);
+  assert.equal(typeof snap.stats.workingAgents, 'number');
+  assert.equal(typeof snap.stats.presentAgents, 'number');
+  assert.equal(typeof snap.stats.totalCostUsd, 'number');
+  const firstRun = snap.ceoRuns[0];
+  assert.ok(firstRun.totalSteps >= 1);
+  assert.ok(firstRun.doneSteps <= firstRun.totalSteps);
 });
