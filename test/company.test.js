@@ -16,6 +16,7 @@ const TOOL_REG = await import('../src/tool-registry.js');
 const OFFICE = await import('../src/office.js');
 const SEC = await import('../src/security.js');
 const QA = await import('../src/qa.js');
+const WF = await import('../src/workflow-engine.js');
 
 after(() => {
   db.close();
@@ -249,4 +250,37 @@ test('Giai đoạn 5: Bảo mật, kiểm soát ngân sách, đối chiếu kế
   assert.ok(list.some((s) => s.name === created.file));
   const rolled = QA.rollbackSnapshot(created.file, snapDir);
   assert.equal(rolled.ok, true);
+});
+
+test('Giai đoạn 6: Workflow Engine tạo, chạy đa bước, truyền biến và kích hoạt theo sự kiện', async () => {
+  const starters = WF.listWorkflows();
+  assert.ok(starters.some((w) => w.id === 'wf_system_health'));
+  assert.ok(starters.some((w) => w.id === 'wf_webhook_triage'));
+
+  const wfDir = path.join(fixture, 'wf-ws');
+  fs.mkdirSync(wfDir, { recursive: true });
+  const saved = WF.saveWorkflow({
+    name: 'Quy trình ghi và đọc tệp theo sự kiện',
+    triggerType: 'event',
+    triggerConfig: { eventName: 'invoice.uploaded' },
+    steps: [
+      { id: 's1', type: 'tool', title: 'Ghi tệp', toolId: 'files.write', args: { baseDir: wfDir, filePath: 'note.txt', content: 'Hóa đơn {{payload.invoice}}' } },
+      { id: 's2', type: 'tool', title: 'Đọc lại', toolId: 'files.read', args: { baseDir: wfDir, filePath: 'note.txt' } },
+      { id: 's3', type: 'notify', title: 'Thông báo', channel: 'general', message: 'Đã xử lý: {{prev.path}}' },
+    ],
+  });
+  assert.ok(saved.id);
+
+  const triggered = await WF.triggerEvent('invoice.uploaded', { invoice: 'HD-2026-09' });
+  assert.equal(triggered.triggered, 1);
+  assert.equal(triggered.runs[0].status, 'done');
+  assert.equal(triggered.runs[0].stepsResult.length, 3);
+  assert.equal(triggered.runs[0].stepsResult[1].result.content, 'Hóa đơn HD-2026-09');
+
+  const runs = WF.listWorkflowRuns(saved.id, 10);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].status, 'done');
+
+  const del = WF.deleteWorkflow(saved.id);
+  assert.equal(del.ok, true);
 });

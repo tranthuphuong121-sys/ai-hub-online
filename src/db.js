@@ -195,6 +195,32 @@ CREATE TABLE IF NOT EXISTS tool_executions (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_tool_exec_time ON tool_executions(created_at DESC);
+CREATE TABLE IF NOT EXISTS workflows (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  trigger_type TEXT NOT NULL DEFAULT 'manual',
+  trigger_config TEXT NOT NULL DEFAULT '{}',
+  steps_json TEXT NOT NULL DEFAULT '[]',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  run_count INTEGER NOT NULL DEFAULT 0,
+  last_run_at INTEGER,
+  last_status TEXT DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS workflow_runs (
+  id TEXT PRIMARY KEY,
+  workflow_id TEXT NOT NULL,
+  trigger_source TEXT NOT NULL DEFAULT 'manual',
+  status TEXT NOT NULL DEFAULT 'running',
+  context_json TEXT NOT NULL DEFAULT '{}',
+  steps_result_json TEXT NOT NULL DEFAULT '[]',
+  error TEXT DEFAULT '',
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_wf_runs ON workflow_runs(workflow_id, created_at DESC);
 `);
 
 export const now = () => Date.now();

@@ -3791,7 +3791,13 @@ function schedSummary(s) {
   return `Hàng ngày lúc ${s.time_hm}`;
 }
 async function viewSchedules() {
-  SCHEDULES = await api('GET', '/api/schedules');
+  const [scheds, wfData] = await Promise.all([
+    api('GET', '/api/schedules'),
+    api('GET', '/api/workflows').catch(() => ({ workflows: [], runs: [] })),
+  ]);
+  SCHEDULES = scheds;
+  const workflows = wfData.workflows || [];
+  const wfRuns = wfData.runs || [];
   const todayIso = new Date().toISOString().slice(0, 10);
   const cliAgents = AGENTS.filter((a) => a.enabled && a.kind !== 'api' && a.kind !== 'manual');
   const activeCount = SCHEDULES.filter((s) => s.enabled).length;
@@ -3845,6 +3851,57 @@ async function viewSchedules() {
           <button type="button" class="danger" data-sc-del="${esc(s.id)}">Xóa</button>
         </div>
       </div>`).join('')}</div>` : '<div class="empty">Chưa có tác vụ định kỳ nào. Hãy tạo lịch hẹn đầu tiên ở khung bên trái!</div>'}
+    </div>
+  </div>
+  <div class="card" style="margin-top:16px" id="wf-section">
+    <div class="row spread" style="margin-bottom:8px">
+      <div><h2 style="margin:0">Workflow Builder &amp; Tự động hóa (${workflows.length} quy trình)</h2><div class="small muted">Thiết kế chuỗi bước tự động (Công cụ → Mây CEO → Thông báo), kích hoạt thủ công hoặc qua sự kiện Webhook.</div></div>
+    </div>
+    <div class="grid" style="grid-template-columns:minmax(320px,430px) 1fr;align-items:start;gap:12px">
+      <form id="wf-form" class="card leafy" style="margin:0">
+        <input type="hidden" name="id">
+        <label>Tên quy trình (Workflow)</label>
+        <input name="name" required placeholder="vd: Kiểm tra định kỳ &amp; báo cáo">
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+          <div><label>Kích hoạt</label><select name="triggerType">
+            <option value="manual">Thủ công</option>
+            <option value="event">Sự kiện / Webhook</option>
+            <option value="schedule">Theo lịch</option>
+          </select></div>
+          <div><label>Tên sự kiện (nếu chọn Sự kiện)</label><input name="eventName" placeholder="webhook.inbound hoặc *"></div>
+        </div>
+        <label>Các bước thực thi (JSON hoặc thêm nhanh bên dưới)</label>
+        <textarea name="stepsJson" id="wf-steps-json" rows="4" class="mono small">[{"id":"s1","type":"tool","title":"Liệt kê tệp src/","toolId":"files.list","args":{"dir":"src","limit":20}}]</textarea>
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0">
+          <button type="button" class="ghost small" data-wf-add="tool">+ Bước Công cụ</button>
+          <button type="button" class="ghost small" data-wf-add="ceo">+ Bước Mây CEO</button>
+          <button type="button" class="ghost small" data-wf-add="notify">+ Bước Thông báo</button>
+        </div>
+        <div class="row"><button type="submit" class="primary small">Lưu Workflow</button><button type="button" id="wf-reset" class="ghost small">Làm mới</button></div>
+      </form>
+      <div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${workflows.map((w) => `<div class="card" style="margin:0;padding:10px 12px">
+            <div class="row spread">
+              <div><b>${esc(w.name)}</b> <span class="pill">${esc(w.trigger_type)}</span>${w.triggerConfig?.eventName ? ` <span class="pill info">${esc(w.triggerConfig.eventName)}</span>` : ''}</div>
+              <span class="small muted">${(w.steps || []).length} bước · ${w.run_count || 0} lần chạy</span>
+            </div>
+            ${w.description ? `<div class="small muted" style="margin-top:3px">${esc(w.description)}</div>` : ''}
+            <div class="small mono" style="margin-top:4px">${(w.steps || []).map((st, idx) => `${idx + 1}. [${esc(st.type)}] ${esc(st.title || st.toolId || st.goal || '')}`).join(' → ')}</div>
+            <div class="row" style="margin-top:6px;gap:6px">
+              <button type="button" class="primary small" data-wf-run="${esc(w.id)}">▶ Chạy ngay</button>
+              <button type="button" class="danger small" data-wf-del="${esc(w.id)}">Xóa</button>
+            </div>
+          </div>`).join('') || '<div class="small muted">Chưa có Workflow nào.</div>'}
+        </div>
+        <div class="small muted" style="margin-top:10px">Lịch sử chạy Workflow gần đây (${wfRuns.length}):</div>
+        <div style="max-height:140px;overflow:auto;margin-top:4px">
+          ${wfRuns.slice(0, 8).map((r) => `<div class="row spread small" style="padding:4px 0;border-bottom:1px dashed var(--line)">
+            <div><span class="mono">${esc(r.workflow_id)}</span> · <span class="pill ${r.status === 'done' ? 'ok' : 'err'}">${esc(r.status)}</span> (${esc(r.trigger_source)})</div>
+            <span class="muted">${r.duration_ms}ms · ${fmtTime(r.created_at)}</span>
+          </div>`).join('') || '<div class="small muted">Chưa có lượt chạy nào.</div>'}
+        </div>
+      </div>
     </div>
   </div>`;
 }
@@ -3912,6 +3969,45 @@ function schedulesAfter() {
     const delBtn = e.target.closest('[data-sc-del]');
     if (delBtn && confirm('Xóa lịch hẹn này?')) {
       act(delBtn, () => api('DELETE', `/api/schedules/${encodeURIComponent(delBtn.dataset.scDel)}`), 'Đã xóa lịch hẹn');
+    }
+  });
+  const wfForm = $('#wf-form');
+  wfForm?.querySelectorAll('[data-wf-add]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ta = $('#wf-steps-json');
+      if (!ta) return;
+      let arr = [];
+      try { arr = JSON.parse(ta.value || '[]'); } catch { arr = []; }
+      const kind = btn.dataset.wfAdd;
+      const idx = arr.length + 1;
+      if (kind === 'tool') arr.push({ id: `s${idx}`, type: 'tool', title: 'Chạy công cụ', toolId: 'files.list', args: { dir: 'src', limit: 20 } });
+      else if (kind === 'ceo') arr.push({ id: `s${idx}`, type: 'ceo', title: 'Giao Mây CEO', goal: 'Phân tích dữ liệu: {{prev}}' });
+      else arr.push({ id: `s${idx}`, type: 'notify', title: 'Báo tin Chat', channel: 'general', message: 'Hoàn tất bước trước: {{prev}}' });
+      ta.value = JSON.stringify(arr, null, 2);
+    });
+  });
+  wfForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const fd = new FormData(wfForm);
+    let steps = [];
+    try { steps = JSON.parse(String(fd.get('stepsJson') || '[]')); } catch { toast('JSON các bước không hợp lệ'); return; }
+    const triggerType = String(fd.get('triggerType') || 'manual');
+    const eventName = String(fd.get('eventName') || '').trim();
+    act(e.submitter, () => api('POST', '/api/workflows', {
+      id: String(fd.get('id') || '').trim() || undefined,
+      name: String(fd.get('name') || '').trim(),
+      triggerType,
+      triggerConfig: eventName ? { eventName } : {},
+      steps,
+    }), 'Đã lưu Workflow');
+  });
+  $('#wf-reset')?.addEventListener('click', () => wfForm?.reset());
+  $('#wf-section')?.addEventListener('click', (e) => {
+    const runBtn = e.target.closest('[data-wf-run]');
+    if (runBtn) return act(runBtn, () => api('POST', `/api/workflows/${encodeURIComponent(runBtn.dataset.wfRun)}/run`, {}), 'Đã chạy Workflow');
+    const delBtn = e.target.closest('[data-wf-del]');
+    if (delBtn && confirm('Xóa Workflow này?')) {
+      act(delBtn, () => api('DELETE', `/api/workflows/${encodeURIComponent(delBtn.dataset.wfDel)}`), 'Đã xóa Workflow');
     }
   });
 }

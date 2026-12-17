@@ -4,6 +4,7 @@ import { readSecrets, writeSecret } from './config.js';
 import { get, run, now, audit, emit } from './db.js';
 import * as CHAT from './chat.js';
 import * as TG from './telegram.js';
+import * as WF from './workflow-engine.js';
 
 export function getOrCreateSecret() {
   const cur = readSecrets().WEBHOOK_SECRET;
@@ -52,6 +53,7 @@ export function handleInbound(body = {}) {
     result = { ok: true, id };
   }
   TG.notifyOwner(`📥 [Webhook: ${source}] ${title}\n${message.slice(0, 500)}`).catch(() => {});
+  WF.triggerEvent(body.event || 'webhook.inbound', { source, title, message, data: body.data || null }).catch(() => {});
   audit(null, null, 'system', 'webhook.inbound', { source, title, autoAsk });
   return { ok: true, channel, messageId: result?.id || null, autoAsk };
 }

@@ -36,6 +36,7 @@ import * as REMOTE from './remote.js';
 import * as TOOL_REG from './tool-registry.js';
 import * as SEC from './security.js';
 import * as QA from './qa.js';
+import * as WF from './workflow-engine.js';
 import * as AUGGES from './augges.js';
 import * as TOOLS from './tools-suite.js';
 import * as DNOTIFY from './desktop-notify.js';
@@ -260,6 +261,11 @@ const routes = [
   ['POST', /^\/api\/qa\/accounting-check$/, (req, m, body) => SEC.verifyAccountingNumbers(body?.records || [], body || {})],
   ['POST', /^\/api\/security\/snapshots$/, (req, m, body) => QA.createSnapshot(body?.label || 'manual')],
   ['POST', /^\/api\/security\/rollback$/, (req, m, body) => QA.rollbackSnapshot(body?.file)],
+  ['GET', /^\/api\/workflows$/, () => ({ workflows: WF.listWorkflows(), runs: WF.listWorkflowRuns('', 20) })],
+  ['POST', /^\/api\/workflows$/, (req, m, body) => WF.saveWorkflow(body || {})],
+  ['DELETE', /^\/api\/workflows\/([^/]+)$/, (req, m) => WF.deleteWorkflow(m[1])],
+  ['POST', /^\/api\/workflows\/([^/]+)\/run$/, (req, m, body) => WF.runWorkflow(m[1], body?.payload || {}, { triggerSource: 'manual' })],
+  ['POST', /^\/api\/workflows\/trigger$/, (req, m, body) => WF.triggerEvent(body?.eventName || 'webhook.inbound', body?.payload || {})],
   ['POST', /^\/api\/skills\/inspect$/, (req, m, body) => SK.inspectSkillSafety(body?.content || '')],
   ['POST', /^\/api\/agents\/([\w-]+)\/test$/, async (req, m) => agentView(await R.testAgent(m[1]))],
   ['PUT', /^\/api\/agents\/([\w-]+)\/scores$/, (req, m, body) => { R.setScores(m[1], body.scores || {}); return agentView(R.getAgent(m[1])); }],
