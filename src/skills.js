@@ -617,17 +617,61 @@ export async function importFromZip(base64, filename = 'skill.zip') {
   }
 }
 
+async function importGithubRepoSkills(owner, repo, branch = '', subpath = '') {
+  const headers = { 'user-agent': 'ai-hub-online', accept: 'application/vnd.github+json' };
+  let ref = branch;
+  if (!ref) {
+    const metaRes = await fetch(`https://api.github.com/repos/${owner}/${repo}`, { signal: AbortSignal.timeout(15000), headers });
+    if (!metaRes.ok) throw new Error(`Không truy cập được repository GitHub (${metaRes.status})`);
+    const meta = await metaRes.json();
+    ref = meta.default_branch || 'main';
+  }
+  const treeRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`, { signal: AbortSignal.timeout(20000), headers });
+  if (!treeRes.ok) throw new Error(`Không đọc được danh sách tệp trong repository (${treeRes.status})`);
+  const tree = await treeRes.json();
+  const prefix = subpath ? `${subpath.replace(/^\/+|\/+$/g, '')}/` : '';
+  const allFiles = (tree.tree || []).filter((it) => it.type === 'blob' && (!prefix || it.path.startsWith(prefix)));
+  let targets = allFiles.filter((it) => /(^|\/)SKILL\.md$/i.test(it.path));
+  if (!targets.length) targets = allFiles.filter((it) => /(^|\/)README\.md$/i.test(it.path)).slice(0, 1);
+  if (!targets.length) throw new Error('Không tìm thấy tệp SKILL.md nào trong repository GitHub này');
+
+  const installed = [];
+  for (const item of targets.slice(0, 30)) {
+    if (item.size && item.size > 102400) continue;
+    const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(ref)}/${item.path.split('/').map(encodeURIComponent).join('/')}`;
+    const r = await fetch(rawUrl, { signal: AbortSignal.timeout(15000), headers: { 'user-agent': 'ai-hub-online' } });
+    if (!r.ok) continue;
+    const raw = await r.text();
+    if (!raw.trim() || raw.length > 102400) continue;
+    const segs = item.path.split('/').filter(Boolean);
+    const guess = segs.at(-1)?.toLowerCase() === 'skill.md' ? (segs.at(-2) || repo) : repo;
+    installed.push(saveSkill({ raw, filename: guess, repo: `https://github.com/${owner}/${repo}` }));
+  }
+  if (!installed.length) throw new Error('Không có tệp SKILL.md hợp lệ (<= 100 KB) để cài đặt');
+  return installed.length === 1 ? installed[0] : { count: installed.length, skills: installed };
+}
+
 export async function importFromUrl(url) {
   let u;
   try { u = new URL(String(url || '').trim()); } catch { throw new Error('Đường dẫn URL không hợp lệ'); }
   if (u.protocol !== 'https:') throw new Error('Chỉ hỗ trợ liên kết HTTPS');
-  let fetchUrl = u.toString();
-  const gh = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/.exec(fetchUrl);
-  if (gh) fetchUrl = `https://raw.githubusercontent.com/${gh[1]}/${gh[2]}/${gh[3]}`;
+  const cleanUrl = `${u.origin}${u.pathname}`.replace(/\/+$/, '');
+
+  const ghBlob = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/.exec(cleanUrl);
+  const ghTree = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/tree\/([^/]+)(?:\/(.*))?$/.exec(cleanUrl);
+  const ghRepo = /^https:\/\/github\.com\/([^/]+)\/([^/]+)$/.exec(cleanUrl);
+
+  if (ghTree) return importGithubRepoSkills(ghTree[1], ghTree[2], ghTree[3], ghTree[4] || '');
+  if (ghRepo) return importGithubRepoSkills(ghRepo[1], ghRepo[2]);
+
+  const fetchUrl = ghBlob ? `https://raw.githubusercontent.com/${ghBlob[1]}/${ghBlob[2]}/${ghBlob[3]}` : u.toString();
   const r = await fetch(fetchUrl, { signal: AbortSignal.timeout(15000), headers: { 'user-agent': 'ai-hub-online' } });
   if (!r.ok) throw new Error(`Không tải được tệp (HTTP ${r.status})`);
   const raw = await r.text();
   if (!raw.trim()) throw new Error('Tệp tải về bị rỗng');
+  if (/^\s*<!doctype html|^\s*<html\b/i.test(raw)) {
+    throw new Error('Đường dẫn trả về trang web HTML thay vì tệp Markdown/SKILL.md');
+  }
   const segs = u.pathname.split('/').filter(Boolean);
   const guess = segs.at(-1)?.toLowerCase() === 'skill.md' ? segs.at(-2) : segs.at(-1);
   return saveSkill({ raw, filename: guess || 'skill' });

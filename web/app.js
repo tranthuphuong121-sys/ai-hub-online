@@ -3577,8 +3577,8 @@ async function viewStore() {
   <div id="sk-create-wrap" ${STORE.tab === 'create' ? '' : 'hidden'}>
     <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr));margin-bottom:16px">
       <div class="card leafy"><h2>Cài từ link GitHub / HTTPS</h2>
-        <p class="small muted">Dán đường dẫn tệp <span class="mono">SKILL.md</span> bất kỳ trên GitHub hoặc HTTPS để cài ngay 1 chạm.</p>
-        <form id="sk-url-form" class="row" style="flex-wrap:nowrap"><input name="url" type="url" required placeholder="https://github.com/.../SKILL.md"><button class="primary">Cài từ link</button></form>
+        <p class="small muted">Dán đường dẫn repository GitHub (vd: <span class="mono">https://github.com/obra/superpowers</span>) hoặc tệp <span class="mono">SKILL.md</span> bất kỳ để cài ngay 1 chạm.</p>
+        <form id="sk-url-form" class="row" style="flex-wrap:nowrap"><input name="url" type="url" required placeholder="https://github.com/owner/repo hoặc .../SKILL.md"><button class="primary">Cài từ link</button></form>
       </div>
       <div class="card leafy"><h2>Tạo hoặc sửa Skill</h2>
         <form id="sk-form">
@@ -3678,7 +3678,11 @@ function storeAfter() {
   $('#sk-url-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const url = new FormData(e.target).get('url');
-    act(e.submitter, async () => { await api('POST', '/api/skills/import-url', { url }); STORE.tab = 'installed'; }, 'Đã cài Skill từ link');
+    act(e.submitter, async () => {
+      const r = await api('POST', '/api/skills/import-url', { url });
+      STORE.tab = 'installed';
+      toast(r?.count ? `Đã cài ${r.count} Skill từ repository` : 'Đã cài Skill từ link');
+    }, null);
   });
   $('#sk-search')?.addEventListener('input', (e) => { STORE.q = e.target.value; redraw(); });
   $('#sk-list')?.addEventListener('change', (e) => {
