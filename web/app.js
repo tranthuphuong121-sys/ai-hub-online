@@ -2748,9 +2748,11 @@ async function viewAgents() {
   const ov = await api('GET', '/api/quota/overview').catch(() => null);
   const skills = Object.entries(META.skills);
   const color = (s) => `background:hsla(${Math.round((s / 100) * 130)},55%,48%,${0.12 + Math.abs(s - 50) / 130})`;
+  const rankAgent = (a) => (a.status === 'connected' ? 0 : a.kind === 'manual' ? 1 : a.status === 'installed' ? 2 : 3);
+  const orderedAgents = [...AGENTS].sort((a, b) => rankAgent(a) - rankAgent(b) || (Number(b.enabled) - Number(a.enabled)));
   return `<h1>Đội AI</h1><p class="sub">Hồ sơ năng lực theo từng mô hình/công cụ, theo dõi hạn mức thực tế (tách rõ phần AI Hub dùng vs ứng dụng khác) và cảnh báo khi tụt nhanh.</p>
   ${quotaOverviewChartHtml(ov)}
-  <div class="grid">${AGENTS.map((a) => { const m = a.metrics; return `<div class="card"><div class="row spread"><div class="row" style="flex-wrap:nowrap">${av(a.id, 44)}<div><b>${esc(a.name)}</b><div class="small muted">${esc(a.providerLabel)}${a.model ? ` · <span class="mono">${esc(a.model)}</span>` : ''}</div></div></div>${pill(a.status)}</div>
+  <div class="grid">${orderedAgents.map((a) => { const m = a.metrics; return `<div class="card"><div class="row spread"><div class="row" style="flex-wrap:nowrap">${av(a.id, 44)}<div><b>${esc(a.name)}</b><div class="small muted">${esc(a.providerLabel)}${a.model ? ` · <span class="mono">${esc(a.model)}</span>` : ''}</div></div></div>${pill(a.status)}</div>
     ${accountLine(a)}
     ${quotaBox(a)}
     <div class="small" style="margin:6px 0;min-height:36px">${esc(a.status_reason || '')}${a.cooldown_until > Date.now() ? `<br><span class="pill warn">Tạm nghỉ đến ${fmtTime(a.cooldown_until)}</span>` : ''}</div>
@@ -2762,8 +2764,8 @@ async function viewAgents() {
       ${a.usable && a.kind !== 'manual' ? `<a class="btn" href="#/chat/agent:${esc(a.id)}">Chat</a>` : ''}
       ${a.cooldown_until > Date.now() ? `<button data-act="uncool" data-id="${a.id}">Bỏ tạm nghỉ</button>` : ''}${accountTools(a)}${!['claude', 'chatgpt', 'gemini'].includes(a.id) ? `<button type="button" class="danger" data-act="del-agent" data-id="${a.id}">Xóa</button>` : ''}</div></div>`; }).join('')}</div>
   <div class="card tablewrap" style="margin-top:14px"><h2>Điểm năng lực theo lĩnh vực</h2><p class="small muted">Bấm vào ô để chỉnh tay (được ghi nhật ký). Số nhỏ = số mẫu thực tế.</p>
-    <table class="heat"><tr><th>Năng lực</th>${AGENTS.map((a) => `<th>${esc(a.name)}</th>`).join('')}</tr>
-    ${skills.map(([k, label]) => `<tr><td>${esc(label)}</td>${AGENTS.map((a) => { const c = a.scores[k] || { score: 50, samples: 0 }; return `<td class="s" style="${color(c.score)}" data-act="score" data-id="${a.id}" data-skill="${k}">${Math.round(c.score)}<sub class="muted"> ${c.samples}</sub></td>`; }).join('')}</tr>`).join('')}</table></div>
+    <table class="heat"><tr><th>Năng lực</th>${orderedAgents.map((a) => `<th>${esc(a.name)}</th>`).join('')}</tr>
+    ${skills.map(([k, label]) => `<tr><td>${esc(label)}</td>${orderedAgents.map((a) => { const c = a.scores[k] || { score: 50, samples: 0 }; return `<td class="s" style="${color(c.score)}" data-act="score" data-id="${a.id}" data-skill="${k}">${Math.round(c.score)}<sub class="muted"> ${c.samples}</sub></td>`; }).join('')}</tr>`).join('')}</table></div>
   <div class="card"><h2>Thêm AI mới</h2><p class="small muted">Văn phòng tự mở rộng chỗ ngồi khi có thêm AI.</p><form id="adda" class="grid" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;align-items:end">
     <div><label>Tên hiển thị</label><input name="name" required></div>
     <div><label>Phương thức kết nối</label><select name="provider">${Object.entries(META.providers).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}</select></div>
