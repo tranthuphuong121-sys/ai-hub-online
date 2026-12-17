@@ -55,6 +55,7 @@ test('importFromUrl tự quét SKILL.md từ link repository GitHub và chặn t
   try {
     const res = await importFromUrl('https://github.com/demo/superpowers?tab=readme-ov-file');
     assert.equal(res.count, 2);
+    assert.equal(res.skills[0].repo, 'https://github.com/demo/superpowers');
     for (const s of res.skills) createdSlugs.push(s.slug);
     await assert.rejects(() => importFromUrl('https://example.com/page'), /HTML/);
   } finally {

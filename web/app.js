@@ -3622,7 +3622,7 @@ function renderStoreCards() {
     return `<div class="card" style="margin:0;display:flex;flex-direction:column;gap:8px">
       <div class="row spread"><b style="font-size:15.5px">${esc(s.name)}</b><span class="pill ${s.installed ? 'ok' : 'info'}">${esc(s.category || 'Chung')}</span></div>
       ${s.description ? `<div class="small muted">${esc(s.description)}</div>` : ''}
-      ${s.author || s.version || s.repo ? `<div class="small muted">${[s.slug, s.version ? `v${s.version}` : '', s.author].filter(Boolean).map(esc).join(' · ')}${s.repo ? `<div>Nguồn: <a href="https://github.com/${esc(s.repo)}" target="_blank" rel="noopener">${esc(s.repo)}</a></div>` : ''}</div>` : ''}
+      ${s.author || s.version || s.repo ? `<div class="small muted">${[s.slug, s.version ? `v${s.version}` : '', s.author].filter(Boolean).map(esc).join(' · ')}${s.repo ? (() => { const href = /^https?:\/\//i.test(s.repo) ? s.repo : `https://github.com/${s.repo}`; const label = s.repo.replace(/^https?:\/\/(www\.)?github\.com\//i, ''); return `<div>Nguồn: <a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)}</a></div>`; })() : ''}</div>` : ''}
       ${trigs.length ? `<div class="small">${trigs.slice(0, 5).map((t) => `<span class="pill" style="margin:0 4px 4px 0">${esc(t)}</span>`).join('')}</div>` : ''}
       <details><summary class="small muted">Xem hướng dẫn</summary><pre>${esc(s.body || '')}</pre></details>
       <div style="margin-top:auto;padding-top:6px">

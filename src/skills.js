@@ -550,9 +550,17 @@ export function saveSkill({ slug, name, description, category, triggers, author,
     const fallback = String(filename || '').replace(/\.md$/i, '').replace(/^skill$/i, '');
     const p = parseSkillMd(raw, slug || fallback);
     finalSlug = toSlug(slug || p.slug);
-    content = /^---\n[\s\S]*?\n---/.test(String(raw).replace(/\r\n/g, '\n'))
-      ? String(raw).replace(/\r\n/g, '\n').trim() + '\n'
-      : buildSkillMd({ name: p.name, description: p.description, category: p.category, triggers: p.triggers, author: p.author, version: p.version, repo: p.repo, body: p.body });
+    const normalizedRaw = String(raw).replace(/\r\n/g, '\n').trim();
+    const hasFm = /^---\n[\s\S]*?\n---/.test(normalizedRaw);
+    if (hasFm) {
+      if (repo && !p.repo) {
+        content = normalizedRaw.replace(/^---\n/, `---\nrepo: ${String(repo).trim()}\n`) + '\n';
+      } else {
+        content = normalizedRaw + '\n';
+      }
+    } else {
+      content = buildSkillMd({ name: p.name, description: p.description, category: p.category, triggers: p.triggers, author: p.author, version: p.version, repo: repo || p.repo, body: p.body });
+    }
   } else {
     const nm = String(name || '').trim();
     if (!nm) throw new Error('Cần nhập tên Skill');
@@ -674,7 +682,7 @@ export async function importFromUrl(url) {
   }
   const segs = u.pathname.split('/').filter(Boolean);
   const guess = segs.at(-1)?.toLowerCase() === 'skill.md' ? segs.at(-2) : segs.at(-1);
-  return saveSkill({ raw, filename: guess || 'skill' });
+  return saveSkill({ raw, filename: guess || 'skill', repo: cleanUrl });
 }
 
 export function toggleSkill(slug, enabled) {
