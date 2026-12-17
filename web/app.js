@@ -29,10 +29,11 @@ const ICONS = {
   schedules: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="M12 13v3l2 1.5"/>',
   dashboard: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/>',
   bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  guide: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/><path d="M11 8v3m0 3h.01"/>',
 };
 const icon = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ''}</svg>`;
 const NAV_MAIN = [['dashboard', 'Tổng quan'], ['office', 'Văn phòng'], ['chat', 'Chat'], ['projects', 'Dự án'], ['inbox', 'Phê duyệt']];
-const NAV_EXTRA = [['council', 'Phòng tranh luận'], ['schedules', 'Lịch hẹn'], ['memory', 'Ghi nhớ'], ['kanban', 'Kanban'], ['agents', 'Đội AI'], ['code', 'Mã nguồn'], ['reports', 'Báo cáo'], ['audit', 'Nhật ký'], ['connectors', 'Kết nối'], ['store', 'AI Hub Store'], ['settings', 'Cài đặt']];
+const NAV_EXTRA = [['council', 'Phòng tranh luận'], ['schedules', 'Lịch hẹn'], ['memory', 'Ghi nhớ'], ['kanban', 'Kanban'], ['agents', 'Đội AI'], ['code', 'Mã nguồn'], ['reports', 'Báo cáo'], ['audit', 'Nhật ký'], ['connectors', 'Kết nối'], ['store', 'AI Hub Store'], ['guide', 'Tìm & Hướng dẫn'], ['settings', 'Cài đặt']];
 const BRAND = `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 14 16 5l11 9v13H5z" fill="#fff4df" stroke="#5a3d26" stroke-width="2" stroke-linejoin="round"/><rect x="13" y="18" width="6" height="9" rx="1" fill="#c0643c"/><circle cx="24" cy="9" r="4" fill="#7fb06c"/></svg>`;
 
 function buildNav() {
@@ -89,6 +90,7 @@ const CMDK = {
     ]);
     this.allItems = [
       ...[...NAV_MAIN, ...NAV_EXTRA].map(([k, t]) => ({ group: 'Trang', label: t, hint: `#/${k}`, run: () => { location.hash = `#/${k === 'chat' ? 'chat/general' : k}`; } })),
+      ...GUIDE_FEATURES.map((g) => ({ group: `Hướng dẫn · ${g.cat}`, label: g.title, hint: g.keywords, run: () => { location.hash = g.route; } })),
       { group: 'Thao tác nhanh', label: '+ Tạo hội thoại Chat mới', hint: 'Chat', run: async () => { const t = await api('POST', '/api/chat-threads', {}); location.hash = `#/chat/thread:${t.id}`; } },
       { group: 'Thao tác nhanh', label: 'Tải bản sao lưu dữ liệu AI Hub (.json)', hint: 'Backup', run: () => downloadHubBackup() },
       { group: 'Thao tác nhanh', label: 'Bật / tắt âm báo thông báo', hint: 'Âm thanh', run: () => { NOTIF.sound = !NOTIF.sound; store.set('aihub_notif_sound', NOTIF.sound); toast(NOTIF.sound ? 'Đã bật âm báo' : 'Đã tắt âm báo'); } },
@@ -4241,6 +4243,246 @@ function dashboardAfter() {
   load('');
 }
 
+const GUIDE_FEATURES = [
+  {
+    id: 'may-ceo',
+    cat: 'Mây CEO & Đội AI',
+    title: 'Mây CEO — Điều phối đa AI & Checkpoint',
+    route: '#/agents',
+    keywords: '@ceo phan tich song song checkpoint du phong failover',
+    summary: 'Tự động phân tích độ phức tạp, chia việc cho đúng phòng ban (không huy động thừa), chạy song song và tự chuyển AI dự phòng khi gặp lỗi hoặc hết hạn mức.',
+    steps: [
+      'Cách 1 (Trong Chat): Gõ "@ceo <yêu cầu>" để Mây CEO tự lập kế hoạch, thực thi và tổng hợp kết quả.',
+      'Cách 2 (Trong Đội AI): Nhập yêu cầu vào khung Mây CEO → bấm "Phân tích kế hoạch" hoặc "▶ Giao Mây CEO thực thi ngay".',
+      'Nếu một bước bị gián đoạn, bấm "▶ Chạy tiếp từ checkpoint" để làm tiếp từ bước lỗi mà không mất công làm lại từ đầu.',
+    ],
+  },
+  {
+    id: 'office-modes',
+    cat: 'Mây CEO & Đội AI',
+    title: 'Văn phòng AI (Hoạt hình 2D & Bảng quản trị)',
+    route: '#/office',
+    keywords: 'van phong hoat hinh bang quan tri kpi phong ban',
+    summary: 'Theo dõi đội AI làm việc theo thời gian thực qua 2 chế độ: Văn phòng hoạt hình 2D (Chibi/Anime/Isometric) và Bảng quản trị KPI chuyên nghiệp.',
+    steps: [
+      'Vào mục "Văn phòng" ở thanh bên trái.',
+      'Dùng nút chuyển "Hoạt hình 2D" / "Bảng quản trị" ở góc trên bên phải để xem phòng ban, tiến độ Mây CEO và chi phí thật.',
+    ],
+  },
+  {
+    id: 'departments-roles',
+    cat: 'Mây CEO & Đội AI',
+    title: 'Phòng ban & Nhân sự chuyên môn',
+    route: '#/agents',
+    keywords: 'phong ban nhan su ke toan cong nghe sang tao kiem thu',
+    summary: 'Quản lý 5 phòng ban mặc định (Ban điều hành, Công nghệ, Kế toán & Tài chính, Sáng tạo, Kiểm soát chất lượng) hoặc tự thêm phòng ban & vai trò mới.',
+    steps: [
+      'Vào "Đội AI", kéo xuống phần "Phòng ban & Nhân sự chuyên môn".',
+      'Bấm "+ Thêm phòng ban" hoặc "+ Thêm nhân sự", chọn mô hình AI và kỹ năng gắn kèm.',
+    ],
+  },
+  {
+    id: 'tool-registry',
+    cat: 'Công cụ & Kết nối',
+    title: 'Bộ công cụ thực thi (GitHub, Terminal, Tệp, Sheets, Apps Script, Test)',
+    route: '#/store',
+    keywords: 'cong cu github terminal file apps script google sheets kiem thu',
+    summary: 'Thực thi công cụ thật có nhật ký kiểm soát an toàn: đọc/ghi tệp trong thư mục dự án, sinh & kiểm tra mã Google Apps Script, chạy kiểm thử tự động, tạo PR/Issue GitHub.',
+    steps: [
+      'Vào "AI Hub Store" → phần "Bộ công cụ thực thi (Tool Registry)".',
+      'Chọn công cụ hoặc bấm nút chạy nhanh (Liệt kê tệp src/, Tạo mẫu Apps Script, Chạy test...) để xem kết quả và nhật ký thực thi.',
+    ],
+  },
+  {
+    id: 'skills-store',
+    cat: 'Công cụ & Kết nối',
+    title: 'Quản lý & Cài đặt Kỹ năng (Skills)',
+    route: '#/store',
+    keywords: 'skill ky nang zip md github an toan',
+    summary: 'Cài thêm kỹ năng từ tệp .zip, SKILL.md, link GitHub hoặc tự tạo Skill bằng ngôn ngữ tự nhiên; tự động quét an toàn trước khi kích hoạt.',
+    steps: [
+      'Vào "AI Hub Store", chọn tab "Kho gợi ý" hoặc "Tự tạo / Cài từ link".',
+      'Bật/tắt từng Skill hoặc kiểm tra điểm hiệu quả thực tế sau khi giao việc.',
+    ],
+  },
+  {
+    id: 'zalo-polls-sheets',
+    cat: 'Công cụ & Kết nối',
+    title: 'Zalo cá nhân, Bình chọn tiến độ & Đồng bộ Google Sheets',
+    route: '#/connectors',
+    keywords: 'zalo binh chon poll google sheets drive augges gmail',
+    summary: 'Gửi tin nhắn, tạo bình chọn tiến độ hàng loạt cho nhiều nhóm dự án Zalo, tự thu thập kết quả và đẩy lên Google Sheets hàng ngày/hàng tuần.',
+    steps: [
+      'Vào "Kết nối" → đăng nhập Zalo cá nhân (QR) và dán API Key Composio để bật Google Sheets / Drive / Gmail.',
+      'Mở mục "Bình chọn nhóm Zalo" để chọn nhiều nhóm theo từ khóa, tạo bình chọn và bấm "Đẩy lên Google Sheets".',
+    ],
+  },
+  {
+    id: 'chat-shortcuts',
+    cat: 'Cơ bản & Chat',
+    title: 'Phím tắt & Lệnh nhanh trong Chat (0 token)',
+    route: '#/chat/general',
+    keywords: 'chat ocr pdf excel web search ghi nho dat lich giong noi',
+    summary: 'Hỗ trợ đính kèm ảnh/PDF/Excel (OCR tự động), tìm kiếm Web thời gian thực, đặt lịch hẹn bằng lời tự nhiên, đọc giọng nói tiếng Việt và ghi nhớ dài hạn.',
+    steps: [
+      'Nhấn "Ctrl + K" ở bất kỳ trang nào để mở thanh tìm kiếm & nhảy nhanh tới trang, hội thoại hoặc hướng dẫn.',
+      'Gõ "nhắc 8h30 sáng mai..." để đặt lịch ngay, hoặc "hãy nhớ ..." để lưu vào Trí nhớ dài hạn (0 token).',
+    ],
+  },
+  {
+    id: 'workflows-schedules',
+    cat: 'Tự động hóa & Lịch',
+    title: 'Workflow Builder & Lịch hẹn tự động',
+    route: '#/schedules',
+    keywords: 'workflow tu dong hoa webhook su kien lich hen',
+    summary: 'Tạo quy trình nhiều bước (Công cụ → Mây CEO → Thông báo), tự động chạy theo lịch hẹn hoặc khi có sự kiện Webhook từ phần mềm nội bộ.',
+    steps: [
+      'Vào "Lịch hẹn" → kéo xuống phần "Workflow Builder & Tự động hóa".',
+      'Bấm "+ Bước Công cụ / + Bước Mây CEO / + Bước Thông báo", chọn loại kích hoạt rồi bấm "Lưu Workflow" và "▶ Chạy ngay".',
+    ],
+  },
+  {
+    id: 'security-qa',
+    cat: 'Bảo mật & Quản trị',
+    title: 'Kiểm soát ngân sách, Bảo mật & Khôi phục (Rollback)',
+    route: '#/office',
+    keywords: 'bao mat ngan sach budget prompt injection rollback snapshot sao luu',
+    summary: 'Chặn prompt injection, đặt giới hạn chi phí theo ngày/lượt, đối chiếu số liệu kế toán xác định và tạo bản chụp (Snapshot) để khôi phục dữ liệu bất kỳ lúc nào.',
+    steps: [
+      'Vào "Văn phòng" → chuyển sang chế độ "Bảng quản trị" → thẻ "Ngân sách, Bảo mật & Rollback".',
+      'Nhập giới hạn chi tiêu ($/ngày, $/lượt) và bấm "+ Tạo Snapshot" trước khi thực hiện thay đổi lớn.',
+    ],
+  },
+];
+
+let GUIDE_STATE = { q: '', cat: 'Tất cả' };
+async function viewGuide() {
+  const [wfData, trData, scData, skData, deptData] = await Promise.all([
+    api('GET', '/api/workflows').catch(() => ({ workflows: [] })),
+    api('GET', '/api/tool-registry').catch(() => ({ tools: [] })),
+    api('GET', '/api/schedules').catch(() => []),
+    api('GET', '/api/skills/store').catch(() => ({ installed: [] })),
+    api('GET', '/api/company/departments').catch(() => ({ departments: [] })),
+  ]);
+  GUIDE_STATE.live = {
+    workflows: wfData.workflows || [],
+    tools: trData.tools || [],
+    schedules: Array.isArray(scData) ? scData : [],
+    skills: skData.installed || [],
+    departments: deptData.departments || [],
+  };
+  const cats = ['Tất cả', ...new Set(GUIDE_FEATURES.map((g) => g.cat))];
+  return `<h1>Tìm kiếm &amp; Hướng dẫn tính năng</h1>
+  <p class="sub">Tra cứu nhanh mọi tính năng, câu lệnh và hướng dẫn sử dụng AI Hub (không tốn token). Mẹo: nhấn <span class="mono">Ctrl + K</span> ở mọi nơi để tìm nhanh.</p>
+  <div class="card" style="margin-bottom:14px">
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      <input id="guide-search" value="${esc(GUIDE_STATE.q)}" placeholder="Gõ từ khóa muốn tìm (vd: @ceo, zalo, google sheets, apps script, workflow, rollback, lịch hẹn...)" style="flex:1;min-width:260px">
+      <button type="button" id="guide-clear" class="ghost small">Xóa lọc</button>
+    </div>
+    <div class="row" id="guide-cats" style="gap:6px;flex-wrap:wrap">
+      ${cats.map((c) => `<button type="button" class="${GUIDE_STATE.cat === c ? 'primary' : 'ghost'} small" data-guide-cat="${esc(c)}">${esc(c)}</button>`).join('')}
+    </div>
+  </div>
+  <div id="guide-results"></div>`;
+}
+
+function renderGuideResults() {
+  const el = $('#guide-results');
+  if (!el) return;
+  const q = GUIDE_STATE.q.trim().toLowerCase();
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+  const nq = norm(q);
+
+  const matchedGuides = GUIDE_FEATURES.filter((g) => {
+    if (GUIDE_STATE.cat !== 'Tất cả' && g.cat !== GUIDE_STATE.cat) return false;
+    if (!nq) return true;
+    return norm(`${g.title} ${g.cat} ${g.keywords} ${g.summary} ${g.steps.join(' ')}`).includes(nq);
+  });
+
+  const live = GUIDE_STATE.live || {};
+  const liveHits = [];
+  if (nq) {
+    for (const t of (live.tools || [])) {
+      if (norm(`${t.name} ${t.category} ${t.id} ${t.description}`).includes(nq)) {
+        liveHits.push({ type: 'Công cụ', name: t.name, detail: `${t.category} · ${t.id}`, route: '#/store' });
+      }
+    }
+    for (const w of (live.workflows || [])) {
+      if (norm(`${w.name} ${w.description} ${w.trigger_type}`).includes(nq)) {
+        liveHits.push({ type: 'Workflow', name: w.name, detail: `${w.trigger_type} · ${(w.steps || []).length} bước`, route: '#/schedules' });
+      }
+    }
+    for (const s of (live.skills || [])) {
+      if (norm(`${s.name} ${s.category} ${s.description}`).includes(nq)) {
+        liveHits.push({ type: 'Skill', name: s.name, detail: s.category || 'Skill', route: '#/store' });
+      }
+    }
+    for (const sc of (live.schedules || [])) {
+      if (norm(`${sc.title} ${sc.prompt}`).includes(nq)) {
+        liveHits.push({ type: 'Lịch hẹn', name: sc.title, detail: schedSummary(sc), route: '#/schedules' });
+      }
+    }
+    for (const d of (live.departments || [])) {
+      if (norm(`${d.name} ${(d.roles || []).map((r) => r.name).join(' ')}`).includes(nq)) {
+        liveHits.push({ type: 'Phòng ban', name: d.name, detail: `${(d.roles || []).length} vai trò`, route: '#/agents' });
+      }
+    }
+  }
+
+  el.innerHTML = `
+    ${liveHits.length ? `<div class="card leafy" style="margin-bottom:14px">
+      <h2 style="margin-top:0">Kết quả dữ liệu trong hệ thống (${liveHits.length})</h2>
+      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px">
+        ${liveHits.slice(0, 12).map((h) => `<a href="${esc(h.route)}" class="card" style="margin:0;padding:8px 10px;text-decoration:none;color:inherit">
+          <div><span class="pill info">${esc(h.type)}</span> <b>${esc(h.name)}</b></div>
+          <div class="small muted" style="margin-top:3px">${esc(h.detail)}</div>
+        </a>`).join('')}
+      </div>
+    </div>` : ''}
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px">
+      ${matchedGuides.map((g) => `<div class="card" style="margin:0;display:flex;flex-direction:column;justify-content:space-between;gap:8px">
+        <div>
+          <div class="row spread" style="margin-bottom:4px">
+            <span class="pill">${esc(g.cat)}</span>
+            <a href="${esc(g.route)}" class="small">Mở ngay →</a>
+          </div>
+          <h2 style="margin:4px 0 6px 0">${esc(g.title)}</h2>
+          <p class="small muted" style="margin:0 0 8px 0">${esc(g.summary)}</p>
+          <ol class="small" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px">
+            ${g.steps.map((st) => `<li>${esc(st)}</li>`).join('')}
+          </ol>
+        </div>
+      </div>`).join('') || '<div class="empty">Không tìm thấy hướng dẫn phù hợp với từ khóa này.</div>'}
+    </div>`;
+}
+
+function guideAfter() {
+  renderGuideResults();
+  $('#guide-search')?.addEventListener('input', (e) => {
+    GUIDE_STATE.q = e.target.value;
+    renderGuideResults();
+  });
+  $('#guide-clear')?.addEventListener('click', () => {
+    GUIDE_STATE.q = '';
+    GUIDE_STATE.cat = 'Tất cả';
+    const inp = $('#guide-search');
+    if (inp) inp.value = '';
+    document.querySelectorAll('[data-guide-cat]').forEach((b) => {
+      b.className = `${b.dataset.guideCat === 'Tất cả' ? 'primary' : 'ghost'} small`;
+    });
+    renderGuideResults();
+  });
+  $('#guide-cats')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-guide-cat]');
+    if (!btn) return;
+    GUIDE_STATE.cat = btn.dataset.guideCat;
+    document.querySelectorAll('[data-guide-cat]').forEach((b) => {
+      b.className = `${b.dataset.guideCat === GUIDE_STATE.cat ? 'primary' : 'ghost'} small`;
+    });
+    renderGuideResults();
+  });
+}
+
 const VIEWS = {
   dashboard: { html: viewDashboard, after: dashboardAfter },
   office: { html: officeHtml, after: officeAfter, live: () => officeLive() },
@@ -4258,6 +4500,7 @@ const VIEWS = {
   schedules: { html: viewSchedules, after: schedulesAfter },
   connectors: { html: viewConnectors, after: connectorsAfter },
   store: { html: viewStore, after: storeAfter },
+  guide: { html: viewGuide, after: guideAfter },
   settings: { html: viewSettings },
 };
 
