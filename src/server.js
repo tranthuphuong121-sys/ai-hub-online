@@ -21,6 +21,9 @@ import * as ZP from './zalo-personal.js';
 import * as ZPOLL from './zalo-polls.js';
 import * as DAILY_SHEETS from './daily-sheets.js';
 import * as SK from './skills.js';
+import * as DEPT from './departments.js';
+import * as ROUTER from './model-router.js';
+import * as CEO from './ceo.js';
 import * as SCHED from './schedules.js';
 import * as STARTUP from './startup.js';
 import * as QUOTA from './quota.js';
@@ -228,6 +231,14 @@ const routes = [
     return agentView(R.getAgent(m[1]));
   }],
   ['POST', /^\/api\/agents\/([\w-]+)\/detect$/, async (req, m) => agentView(await R.detectAgent(m[1]))],
+  ['GET', /^\/api\/company\/departments$/, () => ({ departments: DEPT.listDepartments() })],
+  ['POST', /^\/api\/company\/departments$/, (req, m, body) => DEPT.saveDepartment(body || {})],
+  ['DELETE', /^\/api\/company\/departments\/([^/]+)$/, (req, m) => DEPT.deleteDepartment(m[1])],
+  ['POST', /^\/api\/company\/roles$/, (req, m, body) => DEPT.saveRole(body || {})],
+  ['DELETE', /^\/api\/company\/roles\/([^/]+)$/, (req, m) => DEPT.deleteRole(m[1])],
+  ['POST', /^\/api\/ceo\/analyze$/, (req, m, body) => CEO.analyzeRequest(body?.goal, body || {})],
+  ['POST', /^\/api\/ceo\/route$/, (req, m, body) => ROUTER.routeAgent(body || {})],
+  ['POST', /^\/api\/skills\/inspect$/, (req, m, body) => SK.inspectSkillSafety(body?.content || '')],
   ['POST', /^\/api\/agents\/([\w-]+)\/test$/, async (req, m) => agentView(await R.testAgent(m[1]))],
   ['PUT', /^\/api\/agents\/([\w-]+)\/scores$/, (req, m, body) => { R.setScores(m[1], body.scores || {}); return agentView(R.getAgent(m[1])); }],
 

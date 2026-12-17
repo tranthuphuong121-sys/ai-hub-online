@@ -2745,7 +2745,11 @@ function quotaOverviewChartHtml(ov) {
 
 async function viewAgents() {
   if (AGENTS.some((a) => a.login?.status === 'running')) setTimeout(watchLogins, 0);
-  const ov = await api('GET', '/api/quota/overview').catch(() => null);
+  const [ov, comp] = await Promise.all([
+    api('GET', '/api/quota/overview').catch(() => null),
+    api('GET', '/api/company/departments').catch(() => ({ departments: [] })),
+  ]);
+  const depts = comp?.departments || [];
   const skills = Object.entries(META.skills);
   const color = (s) => `background:hsla(${Math.round((s / 100) * 130)},55%,48%,${0.12 + Math.abs(s - 50) / 130})`;
   const rankAgent = (a) => (a.status === 'connected' ? 0 : a.kind === 'manual' ? 1 : a.status === 'installed' ? 2 : 3);
@@ -2766,6 +2770,29 @@ async function viewAgents() {
   <div class="card tablewrap" style="margin-top:14px"><h2>Điểm năng lực theo lĩnh vực</h2><p class="small muted">Bấm vào ô để chỉnh tay (được ghi nhật ký). Số nhỏ = số mẫu thực tế.</p>
     <table class="heat"><tr><th>Năng lực</th>${orderedAgents.map((a) => `<th>${esc(a.name)}</th>`).join('')}</tr>
     ${skills.map(([k, label]) => `<tr><td>${esc(label)}</td>${orderedAgents.map((a) => { const c = a.scores[k] || { score: 50, samples: 0 }; return `<td class="s" style="${color(c.score)}" data-act="score" data-id="${a.id}" data-skill="${k}">${Math.round(c.score)}<sub class="muted"> ${c.samples}</sub></td>`; }).join('')}</tr>`).join('')}</table></div>
+  <div class="card" style="margin-top:14px">
+    <div class="row spread" style="gap:8px;flex-wrap:wrap">
+      <div><h2 style="margin:0">Công ty AI – Mây CEO &amp; Phòng ban chuyên môn</h2><p class="small muted" style="margin:4px 0">Tổ chức nhân sự theo 5 phòng ban. Mây CEO tự phân tích yêu cầu: việc đơn giản chỉ giao 1 người, việc phức tạp mới phối hợp nhiều phòng ban và kiểm tra chéo.</p></div>
+      <div class="row" style="gap:6px"><button type="button" class="small" data-act="dept-add">+ Phòng ban</button><button type="button" class="small primary" data-act="ceo-test">👑 Hỏi Mây CEO phân công</button></div>
+    </div>
+    <div id="ceo-plan-box" style="margin:8px 0"></div>
+    <div style="display:grid;gap:10px;margin-top:8px">${depts.map((d) => `<details open style="border:1px solid var(--line);border-radius:10px;padding:10px">
+      <summary class="row spread" style="cursor:pointer;gap:8px">
+        <span><b>${esc(d.icon)} ${esc(d.name)}</b> <span class="small muted">(${d.roles.length} nhân sự) — ${esc(d.description)}</span></span>
+        <span class="row" style="gap:6px"><button type="button" class="small" data-act="role-add" data-dept="${esc(d.id)}">+ Nhân sự</button>${d.id !== 'dept_exec' ? `<button type="button" class="small danger" data-act="dept-del" data-id="${esc(d.id)}">Xóa</button>` : ''}</span>
+      </summary>
+      <div class="grid" style="margin-top:8px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px">${d.roles.map((r) => {
+        const linked = AGENTS.find((a) => a.id === r.agentId);
+        return `<div style="padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg2)">
+          <div class="row spread"><b>${esc(r.name)}</b><span class="small muted">${esc(r.title)}</span></div>
+          <div class="small muted" style="margin:4px 0">${esc(r.personality)}</div>
+          <div class="small">AI phụ trách: <b>${esc(linked ? linked.name : 'Tự động theo Model Router')}</b></div>
+          ${r.skills?.length ? `<div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${r.skills.map((s) => `<span class="pill info">${esc(s)}</span>`).join('')}</div>` : ''}
+          <div class="row" style="gap:6px;margin-top:6px"><button type="button" class="small" data-act="role-assign" data-id="${esc(r.id)}" data-dept="${esc(d.id)}" data-agent="${esc(r.agentId)}">Đổi AI phụ trách</button>${r.id !== 'role_ceo' ? `<button type="button" class="small danger" data-act="role-del" data-id="${esc(r.id)}">Xóa</button>` : ''}</div>
+        </div>`;
+      }).join('')}</div>
+    </details>`).join('')}</div>
+  </div>
   <div class="card"><h2>Thêm AI mới</h2><p class="small muted">Văn phòng tự mở rộng chỗ ngồi khi có thêm AI.</p><form id="adda" class="grid" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;align-items:end">
     <div><label>Tên hiển thị</label><input name="name" required></div>
     <div><label>Phương thức kết nối</label><select name="provider">${Object.entries(META.providers).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}</select></div>
@@ -4446,6 +4473,45 @@ function bindCommon() {
     if (a === 'zowner') act(el, () => api('POST', '/api/connectors/zalo/owner', { chatId: id, owner: !!el.dataset.v }), 'Đã cập nhật');
     if (a === 'clink') act(el, async () => { const r = await api('POST', '/api/connectors/composio/link', { toolkit: id }); if (r.url) window.open(r.url, '_blank', 'noopener'); }, 'Đã mở trang đăng nhập Google của Composio — quay lại và tải lại trang sau khi xong', false);
     if (a === 'logout') { store.set('aihub_token', ''); location.reload(); }
+    if (a === 'dept-add') {
+      const name = prompt('Tên phòng ban mới (vd: Phòng Pháp chế):');
+      if (name && name.trim()) {
+        const description = prompt('Mô tả chức năng phòng ban:', '') || '';
+        act(el, () => api('POST', '/api/company/departments', { name: name.trim(), description }), 'Đã thêm phòng ban mới');
+      }
+    }
+    if (a === 'dept-del') { if (confirm('Xóa phòng ban này và toàn bộ nhân sự bên trong?')) act(el, () => api('DELETE', `/api/company/departments/${id}`), 'Đã xóa phòng ban'); }
+    if (a === 'role-add') {
+      const name = prompt('Tên nhân sự mới:');
+      if (name && name.trim()) {
+        const title = prompt('Chức danh:', name.trim()) || name.trim();
+        const personality = prompt('Tính cách & nguyên tắc làm việc:', '') || '';
+        act(el, () => api('POST', '/api/company/roles', { departmentId: el.dataset.dept, name: name.trim(), title, personality }), 'Đã thêm nhân sự mới');
+      }
+    }
+    if (a === 'role-del') { if (confirm('Xóa nhân sự này?')) act(el, () => api('DELETE', `/api/company/roles/${id}`), 'Đã xóa nhân sự'); }
+    if (a === 'role-assign') {
+      const listTxt = AGENTS.map((ag) => `${ag.id}: ${ag.name}`).join('\n');
+      const agentId = prompt(`Nhập mã AI phụ trách (để trống = Tự động theo Model Router):\n${listTxt}`, el.dataset.agent || '');
+      if (agentId !== null) {
+        const cur = await api('GET', '/api/company/departments').then((r) => r.departments.flatMap((d) => d.roles).find((x) => x.id === id));
+        if (cur) act(el, () => api('POST', '/api/company/roles', { ...cur, agentId: agentId.trim() }), 'Đã cập nhật AI phụ trách');
+      }
+    }
+    if (a === 'ceo-test') {
+      const goal = prompt('Nhập yêu cầu để Mây CEO phân tích và phân công phòng ban:');
+      if (goal && goal.trim()) {
+        const plan = await api('POST', '/api/ceo/analyze', { goal: goal.trim() });
+        const box = $('#ceo-plan-box');
+        if (box) {
+          box.innerHTML = `<div class="card" style="box-shadow:none;background:var(--bg2)">
+            <div><b>👑 Mây CEO đánh giá (${esc(plan.complexity)}):</b> ${esc(plan.strategy)}</div>
+            <div class="small muted" style="margin:4px 0">Ước tính chi phí API: $${plan.totalEstimatedCostUsd.toFixed(3)}${plan.matchedSkills.length ? ` · Kỹ năng kích hoạt: ${plan.matchedSkills.map((s) => esc(s.name)).join(', ')}` : ''}</div>
+            <ol class="small" style="margin:6px 0 0;padding-left:20px">${plan.tasks.map((t) => `<li><b>${esc(t.roleName)}</b> (${esc(t.roleTitle)}) → AI: <b>${esc(t.agentName)}</b> <span class="muted">[${esc(t.mode)}] · ${esc(t.routeReason)}</span></li>`).join('')}</ol>
+          </div>`;
+        }
+      }
+    }
   };
   document.addEventListener('change', (e) => {
     if (e.target?.id === 'inbox-pick-all') {

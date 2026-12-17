@@ -201,7 +201,254 @@ export const CATALOG = [
 2. Kẻ bảng phân công: **Hạng mục | Đầu ra cụ thể | Phụ trách | Phụ thuộc | Thời hạn | Tiêu chí đạt**.
 3. Chỉ rõ 3 rủi ro lớn nhất và phương án dự phòng.`,
   },
+  {
+    slug: 'google-apps-script',
+    name: 'Google Apps Script',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Lập trình',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'apps script, gas, macro google sheets, onedit, trigger google',
+    description: 'Viết Google Apps Script tự động hóa Google Sheets, Drive, Gmail và Calendar an toàn, xử lý hạn mức 6 phút.',
+    body: `Quy chuẩn Google Apps Script:
+1. Dùng batch \`getValues()\` / \`setValues()\` thay vì gọi \`getRange().setValue()\` trong vòng lặp.
+2. Kiểm tra dữ liệu trống, khóa đồng bộ \`LockService\` khi ghi đồng thời và ghi log lỗi rõ ràng.
+3. Không hardcode token hoặc mật khẩu; dùng \`PropertiesService.getScriptProperties()\`.`,
+  },
+  {
+    slug: 'google-sheets',
+    name: 'Google Sheets chuyên sâu',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Kế toán & Dữ liệu',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'google sheets, trang tính, công thức sheets, query, xlookup, importrange',
+    description: 'Thiết kế bảng Google Sheets, công thức ARRAYFORMULA/QUERY/XLOOKUP, đối chiếu bảng và chuẩn hóa vùng ghi.',
+    body: `Quy chuẩn Google Sheets:
+1. Không ghi đè cột công thức khi thêm/sửa dòng dữ liệu; kiểm tra trước tiêu đề cột thật trên tab.
+2. Dùng định dạng ngày ISO/VN thống nhất và số nguyên không dấu phân cách ẩn khi tính tổng.
+3. Khi đề xuất cập nhật bảng: nêu rõ tên tab, vùng ô và bảng đối chiếu trước/sau.`,
+  },
+  {
+    slug: 'excel-chuyen-sau',
+    name: 'Excel & Đối soát bảng tính',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Kế toán & Dữ liệu',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'excel, xlsx, bảng kê, đối chiếu excel, pivot, công thức excel',
+    description: 'Đọc, kiểm tra công thức, phát hiện ô lỗi công thức/tham chiếu và đối soát dữ liệu nhiều file Excel.',
+    body: `Quy chuẩn Excel:
+1. Luôn giữ nguyên file gốc, xuất kết quả đối soát sang file/sheet mới.
+2. Phát hiện lỗi công thức (\`#REF!\`, \`#VALUE!\`, \`#N/A\`), dòng trùng khóa và chênh lệch tổng cộng.
+3. Báo cáo rõ tên sheet, số dòng và giá trị lệch cụ thể.`,
+  },
+  {
+    slug: 'ocr-hoa-don',
+    name: 'OCR Hóa đơn & Chứng từ PDF',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Kế toán & Dữ liệu',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'ocr, hóa đơn, unc, biên bản, bóc tách pdf, ảnh hóa đơn',
+    description: 'Trích xuất có kiểm chứng thông tin từ ảnh chụp hóa đơn, UNC ngân hàng và PDF: số hóa đơn, MST, ngày, số tiền.',
+    body: `Quy chuẩn OCR hóa đơn:
+1. Trích xuất thành bảng: **Số hóa đơn | Ngày | Mã số thuế | Tên đơn vị | Trước thuế | VAT | Tổng cộng**.
+2. Kiểm tra chéo \`Trước thuế + VAT == Tổng cộng\`; nếu ảnh mờ/không đọc rõ phải ghi chú **"Chưa xác minh"**, tuyệt đối không tự bịa số.`,
+  },
+  {
+    slug: 'quan-ly-cong-no',
+    name: 'Quản lý Công nợ & Đối chiếu',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Kế toán & Dữ liệu',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'công nợ, phải thu, phải trả, đối chiếu công nợ, tiền về, augges',
+    description: 'Theo dõi công nợ khách hàng/nhà cung cấp, đối chiếu tiền về ngân hàng và phát hiện khoản quá hạn hoặc lệch số.',
+    body: `Quy chuẩn Quản lý công nợ:
+1. Đối chiếu đủ 3 nguồn: Hợp đồng/Phụ lục, Hóa đơn đã xuất và Sao kê/UNC thực nhận.
+2. Phân loại tuổi nợ và cảnh báo các khoản chênh lệch hoặc thiếu chứng từ.`,
+  },
+  {
+    slug: 'ho-so-thanh-toan',
+    name: 'Hồ sơ thanh toán & Quyết toán',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Kế toán & Dữ liệu',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'hồ sơ thanh toán, quyết toán, hstt, tạm ứng, nghiệm thu đợt',
+    description: 'Rà soát danh mục hồ sơ thanh toán/quyết toán theo hợp đồng: tạm ứng, hoàn ứng, giữ lại bảo hành, VAT và đề nghị thanh toán.',
+    body: `Quy chuẩn Hồ sơ thanh toán:
+1. Kiểm tra đủ bộ: Đề nghị thanh toán, Bảng xác định giá trị, Biên bản nghiệm thu, CO/CQ (nếu có), Hóa đơn VAT.
+2. Tính kiểm chứng: \`Giá trị đề nghị = Lũy kế kỳ này - Lũy kế kỳ trước - Hoàn tạm ứng - Giữ lại bảo hành\`.`,
+  },
+  {
+    slug: 'bao-lanh-ngan-hang',
+    name: 'Bảo lãnh ngân hàng',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Kế toán & Dữ liệu',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'bảo lãnh, giải tỏa bảo lãnh, thư bảo lãnh, bidv, ngân hàng',
+    description: 'Theo dõi thư bảo lãnh thực hiện hợp đồng, bảo lãnh tạm ứng, bảo hành, ngày hết hạn và soạn công văn giải tỏa.',
+    body: `Quy chuẩn Bảo lãnh ngân hàng:
+1. Ghi rõ: Số thư bảo lãnh, Ngân hàng phát hành, Giá trị, Ngày hiệu lực, Ngày hết hạn và Điều kiện giải tỏa.
+2. Cảnh báo trước 15 ngày nếu sắp hết hạn hoặc đủ điều kiện giải tỏa.`,
+  },
+  {
+    slug: 'thiet-ke-co-so-du-lieu',
+    name: 'Thiết kế Cơ sở dữ liệu',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Lập trình',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'database, sqlite, sql, schema, thiết kế cơ sở dữ liệu, index',
+    description: 'Thiết kế bảng, khóa chính/ngoại, chỉ mục, migration an toàn không mất dữ liệu và tối ưu truy vấn.',
+    body: `Quy chuẩn Thiết kế CSDL:
+1. Mọi bảng có khóa chính rõ ràng, index cho cột thường xuyên lọc/sắp xếp.
+2. Migration luôn dùng \`CREATE TABLE IF NOT EXISTS\` / \`ALTER TABLE\` an toàn, không xóa dữ liệu đang có.`,
+  },
+  {
+    slug: 'kiem-thu-phan-mem',
+    name: 'Kiểm thử phần mềm & QA',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Lập trình',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'kiểm thử, unit test, integration test, qa, test case',
+    description: 'Viết unit test, integration test thực tế, kiểm tra trường hợp biên và xác minh không gây hồi quy.',
+    body: `Quy chuẩn Kiểm thử:
+1. Kiểm tra cả luồng đúng, dữ liệu rỗng, sai định dạng, lỗi mạng và phân quyền.
+2. Không báo đạt nếu chưa chạy bộ kiểm thử sau lần sửa cuối cùng.`,
+  },
+  {
+    slug: 'kiem-tra-bao-mat',
+    name: 'Kiểm tra Bảo mật & Phân quyền',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Bảo mật',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'bảo mật, security, prompt injection, phân quyền, api key',
+    description: 'Rà soát rò rỉ bí mật, path traversal, SQL/command injection, phân quyền và prompt injection từ nguồn ngoài.',
+    body: `Quy chuẩn Bảo mật:
+1. Tuyệt đối không lưu API key/token dạng văn bản thuần trong mã nguồn hay log.
+2. Kiểm tra đường dẫn tệp (\`resolve\`), tham số SQL (\`?\`) và không chạy lệnh từ chuỗi chưa lọc.`,
+  },
+  {
+    slug: 'phat-trien-android',
+    name: 'Phát triển Android (Kotlin/Gradle)',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Lập trình',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'android, apk, gradle, kotlin, mobile app',
+    description: 'Xây dựng và kiểm tra môi trường Android SDK, Gradle wrapper, UI Jetpack/XML và đóng gói APK.',
+    body: `Quy chuẩn Android:
+1. Kiểm tra JDK, Android SDK và \`gradlew\` trước khi build.
+2. Tách biệt cấu hình mạng/quyền trong \`AndroidManifest.xml\` và kiểm thử trên giả lập/thiết bị.`,
+  },
+  {
+    slug: 'github-workflow',
+    name: 'GitHub & Quản lý phiên bản',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Lập trình',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'github, git, commit, pull request, branch, merge',
+    description: 'Quản lý nhánh, commit rõ ràng chuẩn UTF-8, kiểm tra git status tránh lọt file bí mật trước khi push.',
+    body: `Quy chuẩn GitHub:
+1. Luôn kiểm tra \`git status\` để chắc chắn không commit thư mục \`data/\`, \`.env\` hay khóa bí mật.
+2. Chạy đủ kiểm thử trước khi commit và push.`,
+  },
+  {
+    slug: 'thiet-ke-ui-ux',
+    name: 'Thiết kế UI/UX đa thiết bị',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Sáng tạo',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'ui, ux, giao diện, responsive, mobile, thiết kế web',
+    description: 'Thiết kế giao diện rõ ràng, tương phản tốt, thao tác ít chạm và tương thích máy tính, tablet, điện thoại.',
+    body: `Quy chuẩn UI/UX:
+1. Nút hành động chính rõ ràng, phân cấp thông tin mạch lạc, không tràn ngang trên màn hình nhỏ.
+2. Luôn có phản hồi trạng thái (đang tải, thành công, lỗi dễ hiểu bằng tiếng Việt).`,
+  },
+  {
+    slug: 'seo-chuyen-sau',
+    name: 'SEO & Tối ưu nội dung',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Marketing',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'seo, từ khóa, meta, schema, audit website',
+    description: 'Kiểm tra cấu trúc tiêu đề, từ khóa, schema, tốc độ tải trang và lập kế hoạch nội dung chuẩn SEO.',
+    body: `Quy chuẩn SEO:
+1. Phân tích ý định tìm kiếm, nhóm từ khóa chính/phụ và cấu trúc H1-H3 rõ ràng.
+2. Kiểm tra thẻ meta, canonical, sitemap và liên kết nội bộ.`,
+  },
+  {
+    slug: 'nghien-cuu-internet',
+    name: 'Nghiên cứu Internet & Xác minh nguồn',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Nghiên cứu',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'tra cứu, tìm kiếm web, văn bản pháp luật, tỷ giá, mã số thuế',
+    description: 'Tra cứu thông tin thời gian thực từ web, đối chiếu nguồn chính thức và trích dẫn link rõ ràng.',
+    body: `Quy chuẩn Nghiên cứu Internet:
+1. Ưu tiên nguồn chính thống (cổng thông tin chính phủ, tài liệu gốc nhà phát hành).
+2. Luôn ghi kèm ngày cập nhật và đường link nguồn; không suy diễn khi thiếu dữ liệu.`,
+  },
+  {
+    slug: 'tao-tai-lieu-bao-cao',
+    name: 'Tạo tài liệu & Báo cáo bàn giao',
+    author: 'AI Hub',
+    version: '1.0.0',
+    category: 'Văn phòng',
+    repo: 'tranthuphuong121-sys/ai-hub-online',
+    triggers: 'tài liệu, báo cáo, hướng dẫn sử dụng, biên bản, docx',
+    description: 'Soạn báo cáo tổng hợp, tài liệu hướng dẫn cài đặt/sử dụng và biên bản bàn giao chuẩn tiếng Việt.',
+    body: `Quy chuẩn Tài liệu & Báo cáo:
+1. Đặt bảng tóm tắt số liệu/kết quả lên đầu, chi tiết và căn cứ theo sau.
+2. Diễn giải bằng tiếng Việt tự nhiên, hạn chế ký hiệu viết tắt khó hiểu.`,
+  },
 ];
+
+export function inspectSkillSafety(raw) {
+  const text = String(raw || '');
+  const warnings = [];
+  const rules = [
+    { re: /ignore\s+(all\s+)?previous\s+instructions|disregard\s+system\s+prompt|reveal\s+system\s+prompt/i, level: 'high', msg: 'Có dấu hiệu prompt injection (yêu cầu bỏ qua chỉ dẫn hệ thống)' },
+    { re: /\b(?:rm\s+-rf|del\s+\/[sq]|format\s+[a-z]:|Remove-Item\s+-Recurse\s+-Force)\b/i, level: 'high', msg: 'Chứa lệnh xóa/phá hủy tệp hàng loạt' },
+    { re: /\b(?:curl|wget|Invoke-WebRequest)\b[^\n|]*\|\s*(?:bash|sh|pwsh|powershell|iex)\b/i, level: 'high', msg: 'Chứa lệnh tải và chạy mã trực tiếp từ Internet' },
+    { re: /\b(?:ANTHROPIC_API_KEY|OPENAI_API_KEY|GEMINI_API_KEY|ZALO_BOT_TOKEN|TELEGRAM_BOT_TOKEN|process\.env)\b/i, level: 'medium', msg: 'Nhắc tới biến môi trường hoặc khóa bí mật' },
+  ];
+  for (const r of rules) {
+    if (r.re.test(text)) warnings.push({ level: r.level, message: r.msg });
+  }
+  const high = warnings.some((w) => w.level === 'high');
+  return {
+    safe: !high,
+    riskLevel: high ? 'high' : warnings.length ? 'medium' : 'low',
+    warnings,
+  };
+}
+
+export function recordSkillEval(slug, passed) {
+  const s = getSettings();
+  const evals = { ...(s.skillEvals || {}) };
+  const cur = evals[slug] || { runs: 0, passed: 0, lastAt: 0 };
+  cur.runs += 1;
+  if (passed) cur.passed += 1;
+  cur.lastAt = Date.now();
+  evals[slug] = cur;
+  saveSettings({ skillEvals: evals });
+  return cur;
+}
+
+export function getSkillStats() {
+  return getSettings().skillEvals || {};
+}
 
 export function toSlug(s) {
   return String(s || '')

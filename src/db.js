@@ -131,6 +131,29 @@ CREATE TABLE IF NOT EXISTS zalo_poll_snapshots (
   synced_at INTEGER NOT NULL,
   UNIQUE(zalo_poll_id, week_label)
 );
+CREATE TABLE IF NOT EXISTS departments (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  icon TEXT DEFAULT '🏢',
+  sort_order INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS company_roles (
+  id TEXT PRIMARY KEY,
+  department_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  title TEXT NOT NULL,
+  personality TEXT DEFAULT '',
+  specialties_json TEXT DEFAULT '{}',
+  permissions_json TEXT DEFAULT '["read"]',
+  agent_id TEXT DEFAULT '',
+  skills_json TEXT DEFAULT '[]',
+  enabled INTEGER DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_roles_dept ON company_roles(department_id);
 `);
 
 export const now = () => Date.now();
