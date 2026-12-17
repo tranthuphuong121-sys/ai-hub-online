@@ -204,8 +204,8 @@ const routes = [
   }],
   ['POST', /^\/api\/agents\/([\w-]+)\/login$/, (req, m) => {
     const a = R.getAgent(m[1]);
-    if (!a?.config?.profile) throw new Error('Tài khoản mặc định đăng nhập bằng tệp Dang-nhap-*.cmd; nút này dành cho tài khoản thêm');
-    audit(null, null, 'user', 'agent.login', { id: a.id });
+    if (!a) throw new Error('Không tìm thấy AI này');
+    audit(null, null, 'user', 'agent.login', { id: a.id, profile: !!a.config?.profile });
     return startLogin(a, async (status) => { if (status === 'done') { await R.detectAgent(a.id); await R.testAgent(a.id); } });
   }],
   ['GET', /^\/api\/agents\/([\w-]+)\/login$/, (req, m) => loginStatus(m[1])],

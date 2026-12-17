@@ -2599,14 +2599,20 @@ function accountLine(a) {
 // Nhiều tài khoản: nút thêm tài khoản (trên AI mặc định) và khung đăng nhập (trên tài khoản thêm).
 function accountTools(a) {
   if (!a.multiAccount) return '';
-  if (!a.config?.profile) return `<button data-act="add-account" data-id="${a.id}" title="Thêm một tài khoản ${esc(a.name)} khác để chạy song song và dự phòng khi hết hạn mức">+ Thêm tài khoản</button>`;
+  const isProfile = !!a.config?.profile;
   const l = a.login || {};
   if (l.status === 'running') return `<div class="card" style="margin-top:8px;padding:10px;width:100%"><b class="small">Đang chờ bạn đăng nhập…</b>
-    <ol class="small" style="margin:6px 0 6px 18px;padding:0"><li>Trình duyệt sẽ tự mở trang đăng nhập. Nếu nó tự vào <b>tài khoản cũ</b>: chép đường link dưới đây, mở <b>cửa sổ ẩn danh</b> (Ctrl+Shift+N) rồi dán vào.</li><li>Đăng nhập bằng <b>tài khoản khác</b> và bấm cho phép (Authorize/Continue).</li><li>Xong thì quay lại đây — Hub tự kiểm tra kết nối.</li></ol>
+    <ol class="small" style="margin:6px 0 6px 18px;padding:0">${isProfile
+      ? '<li>Trình duyệt sẽ tự mở trang đăng nhập. Nếu nó tự vào <b>tài khoản cũ</b>: chép đường link dưới đây, mở <b>cửa sổ ẩn danh</b> (Ctrl+Shift+N) rồi dán vào.</li><li>Đăng nhập bằng <b>tài khoản khác</b> và bấm cho phép (Authorize/Continue).</li>'
+      : '<li>Trình duyệt sẽ tự mở trang đăng nhập (hoặc bấm <b>Chép link</b> bên dưới để mở thủ công).</li><li>Đăng nhập tài khoản của bạn và bấm cho phép (Authorize/Continue).</li>'}<li>Xong thì quay lại đây — Hub tự kiểm tra kết nối.</li></ol>
     ${l.url ? `<div class="row" style="flex-wrap:nowrap"><input class="mono" readonly value="${esc(l.url)}" style="flex:1"><button data-act="copy-login" data-url="${esc(l.url)}">Chép link</button></div>` : '<div class="small muted">Đang lấy đường link…</div>'}
     <div class="row" style="margin-top:6px;flex-wrap:nowrap"><input data-code="${a.id}" placeholder="Nếu trang web hiện mã, dán mã vào đây" style="flex:1"><button data-act="login-code" data-id="${a.id}">Gửi mã</button></div>
     <div class="row" style="margin-top:6px"><button data-act="cancel-login" data-id="${a.id}">Hủy</button></div></div>`;
   const msg = l.status === 'failed' ? '<span class="small" style="color:var(--warn)">Lần đăng nhập trước không thành công.</span>' : l.status === 'done' ? '<span class="small">Đã đăng nhập xong.</span>' : '';
+  if (!isProfile) {
+    const needRelogin = !a.usable || a.status === 'error' || a.status === 'installed' || !a.account?.loggedIn;
+    return `${needRelogin ? `<button class="primary" data-act="login" data-id="${a.id}">Đăng nhập lại</button>` : `<button data-act="login" data-id="${a.id}">Đăng nhập lại</button>`}<button data-act="add-account" data-id="${a.id}" title="Thêm một tài khoản ${esc(a.name)} khác để chạy song song và dự phòng khi hết hạn mức">+ Thêm tài khoản</button>${msg}`;
+  }
   return `<button data-act="login" data-id="${a.id}">${a.account?.loggedIn ? 'Đăng nhập lại' : 'Đăng nhập tài khoản này'}</button>${msg}`;
 }
 let loginPoll = null;
