@@ -15,6 +15,7 @@ import { workspace, readContext, readSnapshot, snapshotContext, replaceText } fr
 import { classify, pickTopics, primaryTopic, topicsOf, isTopic } from './chat-topics.js';
 import * as ZP from './zalo-personal.js';
 import * as ZPOLL from './zalo-polls.js';
+import * as CEO from './ceo.js';
 import * as INT from './integrations.js';
 import * as QUOTA from './quota.js';
 import * as WEB from './web-search.js';
@@ -398,6 +399,16 @@ export function recentScheduleReportsContext(channel, text = '', turn = {}) {
 
 async function generalChat(text, turn, context, edit, channel = 'general') {
   const ids = new Set(Array.from(text.matchAll(/(?:^|\s)@([\w-]+)/g), (m) => m[1].toLowerCase()));
+  if (ids.has('ceo')) {
+    const cleanGoal = text.replace(/(?:^|\s)@ceo\b/gi, '').trim() || text;
+    try {
+      const runRes = await CEO.executeByCeo(cleanGoal, { allowApi: true });
+      post(channel, 'ceo', `👑 **Mây CEO (${runRes.complexity})** — ${runRes.plan?.strategy || ''}\n\n${runRes.summary}`, { ...turn, agentId: 'ceo' });
+    } catch (e) {
+      post(channel, 'system', `Mây CEO gặp lỗi: ${e.message}`, turn);
+    }
+    return;
+  }
   const mentioned = turn.agentId ? [getAgent(turn.agentId)] : listAgents().filter((a) => ids.has(a.id.toLowerCase()));
   const canAnswer = (agent) => agent.kind !== 'api' && isUsable(agent);
   let targets = mentioned.filter(canAnswer);

@@ -154,6 +154,33 @@ CREATE TABLE IF NOT EXISTS company_roles (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_roles_dept ON company_roles(department_id);
+CREATE TABLE IF NOT EXISTS ceo_runs (
+  id TEXT PRIMARY KEY,
+  goal TEXT NOT NULL,
+  complexity TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running',
+  plan_json TEXT NOT NULL,
+  summary TEXT DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS task_checkpoints (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  step INTEGER NOT NULL,
+  role_id TEXT NOT NULL,
+  role_name TEXT NOT NULL,
+  agent_id TEXT DEFAULT '',
+  mode TEXT DEFAULT 'single',
+  status TEXT NOT NULL DEFAULT 'pending',
+  input_context TEXT DEFAULT '',
+  output_text TEXT DEFAULT '',
+  error TEXT DEFAULT '',
+  fallback_from TEXT DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_ckpt_run ON task_checkpoints(run_id, step);
 `);
 
 export const now = () => Date.now();

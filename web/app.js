@@ -4501,16 +4501,42 @@ function bindCommon() {
     if (a === 'ceo-test') {
       const goal = prompt('Nhập yêu cầu để Mây CEO phân tích và phân công phòng ban:');
       if (goal && goal.trim()) {
+        window.LAST_CEO_GOAL = goal.trim();
         const plan = await api('POST', '/api/ceo/analyze', { goal: goal.trim() });
         const box = $('#ceo-plan-box');
         if (box) {
           box.innerHTML = `<div class="card" style="box-shadow:none;background:var(--bg2)">
-            <div><b>👑 Mây CEO đánh giá (${esc(plan.complexity)}):</b> ${esc(plan.strategy)}</div>
+            <div class="row spread" style="gap:8px;flex-wrap:wrap">
+              <b>👑 Mây CEO đánh giá (${esc(plan.complexity)}): ${esc(plan.strategy)}</b>
+              <button type="button" class="small primary" data-act="ceo-exec">▶ Giao Mây CEO thực thi ngay</button>
+            </div>
             <div class="small muted" style="margin:4px 0">Ước tính chi phí API: $${plan.totalEstimatedCostUsd.toFixed(3)}${plan.matchedSkills.length ? ` · Kỹ năng kích hoạt: ${plan.matchedSkills.map((s) => esc(s.name)).join(', ')}` : ''}</div>
             <ol class="small" style="margin:6px 0 0;padding-left:20px">${plan.tasks.map((t) => `<li><b>${esc(t.roleName)}</b> (${esc(t.roleTitle)}) → AI: <b>${esc(t.agentName)}</b> <span class="muted">[${esc(t.mode)}] · ${esc(t.routeReason)}</span></li>`).join('')}</ol>
           </div>`;
         }
       }
+    }
+    if (a === 'ceo-exec' && window.LAST_CEO_GOAL) {
+      const box = $('#ceo-plan-box');
+      if (box) box.innerHTML = '<div class="card" style="box-shadow:none">⏳ Mây CEO đang điều phối các phòng ban thực hiện (tuần tự / song song + lưu checkpoint)…</div>';
+      try {
+        const res = await api('POST', '/api/ceo/execute', { goal: window.LAST_CEO_GOAL });
+        if (box) {
+          box.innerHTML = `<div class="card" style="box-shadow:none;background:var(--bg2)">
+            <div class="row spread"><b>👑 Kết quả Mây CEO (${esc(res.status === 'done' ? 'Hoàn thành' : 'Còn bước lỗi')})</b>${res.status !== 'done' ? `<button type="button" class="small primary" data-act="ceo-resume" data-id="${esc(res.id)}">▶ Chạy tiếp từ checkpoint</button>` : ''}</div>
+            <div style="margin-top:6px;display:grid;gap:6px">${(res.checkpoints || []).map((c) => `<div class="small" style="padding:6px 8px;border:1px solid var(--line);border-radius:6px">
+              <b>Bước ${c.step} · ${esc(c.roleName)}</b> · ${c.status === 'done' ? '<span class="pill ok">Đạt</span>' : '<span class="pill bad">Lỗi</span>'}${c.fallbackFrom ? ` · <span class="muted">Dự phòng từ ${esc(c.fallbackFrom)}</span>` : ''}
+              <div style="white-space:pre-wrap;margin-top:4px">${esc(c.status === 'done' ? c.outputText : c.error)}</div>
+            </div>`).join('')}</div>
+          </div>`;
+        }
+      } catch (e) { toast(`Lỗi thực thi: ${e.message}`); }
+    }
+    if (a === 'ceo-resume') {
+      act(el, async () => {
+        const res = await api('POST', `/api/ceo/runs/${id}/resume`, {});
+        toast(`Đã chạy tiếp xong (${res.status === 'done' ? 'Hoàn thành' : 'Còn bước lỗi'})`);
+      });
     }
   };
   document.addEventListener('change', (e) => {
