@@ -4,6 +4,8 @@ import { listAgents, isUsable } from './registry.js';
 import * as LIVE from './live.js';
 import { lastMessages } from './chat.js';
 import * as DEPT from './departments.js';
+import * as SEC from './security.js';
+import * as QA from './qa.js';
 
 export const ROOMS = {
   director: 'Phòng giám đốc', meeting: 'Phòng họp', debate: 'Phòng tranh luận', coding: 'Phòng lập trình', creative: 'Phòng sáng tạo',
@@ -99,6 +101,11 @@ export function snapshot() {
       pendingTasks: get("SELECT COUNT(*) n FROM tasks WHERE status NOT IN ('done','cancelled','failed')").n,
       failedTasks: get("SELECT COUNT(*) n FROM tasks WHERE status = 'failed'").n,
       totalCostUsd: Number((get('SELECT COALESCE(SUM(cost_usd), 0) c FROM runs').c || 0).toFixed(4)),
+    },
+    security: {
+      budget: SEC.getBudgetConfig(),
+      todaySpendUsd: SEC.getTodaySpendUsd(),
+      snapshots: QA.listSnapshots().slice(0, 5),
     },
   };
 }

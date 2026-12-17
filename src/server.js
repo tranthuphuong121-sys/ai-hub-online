@@ -34,6 +34,8 @@ import * as FW from './folder-watch.js';
 import * as OLLAMA from './ollama-tools.js';
 import * as REMOTE from './remote.js';
 import * as TOOL_REG from './tool-registry.js';
+import * as SEC from './security.js';
+import * as QA from './qa.js';
 import * as AUGGES from './augges.js';
 import * as TOOLS from './tools-suite.js';
 import * as DNOTIFY from './desktop-notify.js';
@@ -244,6 +246,20 @@ const routes = [
   ['POST', /^\/api\/ceo\/route$/, (req, m, body) => ROUTER.routeAgent(body || {})],
   ['GET', /^\/api\/tool-registry$/, () => ({ tools: TOOL_REG.listTools(), executions: TOOL_REG.listToolExecutions(30) })],
   ['POST', /^\/api\/tool-registry\/execute$/, (req, m, body) => TOOL_REG.executeTool(body?.toolId, body?.args || {}, { agentId: body?.agentId || 'user', runId: body?.runId || '' })],
+  ['GET', /^\/api\/security\/status$/, () => ({
+    budget: SEC.getBudgetConfig(),
+    todaySpendUsd: SEC.getTodaySpendUsd(),
+    snapshots: QA.listSnapshots(),
+    events: QA.getRecentQaEvents(20),
+  })],
+  ['PUT', /^\/api\/security\/budget$/, (req, m, body) => SEC.setBudgetConfig(body || {})],
+  ['POST', /^\/api\/security\/scan$/, (req, m, body) => ({
+    injection: SEC.scanPromptInjection(body?.text || '', body?.source || 'api'),
+    secrets: SEC.scanSensitiveData(body?.text || ''),
+  })],
+  ['POST', /^\/api\/qa\/accounting-check$/, (req, m, body) => SEC.verifyAccountingNumbers(body?.records || [], body || {})],
+  ['POST', /^\/api\/security\/snapshots$/, (req, m, body) => QA.createSnapshot(body?.label || 'manual')],
+  ['POST', /^\/api\/security\/rollback$/, (req, m, body) => QA.rollbackSnapshot(body?.file)],
   ['POST', /^\/api\/skills\/inspect$/, (req, m, body) => SK.inspectSkillSafety(body?.content || '')],
   ['POST', /^\/api\/agents\/([\w-]+)\/test$/, async (req, m) => agentView(await R.testAgent(m[1]))],
   ['PUT', /^\/api\/agents\/([\w-]+)\/scores$/, (req, m, body) => { R.setScores(m[1], body.scores || {}); return agentView(R.getAgent(m[1])); }],

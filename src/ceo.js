@@ -7,6 +7,8 @@ import { PROVIDERS } from './providers.js';
 import { getAgent, isUsable } from './registry.js';
 import { getSkill, listSkills } from './skills.js';
 import { executeTool } from './tool-registry.js';
+import * as SEC from './security.js';
+import * as QA from './qa.js';
 
 const normVi = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
 
@@ -249,6 +251,14 @@ async function runPhases(runId, goal, opts = {}) {
     await Promise.all(parallels.map((ck) => invokeAgentWithFailover(goal, ck, baseOutputs, opts)));
   }
   for (const ck of reviews) {
+    const authorIds = all("SELECT DISTINCT agent_id FROM task_checkpoints WHERE run_id = ? AND mode != 'review' AND agent_id != ''", runId).map((r) => r.agent_id);
+    if (authorIds.includes(ck.agentId)) {
+      const { agent: ind } = QA.pickIndependentReviewer(authorIds);
+      if (ind && ind.id !== ck.agentId) {
+        ck.agentId = ind.id;
+        run('UPDATE task_checkpoints SET agent_id = ?, updated_at = ? WHERE id = ?', ind.id, now(), ck.id);
+      }
+    }
     await invokeAgentWithFailover(goal, ck, doneOutputs(), opts);
   }
 
@@ -266,7 +276,19 @@ async function runPhases(runId, goal, opts = {}) {
 }
 
 export async function executeByCeo(goal, opts = {}) {
+  if (!opts.bypassSecurity) {
+    const scan = SEC.scanPromptInjection(goal, 'ceo.execute');
+    if (!scan.safe) {
+      throw new Error(`Yêu cầu bị chặn bởi Security Gateway: ${scan.findings.map((f) => f.desc).join(', ')}`);
+    }
+  }
   const plan = analyzeRequest(goal, opts);
+  if (!opts.bypassBudget) {
+    const budget = SEC.checkBudgetLimit({ estimatedCostUsd: plan.estimatedCostUsd, requestApprovalOnExceed: true });
+    if (!budget.allowed) {
+      throw new Error(`Vượt ngân sách cho phép (${budget.reason}). Đã tạo yêu cầu phê duyệt #${budget.approvalId}.`);
+    }
+  }
   const runId = uid('ceo_');
   const ts = now();
   run('INSERT INTO ceo_runs (id, goal, complexity, status, plan_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?)',

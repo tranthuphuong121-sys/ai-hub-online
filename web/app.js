@@ -693,7 +693,44 @@ function drawOfficeBoard() {
         </div>`).join('')}
         ${!tests.length && !execs.length ? '<div class="small muted">Chưa có lượt kiểm thử hoặc chạy công cụ nào.</div>' : ''}
       </div>
+      <div class="card">
+        <h2 style="margin-top:0">Ngân sách, Bảo mật &amp; Rollback</h2>
+        <div class="small" style="margin-bottom:8px">
+          Chi tiêu hôm nay: <b>$${Number(s.security?.todaySpendUsd || 0).toFixed(4)}</b> / Giới hạn ngày: <b>$${s.security?.budget?.dailyLimitUsd ?? 10}</b> · Mỗi lượt: <b>$${s.security?.budget?.perRunLimitUsd ?? 2}</b>
+        </div>
+        <form id="sec-budget-form" class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+          <input name="dailyLimitUsd" type="number" step="0.5" min="0" value="${s.security?.budget?.dailyLimitUsd ?? 10}" style="width:90px" title="Giới hạn ngày ($)">
+          <input name="perRunLimitUsd" type="number" step="0.5" min="0" value="${s.security?.budget?.perRunLimitUsd ?? 2}" style="width:90px" title="Giới hạn mỗi lượt ($)">
+          <button type="submit" class="primary small">Lưu ngân sách</button>
+          <button type="button" id="sec-snap-btn" class="ghost small">+ Tạo Snapshot</button>
+        </form>
+        <div class="small muted">Bản khôi phục gần đây (${(s.security?.snapshots || []).length}):</div>
+        ${(s.security?.snapshots || []).map((sn) => `<div class="row spread small" style="padding:4px 0;border-bottom:1px dashed var(--line)">
+          <span class="mono">${esc(sn.name)}</span>
+          <button type="button" class="ghost small" data-sec-rollback="${esc(sn.name)}">Khôi phục</button>
+        </div>`).join('') || '<div class="small muted">Chưa có snapshot nào.</div>'}
+      </div>
     </div>`;
+  $('#sec-budget-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    await api('PUT', '/api/security/budget', { dailyLimitUsd: Number(fd.get('dailyLimitUsd')), perRunLimitUsd: Number(fd.get('perRunLimitUsd')) });
+    toast('Đã cập nhật giới hạn ngân sách');
+    officeLive();
+  });
+  $('#sec-snap-btn')?.addEventListener('click', async () => {
+    const r = await api('POST', '/api/security/snapshots', { label: 'office' });
+    toast(`Đã tạo snapshot: ${r.file}`);
+    officeLive();
+  });
+  el.querySelectorAll('[data-sec-rollback]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm(`Khôi phục dữ liệu từ ${btn.dataset.secRollback}?`)) return;
+      await api('POST', '/api/security/rollback', { file: btn.dataset.secRollback });
+      toast('Đã khôi phục dữ liệu từ snapshot');
+      officeLive();
+    });
+  });
 }
 
 function drawSide() {
