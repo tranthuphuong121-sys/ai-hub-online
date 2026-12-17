@@ -3381,12 +3381,15 @@ function connectorsAfter() {
 // =====================================================================================
 let STORE = { installed: [], catalog: [], tab: 'all', cat: 'Tất cả', q: '' };
 async function viewStore() {
-  const [data, toolsData] = await Promise.all([
+  const [data, toolsData, regData] = await Promise.all([
     api('GET', '/api/skills/store'),
     api('GET', '/api/tools').catch(() => ({ toggles: [], watchers: [] })),
+    api('GET', '/api/tool-registry').catch(() => ({ tools: [], executions: [] })),
   ]);
   const toggles = toolsData.toggles || [];
   const watchers = toolsData.watchers || [];
+  const regTools = regData.tools || [];
+  const regExecs = regData.executions || [];
   STORE.installed = data.installed || [];
   STORE.catalog = data.catalog || [];
   const installedSlugs = new Set(STORE.installed.map((s) => s.slug));
@@ -3403,6 +3406,33 @@ async function viewStore() {
         <div><div><b>${esc(t.label)}</b> <span class="pill" style="font-size:10.5px">${esc(t.mode)}</span></div><div class="small muted" style="margin-top:2px">${esc(t.desc)}</div></div>
         <input type="checkbox" data-tool-toggle="${esc(t.key)}" ${t.enabled ? 'checked' : ''} style="width:18px;height:18px;flex:none;margin-top:2px">
       </label>`).join('')}
+    </div>
+  </div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="row spread" style="margin-bottom:8px">
+      <h2 style="margin:0">Bộ công cụ thực thi (Tool Registry · ${regTools.length} công cụ)</h2>
+      <span class="small muted">GitHub · Terminal · Tệp · Google Sheets · Apps Script · Kiểm thử</span>
+    </div>
+    <form id="tr-run-form" class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+      <select name="toolId" id="tr-tool-select" style="flex:1;min-width:220px">
+        ${regTools.map((t) => `<option value="${esc(t.id)}">[${esc(t.category)}] ${esc(t.name)} (${esc(t.mode)})</option>`).join('')}
+      </select>
+      <input name="argsJson" id="tr-args-input" placeholder='Tham số JSON, vd: {"dir":"src"}' style="flex:2;min-width:240px">
+      <button type="submit" class="primary small">▶ Chạy công cụ</button>
+    </form>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+      <button type="button" class="ghost small" data-tr-preset="files.list" data-tr-args='{"dir":"src","limit":30}'>Liệt kê tệp src/</button>
+      <button type="button" class="ghost small" data-tr-preset="apps_script.scaffold" data-tr-args='{"kind":"sheets_sync","sheetName":"BaoCao"}'>Tạo mẫu Apps Script</button>
+      <button type="button" class="ghost small" data-tr-preset="github.branches" data-tr-args='{}'>Xem nhánh Git</button>
+      <button type="button" class="ghost small" data-tr-preset="tests.run" data-tr-args='{"command":"node --no-warnings=ExperimentalWarning --test test/company.test.js"}'>Chạy test Giai đoạn 1–3</button>
+    </div>
+    <pre id="tr-output" class="mono small" style="display:none;max-height:220px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);margin:0 0 8px 0"></pre>
+    <div class="small muted">Nhật ký thực thi gần đây (${regExecs.length}):</div>
+    <div id="tr-exec-list" style="max-height:160px;overflow:auto;margin-top:4px">
+      ${regExecs.length ? regExecs.slice(0, 10).map((ex) => `<div class="row spread small" style="padding:4px 0;border-bottom:1px dashed var(--line);gap:8px">
+        <div><span class="mono">${esc(ex.tool_id)}</span> · <span class="pill ${ex.status === 'ok' ? 'ok' : ex.status === 'error' || ex.status === 'blocked' ? 'err' : ''}">${esc(ex.status)}</span>${ex.error ? ` <span class="muted">${esc(ex.error.slice(0, 80))}</span>` : ''}</div>
+        <span class="muted">${ex.duration_ms}ms · ${fmtTime(ex.created_at)}</span>
+      </div>`).join('') : '<div class="small muted">Chưa có lượt thực thi công cụ nào.</div>'}
     </div>
   </div>
   <div class="card leafy" style="margin-bottom:14px">
@@ -3597,6 +3627,40 @@ function storeAfter() {
     const del = e.target.closest('[data-ww-del]');
     if (del && confirm('Bỏ theo dõi trang web này?')) {
       act(del, () => api('DELETE', `/api/tools/watchers/${encodeURIComponent(del.dataset.wwDel)}`), 'Đã xóa khỏi danh sách theo dõi');
+    }
+  });
+  document.querySelectorAll('[data-tr-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sel = $('#tr-tool-select');
+      const inp = $('#tr-args-input');
+      if (sel) sel.value = btn.dataset.trPreset;
+      if (inp) inp.value = btn.dataset.trArgs || '{}';
+      $('#tr-run-form')?.requestSubmit();
+    });
+  });
+  $('#tr-run-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.currentTarget.querySelector('button[type="submit"]');
+    const toolId = $('#tr-tool-select')?.value || '';
+    const rawArgs = ($('#tr-args-input')?.value || '').trim();
+    let args = {};
+    if (rawArgs) {
+      try { args = JSON.parse(rawArgs); } catch { toast('Tham số JSON không hợp lệ'); return; }
+    }
+    const out = $('#tr-output');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api('POST', '/api/tool-registry/execute', { toolId, args });
+      if (out) {
+        out.style.display = 'block';
+        out.textContent = JSON.stringify(res, null, 2);
+      }
+      toast(res.ok ? `Đã chạy ${toolId} (${res.durationMs}ms)` : `Kết quả ${toolId}: ${res.status}`);
+    } catch (err) {
+      if (out) { out.style.display = 'block'; out.textContent = `Lỗi: ${err.message}`; }
+      toast(`Lỗi: ${err.message}`);
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 }

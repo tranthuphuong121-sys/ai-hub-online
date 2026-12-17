@@ -721,6 +721,14 @@ O.onApproval(async (phase, a) => {
       const res = await ghApi(`/repos/${d.args.repo}/issues`, { method: 'POST', body: { title: d.args.title, body: d.args.body || '' } });
       audit(null, null, 'system', 'github.create_issue', { repo: d.args.repo, number: res.number });
     }
+    else if (d.connector === 'github' && d.action === 'createPr') {
+      if (config('github').level !== 'approve') throw new Error('Quyền GitHub đã thay đổi');
+      const res = await ghApi(`/repos/${d.args.repo}/pulls`, {
+        method: 'POST',
+        body: { title: d.args.title, body: d.args.body || '', head: d.args.head, base: d.args.base || 'main' },
+      });
+      audit(null, null, 'system', 'github.create_pr', { repo: d.args.repo, number: res.number });
+    }
     else throw new Error('Hành động không xác định');
     CHAT.post('connectors', 'system', `Đã thực hiện (sau phê duyệt #${a.id}): ${d.summary || a.title}`);
   } catch (e) {

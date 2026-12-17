@@ -12,6 +12,7 @@ const DEPT = await import('../src/departments.js');
 const SK = await import('../src/skills.js');
 const ROUTER = await import('../src/model-router.js');
 const CEO = await import('../src/ceo.js');
+const TOOL_REG = await import('../src/tool-registry.js');
 
 after(() => {
   db.close();
@@ -111,4 +112,66 @@ test('Giai đoạn 2: Mây CEO chạy song song, lưu checkpoint, tự chuyển 
   // Bước review nhận được ngữ cảnh từ checkpoint các bước trước
   const reviewCall = calls.find((c) => c.step === resumed.checkpoints.length);
   assert.equal(reviewCall?.hasPrior, true);
+});
+
+test('Giai đoạn 3: Tool Registry thực thi 6 nhóm công cụ an toàn và ghi nhật ký', async () => {
+  const tools = TOOL_REG.listTools();
+  const cats = new Set(tools.map((t) => t.category));
+  for (const expectedCat of ['GitHub', 'Terminal', 'Quản lý tệp', 'Google Sheets', 'Google Apps Script', 'Kiểm thử tự động']) {
+    assert.ok(cats.has(expectedCat), `Thiếu nhóm công cụ: ${expectedCat}`);
+  }
+
+  // 1. Quản lý tệp an toàn trong thư mục tạm + chặn thoát thư mục
+  const sandboxDir = path.join(fixture, 'ws');
+  fs.mkdirSync(sandboxDir, { recursive: true });
+  const wRes = await TOOL_REG.executeTool('files.write', { baseDir: sandboxDir, filePath: 'src/hello.gs', content: 'function onOpen() {\n  SpreadsheetApp.getUi();\n}' });
+  assert.equal(wRes.ok, true);
+  const rRes = await TOOL_REG.executeTool('files.read', { baseDir: sandboxDir, filePath: 'src/hello.gs' });
+  assert.equal(rRes.ok, true);
+  assert.match(rRes.result.content, /SpreadsheetApp/);
+  const sRes = await TOOL_REG.executeTool('files.search', { baseDir: sandboxDir, query: 'onOpen' });
+  assert.equal(sRes.result.count, 1);
+
+  const traversalRes = await TOOL_REG.executeTool('files.read', { baseDir: sandboxDir, filePath: '../secret.txt' });
+  assert.equal(traversalRes.ok, false);
+  assert.equal(traversalRes.status, 'error');
+
+  // 2. Google Apps Script: scaffold & validate
+  const gasRes = await TOOL_REG.executeTool('apps_script.scaffold', {
+    kind: 'webhook_receiver',
+    sheetName: 'CongNo',
+    baseDir: sandboxDir,
+    outputDir: 'gas-project',
+  });
+  assert.equal(gasRes.ok, true);
+  assert.equal(gasRes.result.validation.valid, true);
+  assert.ok(gasRes.result.validation.entryPoints.includes('doPost'));
+  assert.equal(gasRes.result.written.length, 2);
+
+  const badGas = await TOOL_REG.executeTool('apps_script.validate', { code: 'function test() { const x = 1;' });
+  assert.equal(badGas.ok, true);
+  assert.equal(badGas.result.valid, false);
+
+  // 3. Terminal an toàn: chặn lệnh nguy hiểm & yêu cầu phê duyệt lệnh ngoài whitelist
+  const blockedTerm = await TOOL_REG.executeTool('terminal.exec', { command: 'rm -rf /' });
+  assert.equal(blockedTerm.status, 'blocked');
+
+  const approvalTerm = await TOOL_REG.executeTool('terminal.exec', { command: 'echo hello > out.txt' });
+  assert.equal(approvalTerm.status, 'approval_required');
+
+  const safeTerm = await TOOL_REG.executeTool('terminal.exec', { command: 'node --version' });
+  assert.equal(safeTerm.ok, true);
+  assert.match(safeTerm.result.stdout, /^v\d+/);
+
+  // 4. Kiểm thử tự động (parseNodeTestSummary + executeToolForCeo)
+  const parsed = TOOL_REG.parseNodeTestSummary('tests 12\npass 12\nfail 0\nduration_ms 123.4');
+  assert.deepEqual(parsed, { tests: 12, pass: 12, fail: 0, durationMs: 123.4 });
+
+  const ceoExec = await CEO.executeToolForCeo('files.list', { baseDir: sandboxDir });
+  assert.equal(ceoExec.ok, true);
+  assert.ok(ceoExec.result.files.includes('gas-project/Code.gs'));
+
+  // 5. Nhật ký tool_executions đã được ghi nhận
+  const logs = TOOL_REG.listToolExecutions(20);
+  assert.ok(logs.length >= 8);
 });

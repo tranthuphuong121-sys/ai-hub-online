@@ -6,6 +6,7 @@ import { pickFallbackAgent, routeAgent } from './model-router.js';
 import { PROVIDERS } from './providers.js';
 import { getAgent, isUsable } from './registry.js';
 import { getSkill, listSkills } from './skills.js';
+import { executeTool } from './tool-registry.js';
 
 const normVi = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
 
@@ -283,4 +284,8 @@ export async function resumeCeoRun(runId, opts = {}) {
   if (!cur) throw new Error('Không tìm thấy phiên làm việc của Mây CEO');
   run("UPDATE ceo_runs SET status = 'running', updated_at = ? WHERE id = ?", now(), cur.id);
   return runPhases(cur.id, cur.goal, opts);
+}
+
+export async function executeToolForCeo(toolId, args = {}, { runId = '', agentId = 'ceo' } = {}) {
+  return executeTool(toolId, args, { runId, agentId });
 }

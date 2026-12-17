@@ -33,6 +33,7 @@ import * as WH from './webhook.js';
 import * as FW from './folder-watch.js';
 import * as OLLAMA from './ollama-tools.js';
 import * as REMOTE from './remote.js';
+import * as TOOL_REG from './tool-registry.js';
 import * as AUGGES from './augges.js';
 import * as TOOLS from './tools-suite.js';
 import * as DNOTIFY from './desktop-notify.js';
@@ -241,6 +242,8 @@ const routes = [
   ['GET', /^\/api\/ceo\/runs$/, () => CEO.listCeoRuns(20)],
   ['POST', /^\/api\/ceo\/runs\/([^/]+)\/resume$/, (req, m, body) => CEO.resumeCeoRun(m[1], body || {})],
   ['POST', /^\/api\/ceo\/route$/, (req, m, body) => ROUTER.routeAgent(body || {})],
+  ['GET', /^\/api\/tool-registry$/, () => ({ tools: TOOL_REG.listTools(), executions: TOOL_REG.listToolExecutions(30) })],
+  ['POST', /^\/api\/tool-registry\/execute$/, (req, m, body) => TOOL_REG.executeTool(body?.toolId, body?.args || {}, { agentId: body?.agentId || 'user', runId: body?.runId || '' })],
   ['POST', /^\/api\/skills\/inspect$/, (req, m, body) => SK.inspectSkillSafety(body?.content || '')],
   ['POST', /^\/api\/agents\/([\w-]+)\/test$/, async (req, m) => agentView(await R.testAgent(m[1]))],
   ['PUT', /^\/api\/agents\/([\w-]+)\/scores$/, (req, m, body) => { R.setScores(m[1], body.scores || {}); return agentView(R.getAgent(m[1])); }],

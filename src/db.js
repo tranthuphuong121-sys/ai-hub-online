@@ -181,6 +181,20 @@ CREATE TABLE IF NOT EXISTS task_checkpoints (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_ckpt_run ON task_checkpoints(run_id, step);
+CREATE TABLE IF NOT EXISTS tool_executions (
+  id TEXT PRIMARY KEY,
+  tool_id TEXT NOT NULL,
+  category TEXT NOT NULL,
+  agent_id TEXT DEFAULT '',
+  run_id TEXT DEFAULT '',
+  args TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL,
+  result TEXT NOT NULL DEFAULT '{}',
+  error TEXT NOT NULL DEFAULT '',
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_tool_exec_time ON tool_executions(created_at DESC);
 `);
 
 export const now = () => Date.now();
