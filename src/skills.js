@@ -709,6 +709,26 @@ export function deleteSkill(slug) {
   return { ok: true, slug: clean };
 }
 
+export function deleteSkillsBulk(slugs = []) {
+  if (!Array.isArray(slugs) || !slugs.length) throw new Error('Chưa chọn Skill nào để xóa');
+  const off = disabledSet();
+  let offChanged = false;
+  const deleted = [];
+  for (const rawSlug of slugs) {
+    const clean = toSlug(rawSlug);
+    if (!clean) continue;
+    const dir = path.join(SKILLS_DIR, clean);
+    if (!fs.existsSync(dir)) continue;
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (off.delete(clean)) offChanged = true;
+    deleted.push(clean);
+  }
+  if (offChanged) saveSettings({ disabledSkills: [...off] });
+  audit(null, null, 'user', 'skill.delete_bulk', { count: deleted.length, slugs: deleted });
+  emit('skills', { deleted });
+  return { ok: true, count: deleted.length, deleted };
+}
+
 // Tự động ghép các Skill đang bật phù hợp với câu hỏi của người dùng để AI tuân theo.
 export function contextFor(text) {
   const enabled = listSkills().filter((s) => s.enabled);

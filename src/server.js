@@ -642,6 +642,7 @@ const routes = [
   ['POST', /^\/api\/skills\/import-zip$/, (req, m, body) => SK.importFromZip(body?.base64, body?.filename)],
   ['POST', /^\/api\/skills\/import-url$/, (req, m, body) => SK.importFromUrl(body?.url)],
   ['PATCH', /^\/api\/skills\/([^/]+)$/, (req, m, body) => SK.toggleSkill(decodeURIComponent(m[1]), !!body?.enabled)],
+  ['POST', /^\/api\/skills\/bulk-delete$/, (req, m, body) => SK.deleteSkillsBulk(body?.slugs || [])],
   ['DELETE', /^\/api\/skills\/([^/]+)$/, (req, m) => SK.deleteSkill(decodeURIComponent(m[1]))],
   ['GET', /^\/api\/schedules$/, () => SCHED.listSchedules()],
   ['POST', /^\/api\/schedules$/, (req, m, body) => SCHED.createSchedule(body || {})],

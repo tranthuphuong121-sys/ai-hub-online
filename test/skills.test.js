@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { saveSkill, listSkills, toggleSkill, deleteSkill, contextFor, importFromUrl } from '../src/skills.js';
+import { saveSkill, listSkills, toggleSkill, deleteSkill, deleteSkillsBulk, contextFor, importFromUrl } from '../src/skills.js';
 
 test('AI Hub Store: lưu, nạp theo từ khóa, bật/tắt và xóa Skill', () => {
   const slug = `test-skill-${Date.now()}`;
@@ -58,6 +58,11 @@ test('importFromUrl tự quét SKILL.md từ link repository GitHub và chặn t
     assert.equal(res.skills[0].repo, 'https://github.com/demo/superpowers');
     for (const s of res.skills) createdSlugs.push(s.slug);
     await assert.rejects(() => importFromUrl('https://example.com/page'), /HTML/);
+
+    const bulkDel = deleteSkillsBulk(createdSlugs);
+    assert.equal(bulkDel.ok, true);
+    assert.equal(bulkDel.count, 2);
+    createdSlugs.length = 0;
   } finally {
     globalThis.fetch = origFetch;
     for (const s of createdSlugs) {

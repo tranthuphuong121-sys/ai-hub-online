@@ -3491,7 +3491,7 @@ function connectorsAfter() {
 // =====================================================================================
 // AI HUB STORE — Kho gợi ý, cài từ .zip/.md/GitHub, tự tạo và bật/tắt Skill cho đội AI
 // =====================================================================================
-let STORE = { installed: [], catalog: [], tab: 'all', cat: 'Tất cả', q: '' };
+let STORE = { installed: [], catalog: [], tab: 'all', cat: 'Tất cả', q: '', selected: new Set() };
 async function viewStore() {
   const [data, toolsData, regData] = await Promise.all([
     api('GET', '/api/skills/store'),
@@ -3603,6 +3603,16 @@ async function viewStore() {
       <input id="sk-search" type="search" value="${esc(STORE.q)}" placeholder="Tìm trong AI Hub Store…" style="max-width:340px">
       <div class="row">${cats.map((c) => `<button type="button" class="${STORE.cat === c ? 'primary' : ''}" data-st-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
     </div>
+    <div id="sk-bulk-bar" class="row spread small" style="margin-bottom:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)">
+      <div class="row" style="gap:10px">
+        <label style="margin:0;display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="sk-select-all" style="width:auto"> Chọn tất cả đang hiện</label>
+        <span id="sk-sel-count" class="muted">Đã chọn ${STORE.selected.size} Skill</span>
+      </div>
+      <div class="row" style="gap:6px">
+        <button type="button" id="sk-clear-sel" class="ghost small" ${STORE.selected.size ? '' : 'disabled'}>Bỏ chọn</button>
+        <button type="button" id="sk-del-bulk" class="danger small" ${STORE.selected.size ? '' : 'disabled'}>Xóa đã chọn (${STORE.selected.size})</button>
+      </div>
+    </div>
     <div id="sk-list" class="grid" style="grid-template-columns:repeat(auto-fill,minmax(310px,1fr))">${renderStoreCards()}</div>
   </div>`;
 }
@@ -3620,7 +3630,13 @@ function renderStoreCards() {
   return items.map((s) => {
     const trigs = Array.isArray(s.triggers) ? s.triggers : String(s.triggers || '').split(',').map((x) => x.trim()).filter(Boolean);
     return `<div class="card" style="margin:0;display:flex;flex-direction:column;gap:8px">
-      <div class="row spread"><b style="font-size:15.5px">${esc(s.name)}</b><span class="pill ${s.installed ? 'ok' : 'info'}">${esc(s.category || 'Chung')}</span></div>
+      <div class="row spread">
+        <div class="row" style="gap:8px;min-width:0">
+          ${s.installed ? `<input type="checkbox" data-sk-pick="${esc(s.slug)}" ${STORE.selected.has(s.slug) ? 'checked' : ''} title="Chọn để xóa hàng loạt" style="width:16px;height:16px;flex:none;margin:0">` : ''}
+          <b style="font-size:15.5px">${esc(s.name)}</b>
+        </div>
+        <span class="pill ${s.installed ? 'ok' : 'info'}">${esc(s.category || 'Chung')}</span>
+      </div>
       ${s.description ? `<div class="small muted">${esc(s.description)}</div>` : ''}
       ${s.author || s.version || s.repo ? `<div class="small muted">${[s.slug, s.version ? `v${s.version}` : '', s.author].filter(Boolean).map(esc).join(' · ')}${s.repo ? (() => { const href = /^https?:\/\//i.test(s.repo) ? s.repo : `https://github.com/${s.repo}`; const label = s.repo.replace(/^https?:\/\/(www\.)?github\.com\//i, ''); return `<div>Nguồn: <a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)}</a></div>`; })() : ''}</div>` : ''}
       ${trigs.length ? `<div class="small">${trigs.slice(0, 5).map((t) => `<span class="pill" style="margin:0 4px 4px 0">${esc(t)}</span>`).join('')}</div>` : ''}
@@ -3636,7 +3652,37 @@ function renderStoreCards() {
 }
 function storeAfter() {
   const form = $('#sk-form');
-  const redraw = () => { const el = $('#sk-list'); if (el) el.innerHTML = renderStoreCards(); };
+  const syncBulkBar = () => {
+    const installedSet = new Set(STORE.installed.map((x) => x.slug));
+    for (const s of [...STORE.selected]) if (!installedSet.has(s)) STORE.selected.delete(s);
+    const n = STORE.selected.size;
+    if ($('#sk-sel-count')) $('#sk-sel-count').textContent = `Đã chọn ${n} Skill`;
+    if ($('#sk-clear-sel')) $('#sk-clear-sel').disabled = n === 0;
+    if ($('#sk-del-bulk')) { $('#sk-del-bulk').disabled = n === 0; $('#sk-del-bulk').textContent = `Xóa đã chọn (${n})`; }
+    const picks = [...document.querySelectorAll('#sk-list [data-sk-pick]')];
+    if ($('#sk-select-all')) $('#sk-select-all').checked = picks.length > 0 && picks.every((p) => p.checked);
+  };
+  const redraw = () => { const el = $('#sk-list'); if (el) el.innerHTML = renderStoreCards(); syncBulkBar(); };
+  syncBulkBar();
+  $('#sk-select-all')?.addEventListener('change', (e) => {
+    document.querySelectorAll('#sk-list [data-sk-pick]').forEach((cb) => {
+      cb.checked = e.target.checked;
+      if (e.target.checked) STORE.selected.add(cb.dataset.skPick);
+      else STORE.selected.delete(cb.dataset.skPick);
+    });
+    syncBulkBar();
+  });
+  $('#sk-clear-sel')?.addEventListener('click', () => { STORE.selected.clear(); redraw(); });
+  $('#sk-del-bulk')?.addEventListener('click', () => {
+    const slugs = [...STORE.selected];
+    if (!slugs.length) return;
+    if (!confirm(`Xóa ${slugs.length} Skill đã chọn khỏi AI Hub Store?`)) return;
+    act($('#sk-del-bulk'), async () => {
+      const r = await api('POST', '/api/skills/bulk-delete', { slugs });
+      STORE.selected.clear();
+      toast(`Đã xóa ${r.count} Skill`);
+    }, null);
+  });
   $('#sk-refresh')?.addEventListener('click', () => render());
   $('#sk-pick-file')?.addEventListener('click', () => $('#sk-file')?.click());
   $('#sk-file')?.addEventListener('change', async (e) => {
@@ -3686,6 +3732,13 @@ function storeAfter() {
   });
   $('#sk-search')?.addEventListener('input', (e) => { STORE.q = e.target.value; redraw(); });
   $('#sk-list')?.addEventListener('change', (e) => {
+    const pick = e.target.closest('[data-sk-pick]');
+    if (pick) {
+      if (pick.checked) STORE.selected.add(pick.dataset.skPick);
+      else STORE.selected.delete(pick.dataset.skPick);
+      syncBulkBar();
+      return;
+    }
     const slug = e.target.dataset?.skToggle;
     if (slug) act(null, () => api('PATCH', `/api/skills/${encodeURIComponent(slug)}`, { enabled: e.target.checked }), e.target.checked ? 'Đã bật Skill' : 'Đã tắt Skill');
   });
