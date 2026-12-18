@@ -1261,9 +1261,32 @@ function setupVoice(log, input) {
       if (!isSpk && oldEq) oldEq.remove();
       if (isSpk && cur.text) {
         const b = el.querySelector('[data-stage-bubble]');
-        if (b) b.textContent = `"${cur.text.slice(0, 95)}${cur.text.length > 95 ? '…' : ''}"`;
+        if (b) {
+          b.textContent = `"${cur.text.slice(0, 95)}${cur.text.length > 95 ? '…' : ''}"`;
+          b.dataset.speakMid = cur.id ? String(cur.id) : '';
+          b.style.cursor = 'pointer';
+          b.title = 'Bấm để nhảy tới chỗ AI đang nói';
+        }
       }
     });
+  });
+  const jumpToVoiceMsg = (id) => {
+    if (!id) return;
+    const target = log.querySelector(`[data-mid="${CSS.escape(String(id))}"]`);
+    if (!target) { toast('Không tìm thấy tin nhắn đang đọc trong cuộc trò chuyện hiện tại'); return; }
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const prevOutline = target.style.outline;
+    const prevShadow = target.style.boxShadow;
+    target.style.outline = '2px solid var(--acc)';
+    target.style.boxShadow = '0 0 0 4px rgba(192, 100, 60, 0.18)';
+    setTimeout(() => { target.style.outline = prevOutline; target.style.boxShadow = prevShadow; }, 2200);
+  };
+  if (window._aihubVoiceLocateHandler) window.removeEventListener('aihub:voice-locate', window._aihubVoiceLocateHandler);
+  window._aihubVoiceLocateHandler = (ev) => jumpToVoiceMsg(ev?.detail?.id);
+  window.addEventListener('aihub:voice-locate', window._aihubVoiceLocateHandler);
+  $('#debate-stage')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-stage-bubble]');
+    if (b?.dataset?.speakMid) jumpToVoiceMsg(b.dataset.speakMid);
   });
   Voice.setAuthors(AGENTS.map((a) => a.id));
   Voice.mountBar();

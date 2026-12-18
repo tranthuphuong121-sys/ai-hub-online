@@ -215,14 +215,22 @@
     if (!doc || doc.getElementById('voice-bar')) return;
     const bar = doc.createElement('div');
     bar.id = 'voice-bar'; bar.hidden = true; bar.setAttribute('role', 'status'); bar.setAttribute('aria-live', 'polite');
-    bar.innerHTML = `<div class="vb-text"><b class="vb-who"></b> <span class="vb-line"></span><span class="vb-q small muted"></span></div>
+    bar.innerHTML = `<div class="vb-text" style="cursor:pointer" title="Bấm để nhảy tới chỗ AI đang nói"><b class="vb-who"></b> <span class="vb-line"></span><span class="vb-q small muted"></span></div>
       <div class="vb-btns"><button type="button" data-v="toggle">Tạm dừng</button><button type="button" data-v="skip">Bỏ qua</button><button type="button" data-v="stop">Dừng</button></div>`;
     doc.body.appendChild(bar);
     bar.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-v]'); if (!b) return;
-      if (b.dataset.v === 'toggle') (paused ? resume : pause)();
-      else if (b.dataset.v === 'skip') skip();
-      else stop();
+      const b = e.target.closest('[data-v]');
+      if (b) {
+        if (b.dataset.v === 'toggle') (paused ? resume : pause)();
+        else if (b.dataset.v === 'skip') skip();
+        else stop();
+        return;
+      }
+      if (e.target.closest('.vb-text') && current) {
+        root.dispatchEvent(new CustomEvent('aihub:voice-locate', {
+          detail: { id: current.id, author: current.author, text: current.text },
+        }));
+      }
     });
     onChange((s) => {
       bar.hidden = !s.current;
