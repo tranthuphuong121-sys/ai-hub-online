@@ -78,8 +78,10 @@ function attachListener(loggedApi) {
     for (const m of Array.isArray(msgs) ? msgs : []) saveIncoming(m, type);
   });
   L.on('connected', () => {
-    try { L.requestOldMessages(ThreadType.User); } catch {}
-    try { L.requestOldMessages(ThreadType.Group); } catch {}
+    const lastUser = all('SELECT msg_id FROM zalo_personal_msgs WHERE thread_type = 0 ORDER BY ts DESC LIMIT 1')[0]?.msg_id || null;
+    const lastGroup = all('SELECT msg_id FROM zalo_personal_msgs WHERE thread_type = 1 ORDER BY ts DESC LIMIT 1')[0]?.msg_id || null;
+    try { L.requestOldMessages(ThreadType.User, lastUser); } catch {}
+    try { L.requestOldMessages(ThreadType.Group, lastGroup); } catch {}
   });
   L.on('closed', () => { listening = false; });
   L.on('error', () => {});
@@ -96,9 +98,19 @@ async function ensureApi() {
   return api;
 }
 
+let watchdogTimer = null;
 export function start() {
-  if (!readSession()) return;
-  ensureApi().then(() => threads(true).catch(() => {})).catch(() => {});
+  if (readSession()) {
+    ensureApi().then(() => threads(true).catch(() => {})).catch(() => {});
+  }
+  if (!watchdogTimer) {
+    watchdogTimer = setInterval(() => {
+      if (readSession() && !listening) {
+        ensureApi().catch(() => {});
+      }
+    }, 3 * 60000);
+    watchdogTimer.unref?.();
+  }
 }
 
 // ---------------------------------------------------------------- Đăng nhập QR
@@ -445,16 +457,38 @@ export async function lockPollNow(pollId) {
   return a.lockPoll(Number(pollId) || pollId);
 }
 
-// ---------------------------------------------------------------- Trạng thái
+// ---------------------------------------------------------------- Đồng bộ tin cũ & Trạng thái
+export async function syncRecentMessages(days = 7) {
+  const a = await ensureApi();
+  if (!listening) throw new Error('Zalo chưa sẵn sàng lắng nghe, vui lòng thử lại sau vài giây');
+  const from = Date.now() - Math.min(Math.max(Number(days) || 7, 1), 30) * 86400000;
+  let res;
+  try {
+    res = await a.syncMessages({ from });
+  } catch (e) {
+    const msg = e?.message || String(e);
+    if (/not confirmed on the phone/i.test(msg)) {
+      throw new Error('Bạn chưa bấm "Xác nhận đồng bộ" trên điện thoại Zalo kịp thời (hãy mở Zalo trên điện thoại và bấm đồng ý khi yêu cầu hiện lên)');
+    }
+    throw e;
+  }
+  let count = 0;
+  for (const m of (res?.userMsgs || [])) { saveIncoming(m, ThreadType.User); count++; }
+  for (const m of (res?.groupMsgs || [])) { saveIncoming(m, ThreadType.Group); count++; }
+  emit('connector', { name: 'zalo-personal', synced: count });
+  return { ok: true, count };
+}
+
 export function status() {
   const s = readSession();
   const accounts = s ? [{ id: String(s.ownId || ''), name: s.name || 'Zalo cá nhân' }] : [];
-  const syncedMessages = s ? (all('SELECT COUNT(*) n FROM zalo_personal_msgs')[0]?.n || 0) : 0;
+  const agg = s ? all('SELECT COUNT(*) n, MAX(ts) maxTs FROM zalo_personal_msgs')[0] : null;
   return {
     loggedIn: accounts.length > 0,
     accounts,
     listening,
-    syncedMessages,
+    syncedMessages: agg?.n || 0,
+    lastMessageAt: agg?.maxTs || 0,
     login: loginState(),
   };
 }

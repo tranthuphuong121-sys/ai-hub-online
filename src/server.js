@@ -557,6 +557,7 @@ const routes = [
   ['POST', /^\/api\/connectors\/zalo-personal\/login$/, () => ZP.startLogin()],
   ['DELETE', /^\/api\/connectors\/zalo-personal\/login$/, () => ZP.cancelLogin()],
   ['POST', /^\/api\/connectors\/zalo-personal\/logout$/, () => ZP.logout()],
+  ['POST', /^\/api\/connectors\/zalo-personal\/sync$/, (req, m, body) => ZP.syncRecentMessages(body?.days || 7)],
   ['GET', /^\/api\/connectors\/zalo-personal\/threads$/, (req, m, body, url) => ZP.threads(url.searchParams.get('refresh') === '1')],
   ['POST', /^\/api\/connectors\/zalo-personal\/send$/, (req, m, body) => ZP.requestSend(String(body.threadId || ''), body.text, 'Người dùng gửi Zalo')],
   ['POST', /^\/api\/connectors\/zalo-personal\/poll$/, (req, m, body) => ZPOLL.createPollRequest(body || {}, 'Người dùng tạo bình chọn Zalo')],

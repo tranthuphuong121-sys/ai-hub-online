@@ -3015,12 +3015,12 @@ async function viewConnectors() {
     <p class="small muted">Đăng nhập Zalo cá nhân độc lập trực tiếp trong AI Hub bằng mã QR. Phiên đăng nhập lưu riêng trong thư mục của Hub; mọi hành động gửi tin đều đi qua <a href="#/inbox">Phê duyệt</a>.</p>
     ${zp.error ? `<div class="small" style="color:var(--bad)">Lỗi: ${esc(zp.error)}</div>` : ''}
     ${zp.login?.error ? `<div class="small" style="color:var(--bad)">${esc(zp.login.error)}</div>` : ''}
-    ${zp.accounts?.length ? `<div class="small">Tài khoản: ${zp.accounts.map((a) => `<b>${esc(a.name || a.id)}</b>${a.id ? ` <span class="mono muted">${esc(a.id)}</span>` : ''}`).join(', ')}${zp.syncedMessages != null ? ` · <span class="muted">đã đồng bộ ${zp.syncedMessages} tin nhắn</span>` : ''}</div>` : ''}
+    ${zp.accounts?.length ? `<div class="small">Tài khoản: ${zp.accounts.map((a) => `<b>${esc(a.name || a.id)}</b>${a.id ? ` <span class="mono muted">${esc(a.id)}</span>` : ''}`).join(', ')}${zp.syncedMessages != null ? ` · <span class="muted">đã đồng bộ ${zp.syncedMessages} tin nhắn${zp.lastMessageAt ? ` (mới nhất: ${fmtTime(zp.lastMessageAt)})` : ''}</span>` : ''}${zp.loggedIn && !zp.listening ? ' · <span style="color:var(--bad)">Đang tạm ngắt lắng nghe</span>' : ''}</div>` : ''}
     ${zp.login?.status === 'waiting' && zp.login.qr ? `<div style="text-align:center;margin:10px 0"><img src="${esc(zp.login.qr)}" alt="Mã QR Zalo" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:12px"><div class="small">Mở app Zalo trên điện thoại → Quét mã QR để đăng nhập. Mã hết hạn sau khoảng 3 phút.</div></div>` : ''}
     ${zp.login?.status === 'starting' ? '<div class="small muted">Đang tạo mã QR…</div>' : ''}
     <div class="row" style="margin-top:10px">
       ${['starting', 'waiting'].includes(zp.login?.status) ? '<button data-act="zpcancel">Huỷ</button>' : `<button class="primary" data-act="zplogin">${zp.loggedIn ? 'Đăng nhập lại (QR)' : 'Hiện mã QR'}</button>`}
-      ${zp.loggedIn ? `<a class="btn" href="#/connectors/zp">Cuộc chat gần đây</a><a class="btn" href="#/connectors/zp">Bình chọn nhóm Zalo</a><button data-act="zplogout">Đăng xuất</button>` : ''}
+      ${zp.loggedIn ? `<button type="button" data-act="zpsync" title="Kéo lại tin nhắn 7 ngày qua (cần bấm xác nhận trên điện thoại Zalo)">Đồng bộ tin cũ (xác nhận trên ĐT)</button><a class="btn" href="#/connectors/zp">Cuộc chat gần đây</a><a class="btn" href="#/connectors/zp">Bình chọn nhóm Zalo</a><button data-act="zplogout">Đăng xuất</button>` : ''}
     </div>
     ${zpThreads ? (zpThreads.error ? `<div class="small" style="color:var(--bad);margin-top:8px">Lỗi: ${esc(zpThreads.error)}</div>` : `<h3 style="margin-top:12px">Cuộc chat gần đây</h3>
       <form id="zpsend"><label>Gửi tới (gõ tên để tìm và chọn)</label>${zpPickerHtml('zp-send-thread', zpThreads, 'Gõ tên nhóm hoặc người nhận để lọc…')}
@@ -4840,6 +4840,7 @@ function bindCommon() {
     if (a === 'cdel') { if (confirm('Xóa Composio API key khỏi máy chủ?')) act(el, () => api('PUT', '/api/connectors/composio', { secret: '' }), 'Đã xóa key'); }
     if (a === 'ghdel') { if (confirm('Xóa GitHub Token khỏi máy chủ? (Sẽ quay về dùng gh CLI nếu đã đăng nhập)')) act(el, () => api('PUT', '/api/connectors/github', { secret: '' }), 'Đã xóa token'); }
     if (a === 'zplogin') act(el, () => api('POST', '/api/connectors/zalo-personal/login'), 'Đang tạo mã QR…');
+    if (a === 'zpsync') act(el, async () => { const r = await api('POST', '/api/connectors/zalo-personal/sync', { days: 7 }); toast(`Đã đồng bộ thêm ${r.count} tin nhắn Zalo`); }, null);
     if (a === 'zpcancel') act(el, () => api('DELETE', '/api/connectors/zalo-personal/login'), 'Đã huỷ');
     if (a === 'zplogout') { if (confirm('Đăng xuất Zalo cá nhân khỏi AI Hub?')) act(el, () => api('POST', '/api/connectors/zalo-personal/logout'), 'Đã đăng xuất'); }
     if (a === 'zptpl-save') {
