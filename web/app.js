@@ -1497,7 +1497,7 @@ const chans = [['general', 'Chat chung', true], ...AGENTS.filter(canChatAgent).m
         <div id="chat-workspace" class="row"></div></div>`}
       <div id="chat-reply-bar" hidden></div>
       <div id="chat-attach-bar" class="attach-tray" hidden></div>
-      <form class="chatform" id="chatf"><div id="mention-pop" class="mention-pop" hidden></div>${isCouncil ? '<select id="debate-mode" title="Chế độ tranh luận" style="width:auto"><option value="full">5 vòng</option><option value="quick">Nhanh (3 vòng)</option></select>' : '<button type="button" id="chat-attach-btn" class="ghost" title="Đính kèm nhiều tệp Excel (.xlsx), Word (.docx), PDF, ảnh (.png/.jpg), CSV, TXT… (hoặc kéo thả / dán ảnh Ctrl+V)">Đính kèm</button><input type="file" id="chat-upload-input" multiple accept=".xlsx,.docx,.pdf,.png,.jpg,.jpeg,.webp,.csv,.tsv,.txt,.md,.json,.log,.xml,.html,.js,.ts,.py,.sql" hidden>'}${window.Voice?.state().micSupported ? '<button type="button" id="mic-btn" class="ghost" title="Nói để nhập (tiếng Việt)" aria-pressed="false">Micro</button>' : ''}<textarea id="chatin" placeholder="${isCouncil ? (DEBATES?.active ? (DEBATES.active.id === debateSel ? 'Ý kiến của Giám đốc — đưa vào vòng kế tiếp…' : 'Đang có cuộc họp khác — tin nhắn sẽ là ý kiến cho cuộc họp đang diễn ra…') : 'Chủ đề cho cuộc họp mới…') : 'Nhập tin nhắn… (gõ @ chọn AI, kéo thả file, Ctrl+V dán ảnh chụp màn hình, Enter để gửi)'}"></textarea><button class="primary">Gửi</button></form></div>
+      <form class="chatform" id="chatf"><div id="mention-pop" class="mention-pop" hidden></div>${isCouncil ? '<select id="debate-mode" title="Chế độ tranh luận" style="width:auto"><option value="full">5 vòng</option><option value="quick">Nhanh (3 vòng)</option></select>' : ''}<button type="button" id="chat-attach-btn" class="ghost" title="Đính kèm nhiều tệp Excel (.xlsx), Word (.docx), PDF, ảnh (.png/.jpg), CSV, TXT… (hoặc kéo thả / dán ảnh Ctrl+V)">Đính kèm</button><input type="file" id="chat-upload-input" multiple accept=".xlsx,.docx,.pdf,.png,.jpg,.jpeg,.webp,.csv,.tsv,.txt,.md,.json,.log,.xml,.html,.js,.ts,.py,.sql" hidden>${window.Voice?.state().micSupported ? '<button type="button" id="mic-btn" class="ghost" title="Nói để nhập (tiếng Việt)" aria-pressed="false">Micro</button>' : ''}<textarea id="chatin" placeholder="${isCouncil ? (DEBATES?.active ? (DEBATES.active.id === debateSel ? 'Ý kiến của Giám đốc (có thể Ctrl+V dán ảnh hoặc kéo thả file)…' : 'Đang có cuộc họp khác — tin nhắn sẽ là ý kiến cho cuộc họp đang diễn ra…') : 'Chủ đề cho cuộc họp mới (có thể Ctrl+V dán ảnh hoặc kéo thả file)…') : 'Nhập tin nhắn… (gõ @ chọn AI, kéo thả file, Ctrl+V dán ảnh chụp màn hình, Enter để gửi)'}"></textarea><button class="primary">Gửi</button></form></div>
     <aside class="card speaker-dock" id="speaker-dock">${speakerDockHtml(channel, msgs, isCouncil && debateSel && !['new', 'legacy'].includes(debateSel) ? (DEBATES?.list || []).find((x) => x.id === debateSel) || DEBATES?.active : null)}</aside>
   </div><dialog id="work-order-dialog"></dialog>`;
 }
@@ -1637,9 +1637,9 @@ function chatAfter() {
   };
   $('#chat-attach-btn')?.addEventListener('click', () => $('#chat-upload-input')?.click());
   $('#chat-upload-input')?.addEventListener('change', (e) => { uploadFiles(e.target.files); e.target.value = ''; });
-  // Kéo thả nhiều file vào toàn bộ khung Chat (như ChatGPT / Claude Desktop)
+  // Kéo thả nhiều file & dán ảnh Ctrl+V vào khung Chat và Phòng tranh luận
   const chatBox = $('.chatbox');
-  if (chatBox && channel !== 'council') {
+  if (chatBox) {
     let dragDepth = 0;
     chatBox.addEventListener('dragenter', (e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); dragDepth++; chatBox.classList.add('drag-over'); } });
     chatBox.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
